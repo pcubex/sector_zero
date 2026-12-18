@@ -1,0 +1,319 @@
+export const COLS = 10;
+export const ROWS = 15;
+export const SPAWN = { c: 5, r: 0 } as const;
+export const EXIT = { c: 5, r: 14 } as const;
+export const MAX_LIVES = 20;
+export const WALL_REMOVE_COST = 3;
+export const PODS_PER_DRAFT = 5;
+
+export const CELL_EMPTY = 0;
+export const CELL_WALL = 1;
+export const CELL_TEMP = 2;
+export const CELL_TOWER = 3;
+export const CELL_OBSTACLE = 4;
+
+export const MAX_PARTICLES = 200;
+export const MAX_FLOATING_TEXT = 64;
+
+export const MISSION_SAVE_KEY = 'iron_bastion_mission_v1';
+export const CAMPAIGN_KEY = 'iron_bastion_campaign_v1';
+
+export type CellValue =
+  | typeof CELL_EMPTY
+  | typeof CELL_WALL
+  | typeof CELL_TEMP
+  | typeof CELL_TOWER
+  | typeof CELL_OBSTACLE;
+
+export type BaseElement = 'plasma' | 'cryo' | 'mortar' | 'gatling';
+export type FusionId =
+  | 'acid_mist'
+  | 'napalm_siege'
+  | 'tesla_coil'
+  | 'railgun'
+  | 'gravity_well'
+  | 'flak_storm';
+export type TowerId = BaseElement | FusionId;
+
+export const BASE_ELEMENTS: BaseElement[] = ['plasma', 'cryo', 'mortar', 'gatling'];
+
+export type EnemyKind =
+  | 'normal'
+  | 'swarm'
+  | 'fast'
+  | 'tank'
+  | 'armored'
+  | 'regen'
+  | 'splitter'
+  | 'medic'
+  | 'boss';
+
+export type GameScreen = 'title' | 'playing' | 'paused' | 'victory' | 'gameover';
+export type GamePhase = 'BUILD_DRAFT' | 'KEEP_SELECT' | 'BUILD_READY' | 'WAVE_COMBAT';
+export type ObstacleStyle = 'rock' | 'bulkhead' | 'ice' | 'crater' | 'hive';
+
+export interface GridPoint {
+  c: number;
+  r: number;
+}
+
+export interface SectorConfig {
+  id: number;
+  code: string;
+  name: string;
+  subtitle: string;
+  wavesBeforeBoss: number;
+  totalWaves: number;
+  doubleBoss: boolean;
+  hpMult: number;
+  startGold: number;
+  bgColor: string;
+  plateColor: string;
+  gridLine: string;
+  accent: string;
+  obstacleStyle: ObstacleStyle;
+  obstacles: GridPoint[];
+}
+
+export interface TowerDef {
+  id: TowerId;
+  name: string;
+  shortName: string;
+  tier: 1 | 2;
+  recipe?: [BaseElement, BaseElement];
+  color: string;
+  shape: TowerId;
+  damage: number;
+  range: number;
+  fireRate: number;
+  projSpeed: number;
+  splash: number;
+  slow: number;
+  slowDur: number;
+  burn: number;
+  chains: number;
+  freezeChance: number;
+  multiTarget: number;
+  role: string;
+  upgradeCosts: [number, number];
+}
+
+export interface TowerStats extends TowerDef {
+  level: number;
+  nextUpgradeCost: number | null;
+}
+
+export interface Tower {
+  c: number;
+  r: number;
+  type: TowerId;
+  level: number;
+  isTemp: boolean;
+  cooldown: number;
+  angle?: number;
+  targetAngle?: number;
+  recoil?: number;
+  muzzleFlash?: number;
+}
+
+export interface EnemySpec {
+  kind: EnemyKind;
+  hp: number;
+  speed: number;
+  reward: number;
+  lifeCost: number;
+  radius: number;
+  interval: number;
+  /** Flat damage subtracted from every direct hit (burn ignores it). */
+  armor?: number;
+  /** Fraction of max HP restored per second. */
+  regen?: number;
+  /** Fraction of max HP restored per second to OTHER enemies nearby. */
+  heal?: number;
+  /** Number of swarmlings released on death. */
+  splits?: number;
+  /** HP of each released swarmling. */
+  splitHp?: number;
+}
+
+export interface Enemy {
+  id: number;
+  kind: EnemyKind;
+  x: number;
+  y: number;
+  heading: number;
+  hp: number;
+  maxHp: number;
+  speed: number;
+  reward: number;
+  lifeCost: number;
+  radius: number;
+  slowTimer: number;
+  slowFactor: number;
+  freezeTimer: number;
+  burnTimer: number;
+  burnDps: number;
+  hitFlash: number;
+  dead: boolean;
+  armor: number;
+  regen: number;
+  heal: number;
+  splits: number;
+  splitHp: number;
+}
+
+export interface Projectile {
+  x: number;
+  y: number;
+  target: Enemy;
+  lastX: number;
+  lastY: number;
+  speed: number;
+  stats: TowerStats;
+}
+
+export type VisualEffect =
+  | {
+      type: 'ring';
+      x: number;
+      y: number;
+      maxRadius: number;
+      color: string;
+      life: number;
+      maxLife: number;
+    }
+  | {
+      type: 'vortex';
+      x: number;
+      y: number;
+      radius: number;
+      color: string;
+      life: number;
+      maxLife: number;
+    }
+  | {
+      type: 'lightning';
+      points: Array<{ x: number; y: number }>;
+      color: string;
+      life: number;
+      maxLife: number;
+    };
+
+export interface Particle {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  size: number;
+  color: string;
+}
+
+export interface FloatingText {
+  active: boolean;
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export interface PlacementCheck {
+  valid: boolean;
+  reason: string;
+  dist: number[][] | null;
+  path: GridPoint[] | null;
+}
+
+export interface PreviewCell {
+  c: number;
+  r: number;
+  valid: boolean;
+  reason: string;
+  path: GridPoint[] | null;
+}
+
+export interface FlashInvalid {
+  c: number;
+  r: number;
+  timer: number;
+}
+
+export interface FusionPair {
+  host: Tower;
+  partner: Tower;
+}
+
+export interface AvailableFusion {
+  id: FusionId;
+  pair: FusionPair;
+}
+
+export interface FusionResult {
+  host: Tower;
+  consumedWall: GridPoint;
+}
+
+export interface SavedTower {
+  c: number;
+  r: number;
+  type: TowerId;
+  level: number;
+  isTemp: boolean;
+}
+
+export interface SavedMission {
+  sectorId: number;
+  phase: GamePhase;
+  wave: number;
+  lives: number;
+  gold: number;
+  kills: number;
+  speed: 1 | 2;
+  grid: CellValue[][];
+  towers: SavedTower[];
+  draftQueue: BaseElement[];
+  draftIndex: number;
+}
+
+export interface CampaignData {
+  stars: Record<number, number>;
+  endlessBest: number;
+}
+
+export interface CanvasLayout {
+  cell: number;
+  width: number;
+  height: number;
+  dpr: number;
+}
+
+export interface GameState {
+  screen: GameScreen;
+  sectorId: number;
+  phase: GamePhase;
+  wave: number;
+  lives: number;
+  gold: number;
+  kills: number;
+  speed: 1 | 2;
+  grid: CellValue[][];
+  towers: Tower[];
+  distField: number[][] | null;
+  currentPath: GridPoint[];
+  draftQueue: BaseElement[];
+  draftIndex: number;
+  previewCell: PreviewCell | null;
+  selectedCell: GridPoint | null;
+  flashInvalid: FlashInvalid | null;
+  enemies: Enemy[];
+  spawnQueue: EnemySpec[];
+  spawnTimer: number;
+  projectiles: Projectile[];
+  effects: VisualEffect[];
+  drawerOpen: boolean;
+  animTime: number;
+}

@@ -1,0 +1,453 @@
+import { getSectorConfig } from './levels.ts';
+import {
+  CELL_WALL,
+  type AvailableFusion,
+  type CellValue,
+  type EnemyKind,
+  type EnemySpec,
+  type FusionId,
+  type FusionPair,
+  type FusionResult,
+  type Tower,
+  type TowerDef,
+  type TowerId,
+  type TowerStats,
+} from './types.ts';
+
+export const TOWER_DEFS: Record<TowerId, TowerDef> = {
+  plasma: {
+    id: 'plasma',
+    name: 'Plasma Bolter',
+    shortName: 'Plasma',
+    tier: 1,
+    color: '#f97316',
+    shape: 'plasma',
+    damage: 36,
+    range: 2.6,
+    fireRate: 1.15,
+    projSpeed: 11.0,
+    splash: 0,
+    slow: 0,
+    slowDur: 0,
+    burn: 0,
+    chains: 0,
+    freezeChance: 0,
+    multiTarget: 1,
+    role: 'Twin-barrel high DMG',
+    upgradeCosts: [25, 45],
+  },
+  cryo: {
+    id: 'cryo',
+    name: 'Cryo Emitter',
+    shortName: 'Cryo',
+    tier: 1,
+    color: '#0ea5e9',
+    shape: 'cryo',
+    damage: 20,
+    range: 3.2,
+    fireRate: 1.1,
+    projSpeed: 10.5,
+    splash: 0,
+    slow: 0.3,
+    slowDur: 2.0,
+    burn: 0,
+    chains: 0,
+    freezeChance: 0,
+    multiTarget: 1,
+    role: 'Long range · 30% Cryo Slow',
+    upgradeCosts: [25, 45],
+  },
+  mortar: {
+    id: 'mortar',
+    name: 'Siege Mortar',
+    shortName: 'Mortar',
+    tier: 1,
+    color: '#22c55e',
+    shape: 'mortar',
+    damage: 25,
+    range: 2.6,
+    fireRate: 0.85,
+    projSpeed: 8.5,
+    splash: 1.3,
+    slow: 0,
+    slowDur: 0,
+    burn: 0,
+    chains: 0,
+    freezeChance: 0,
+    multiTarget: 1,
+    role: 'Explosive Splash AoE',
+    upgradeCosts: [25, 45],
+  },
+  gatling: {
+    id: 'gatling',
+    name: 'Rotary Gatling',
+    shortName: 'Gatling',
+    tier: 1,
+    color: '#eab308',
+    shape: 'gatling',
+    damage: 13,
+    range: 3.3,
+    fireRate: 2.85,
+    projSpeed: 14.5,
+    splash: 0,
+    slow: 0,
+    slowDur: 0,
+    burn: 0,
+    chains: 0,
+    freezeChance: 0,
+    multiTarget: 1,
+    role: 'Rapid rotary AA · Anti-Swarm',
+    upgradeCosts: [25, 45],
+  },
+  acid_mist: {
+    id: 'acid_mist',
+    name: 'Acid Mist',
+    shortName: 'Acid Mist',
+    tier: 2,
+    recipe: ['plasma', 'cryo'],
+    color: '#84cc16',
+    shape: 'acid_mist',
+    damage: 39,
+    range: 3.5,
+    fireRate: 1.15,
+    projSpeed: 11.2,
+    splash: 1.35,
+    slow: 0.24,
+    slowDur: 1.8,
+    burn: 0,
+    chains: 0,
+    freezeChance: 0,
+    multiTarget: 1,
+    role: 'Long-range chemical fog + Slow',
+    upgradeCosts: [45, 75],
+  },
+  napalm_siege: {
+    id: 'napalm_siege',
+    name: 'Napalm Siege',
+    shortName: 'Napalm',
+    tier: 2,
+    recipe: ['plasma', 'mortar'],
+    color: '#fb923c',
+    shape: 'napalm_siege',
+    damage: 54,
+    range: 3.0,
+    fireRate: 0.8,
+    projSpeed: 8.8,
+    splash: 1.55,
+    slow: 0,
+    slowDur: 0,
+    burn: 16,
+    chains: 0,
+    freezeChance: 0,
+    multiTarget: 1,
+    role: 'Burning craters · AoE + Burn DoT',
+    upgradeCosts: [45, 75],
+  },
+  tesla_coil: {
+    id: 'tesla_coil',
+    name: 'Tesla Coil',
+    shortName: 'Tesla',
+    tier: 2,
+    recipe: ['plasma', 'gatling'],
+    color: '#a855f7',
+    shape: 'tesla_coil',
+    damage: 45,
+    range: 3.3,
+    fireRate: 1.4,
+    projSpeed: 0,
+    splash: 0,
+    slow: 0,
+    slowDur: 0,
+    burn: 0,
+    chains: 3,
+    freezeChance: 0,
+    multiTarget: 1,
+    role: 'High-voltage arc (3 Xenos)',
+    upgradeCosts: [45, 75],
+  },
+  railgun: {
+    id: 'railgun',
+    name: 'Railgun',
+    shortName: 'Railgun',
+    tier: 2,
+    recipe: ['cryo', 'gatling'],
+    color: '#38bdf8',
+    shape: 'railgun',
+    damage: 32,
+    range: 3.6,
+    fireRate: 1.9,
+    projSpeed: 16.5,
+    splash: 0,
+    slow: 0.45,
+    slowDur: 2.0,
+    burn: 0,
+    chains: 0,
+    freezeChance: 0.24,
+    multiTarget: 1,
+    role: 'Hyper-velocity slug · Slow + Stun',
+    upgradeCosts: [45, 75],
+  },
+  gravity_well: {
+    id: 'gravity_well',
+    name: 'Gravity Well',
+    shortName: 'Gravity',
+    tier: 2,
+    recipe: ['cryo', 'mortar'],
+    color: '#14b8a6',
+    shape: 'gravity_well',
+    damage: 48,
+    range: 2.9,
+    fireRate: 0.85,
+    projSpeed: 0,
+    splash: 1.8,
+    slow: 0.42,
+    slowDur: 2.3,
+    burn: 0,
+    chains: 0,
+    freezeChance: 0,
+    multiTarget: 1,
+    role: 'Seismic pulse · Wide AoE Slow',
+    upgradeCosts: [45, 75],
+  },
+  flak_storm: {
+    id: 'flak_storm',
+    name: 'Flak Storm',
+    shortName: 'Flak',
+    tier: 2,
+    recipe: ['mortar', 'gatling'],
+    color: '#f59e0b',
+    shape: 'flak_storm',
+    damage: 23,
+    range: 2.95,
+    fireRate: 2.15,
+    projSpeed: 0,
+    splash: 0,
+    slow: 0,
+    slowDur: 0,
+    burn: 0,
+    chains: 0,
+    freezeChance: 0,
+    multiTarget: 4,
+    role: 'Sweeping shrapnel (up to 4 Xenos)',
+    upgradeCosts: [45, 75],
+  },
+};
+
+export const FUSION_RECIPES: FusionId[] = [
+  'acid_mist',
+  'napalm_siege',
+  'tesla_coil',
+  'railgun',
+  'gravity_well',
+  'flak_storm',
+];
+
+export function getTowerStats(type: TowerId, level: number): TowerStats {
+  const def = TOWER_DEFS[type];
+  const lv = Math.max(1, Math.min(3, level || 1));
+  const dmgMult = lv === 1 ? 1 : lv === 2 ? 1.48 : 2.15;
+  const rangeBonus = (lv - 1) * 0.2;
+  const rateMult = lv === 1 ? 1 : lv === 2 ? 1.1 : 1.22;
+  return {
+    ...def,
+    level: lv,
+    damage: Math.round(def.damage * dmgMult),
+    range: +(def.range + rangeBonus).toFixed(2),
+    fireRate: +(def.fireRate * rateMult).toFixed(2),
+    nextUpgradeCost: lv < 3 ? def.upgradeCosts[lv - 1] : null,
+  };
+}
+
+export function findFusionPair(
+  towers: Tower[],
+  recipeId: FusionId,
+  preferredHostKey?: string | null
+): FusionPair | null {
+  const def = TOWER_DEFS[recipeId];
+  if (!def || !def.recipe) return null;
+  const [elA, elB] = def.recipe;
+  const listA: Tower[] = [];
+  const listB: Tower[] = [];
+  for (let i = 0; i < towers.length; i++) {
+    const t = towers[i];
+    if (t.isTemp) continue;
+    if (t.type === elA) listA.push(t);
+    else if (t.type === elB) listB.push(t);
+  }
+  if (listA.length === 0 || listB.length === 0) return null;
+
+  if (preferredHostKey) {
+    const prefA = listA.find((t) => `${t.c},${t.r}` === preferredHostKey);
+    if (prefA) return { host: prefA, partner: listB[0] };
+    const prefB = listB.find((t) => `${t.c},${t.r}` === preferredHostKey);
+    if (prefB) return { host: prefB, partner: listA[0] };
+  }
+  return { host: listA[0], partner: listB[0] };
+}
+
+export function getAvailableFusions(
+  towers: Tower[],
+  preferredHostKey?: string | null
+): AvailableFusion[] {
+  const available: AvailableFusion[] = [];
+  for (let i = 0; i < FUSION_RECIPES.length; i++) {
+    const id = FUSION_RECIPES[i];
+    const pair = findFusionPair(towers, id, preferredHostKey);
+    if (pair) available.push({ id, pair });
+  }
+  return available;
+}
+
+export function applyFusion(
+  grid: CellValue[][],
+  towers: Tower[],
+  recipeId: FusionId,
+  preferredHostKey?: string | null
+): FusionResult | null {
+  const pair = findFusionPair(towers, recipeId, preferredHostKey);
+  if (!pair) return null;
+  const { host, partner } = pair;
+  host.type = recipeId;
+  host.level = 1;
+  host.cooldown = 0;
+  const idx = towers.indexOf(partner);
+  if (idx !== -1) {
+    towers.splice(idx, 1);
+  }
+  grid[partner.r][partner.c] = CELL_WALL;
+  return { host, consumedWall: { c: partner.c, r: partner.r } };
+}
+
+export function calculateStars(livesLeft: number, maxLives: number): number {
+  if (livesLeft <= 0) return 0;
+  if (livesLeft >= maxLives) return 3;
+  if (livesLeft >= Math.ceil(maxLives * 0.5)) return 2;
+  return 1;
+}
+
+export type EnemyBase = {
+  hp: number;
+  speed: number;
+  reward: number;
+  lifeCost: number;
+  radius: number;
+  interval: number;
+};
+
+export const ENEMY_BASE_STATS: Record<EnemyKind, EnemyBase> = {
+  normal: { hp: 64, speed: 1.52, reward: 3, lifeCost: 1, radius: 0.27, interval: 0.72 },
+  swarm: { hp: 32, speed: 2.1, reward: 2, lifeCost: 1, radius: 0.21, interval: 0.38 },
+  fast: { hp: 46, speed: 2.5, reward: 3, lifeCost: 1, radius: 0.24, interval: 0.54 },
+  tank: { hp: 168, speed: 1.0, reward: 5, lifeCost: 1, radius: 0.34, interval: 0.95 },
+  // --- Elite kinds: each one demands a different answer from the player ---
+  // Armored: flat damage reduction. Punishes Gatling/Flak, favours heavy hits and burn.
+  armored: { hp: 120, speed: 1.15, reward: 5, lifeCost: 1, radius: 0.31, interval: 0.9 },
+  // Regenerator: heals itself. Needs focused burst damage, weak chip damage is wasted.
+  regen: { hp: 90, speed: 1.35, reward: 4, lifeCost: 1, radius: 0.29, interval: 0.8 },
+  // Splitter: bursts into swarmlings. Needs splash/chain damage near the exit.
+  splitter: { hp: 130, speed: 1.2, reward: 5, lifeCost: 1, radius: 0.33, interval: 0.95 },
+  // Medic: heals nearby Xenos. A priority target for Railgun/Tesla.
+  medic: { hp: 70, speed: 1.3, reward: 6, lifeCost: 1, radius: 0.26, interval: 0.8 },
+  boss: { hp: 680, speed: 0.9, reward: 35, lifeCost: 5, radius: 0.4, interval: 1.55 },
+};
+
+/** Elite kinds, the wave they first appear on, and how often (every N-th slot) they show up. */
+export const ELITE_SCHEDULE: ReadonlyArray<{ kind: EnemyKind; unlockWave: number; every: number }> = [
+  { kind: 'armored', unlockWave: 5, every: 4 },
+  { kind: 'regen', unlockWave: 7, every: 4 },
+  { kind: 'splitter', unlockWave: 9, every: 5 },
+  { kind: 'medic', unlockWave: 11, every: 7 },
+];
+
+/** Per-wave HP growth. Campaign is flatter because sectors are now much longer. */
+export const HP_GROWTH_CAMPAIGN = 1.12;
+export const HP_GROWTH_ENDLESS = 1.22;
+
+export function getHpScale(wave: number, sectorId: number): number {
+  const sector = getSectorConfig(sectorId);
+  const growth = sector.id > 0 ? HP_GROWTH_CAMPAIGN : HP_GROWTH_ENDLESS;
+  return Math.pow(growth, wave - 1) * sector.hpMult;
+}
+
+/** Which elite is the "featured" one for this wave (debut on its unlock wave, then rotating). */
+export function getFeaturedElite(wave: number): { kind: EnemyKind; every: number } | null {
+  const unlocked = ELITE_SCHEDULE.filter((e) => wave >= e.unlockWave);
+  if (unlocked.length === 0) return null;
+  const debut = unlocked.find((e) => e.unlockWave === wave);
+  const pick = debut ?? unlocked[wave % unlocked.length];
+  return { kind: pick.kind, every: pick.every };
+}
+
+export function makeEnemySpec(kind: EnemyKind, wave: number, hpScale: number): EnemySpec {
+  const base = ENEMY_BASE_STATS[kind];
+  const spec: EnemySpec = {
+    kind,
+    hp: Math.round(base.hp * hpScale),
+    speed: base.speed,
+    reward: base.reward,
+    lifeCost: base.lifeCost,
+    radius: base.radius,
+    interval: base.interval,
+  };
+  if (kind === 'armored') spec.armor = 4 + Math.floor(wave / 3);
+  if (kind === 'regen') spec.regen = 0.05;
+  if (kind === 'medic') spec.heal = 0.06;
+  if (kind === 'splitter') {
+    spec.splits = 3;
+    spec.splitHp = Math.round(ENEMY_BASE_STATS.swarm.hp * 0.8 * hpScale);
+  }
+  return spec;
+}
+
+export function buildWaveQueue(wave: number, sectorId: number): EnemySpec[] {
+  const sector = getSectorConfig(sectorId);
+  const queue: EnemySpec[] = [];
+  const hpScale = getHpScale(wave, sectorId);
+  const isCampaign = sector.id > 0;
+  const isBossWave = isCampaign ? wave === sector.totalWaves : wave % 5 === 0;
+  const featured = getFeaturedElite(wave);
+
+  if (isBossWave) {
+    const escorts = 4 + Math.floor(wave * 0.55);
+    for (let i = 0; i < escorts; i++) {
+      if (featured && i % 3 === 2) {
+        queue.push({ ...makeEnemySpec(featured.kind, wave, hpScale), interval: 0.62 });
+        continue;
+      }
+      const isSwarm = i % 2 === 0;
+      queue.push({
+        kind: isSwarm ? 'swarm' : 'normal',
+        hp: Math.round((isSwarm ? 36 : 64) * hpScale),
+        speed: isSwarm ? 2.25 : 1.5,
+        reward: isSwarm ? 2 : 3,
+        lifeCost: 1,
+        radius: isSwarm ? 0.21 : 0.26,
+        interval: 0.62,
+      });
+    }
+    const bossCount = isCampaign && sector.doubleBoss ? 2 : 1;
+    for (let b = 0; b < bossCount; b++) {
+      queue.push({
+        kind: 'boss',
+        hp: Math.round((bossCount === 2 ? 540 : 680) * hpScale),
+        speed: 0.9,
+        reward: 35 + wave * 2,
+        lifeCost: 5,
+        radius: 0.4,
+        interval: 1.55,
+      });
+    }
+    return queue;
+  }
+
+  const count = 8 + Math.min(20, wave * 2);
+  for (let i = 0; i < count; i++) {
+    let kind: EnemyKind = 'normal';
+    if (featured && i % featured.every === featured.every - 1) kind = featured.kind;
+    else if (wave >= 4 && i % 5 === 4) kind = 'tank';
+    else if (wave >= 2 && i % 3 === 1) kind = 'swarm';
+    else if (wave >= 3 && i % 4 === 2) kind = 'fast';
+    queue.push(makeEnemySpec(kind, wave, hpScale));
+  }
+  return queue;
+}
