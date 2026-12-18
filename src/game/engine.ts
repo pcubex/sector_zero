@@ -289,7 +289,13 @@ export function bootGame(): void {
   function haptic(kind: HapticKind): void {
     try {
       const hf = tg?.HapticFeedback;
-      if (!hf) return;
+      if (!hf) {
+        // PWA / plain browser fallback (Android; iOS Safari ignores vibrate)
+        if (typeof navigator.vibrate === 'function') {
+          navigator.vibrate(kind === 'heavy' || kind === 'error' ? 30 : kind === 'medium' ? 18 : 8);
+        }
+        return;
+      }
       if (kind === 'error' || kind === 'success' || kind === 'warning') {
         hf.notificationOccurred(kind);
       } else {
