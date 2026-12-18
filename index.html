@@ -18,14 +18,14 @@
     />
     <meta property="og:type" content="website" />
     <meta name="theme-color" content="#0d1117" />
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="icon" type="image/png" href="/icons/icon-192.png" />
-    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Sector Zero" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
   </head>
   <body data-state="title">
     <div id="app-shell">
@@ -34,7 +34,7 @@
         <div class="hud-metrics">
           <div class="hud-stat" title="Current Wave" data-i18n-title="hud.wave.tip">
             <span class="hud-stat-label" data-i18n="hud.wave">WAVE</span>
-            <span id="hud-wave" class="hud-stat-val tabular-nums">1/6</span>
+            <span id="hud-wave" class="hud-stat-val tabular-nums">1/10</span>
           </div>
           <div class="hud-stat" title="Outpost Integrity" data-i18n-title="hud.lives.tip">
             <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
@@ -76,18 +76,6 @@
               <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
               <line x1="23" y1="9" x2="17" y2="15" />
               <line x1="17" y1="9" x2="23" y2="15" />
-            </svg>
-          </button>
-          <button
-            id="btn-save-restart"
-            type="button"
-            class="icon-btn"
-            aria-label="Save or Restart Mission" data-i18n-aria="btn.save.aria"
-            title="Save / Restart" data-i18n-title="btn.save.tip"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-              <path d="M3 3v5h5" />
             </svg>
           </button>
           <button
@@ -240,7 +228,7 @@
               <span class="modal-stat-lbl" data-i18n="stat.kills">XENOS SLAIN</span>
             </div>
             <div class="modal-stat-box">
-              <span id="vic-waves" class="modal-stat-num tabular-nums">6</span>
+              <span id="vic-waves" class="modal-stat-num tabular-nums">10</span>
               <span class="modal-stat-lbl" data-i18n="stat.waves">WAVES</span>
             </div>
           </div>

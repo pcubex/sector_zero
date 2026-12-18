@@ -89,6 +89,7 @@ test('Tech Fusion transforms Tier 1 host into Tier 2 turret and partner into Bar
   assert.equal(res.host.c, 6);
   assert.equal(res.host.r, 6);
   assert.equal(res.host.type, 'acid_mist');
+  assert.equal(res.refundGold, 25);
   assert.equal(grid[4][4], CELL_WALL);
   assert.equal(grid[6][6], CELL_TOWER);
 });

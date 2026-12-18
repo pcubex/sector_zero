@@ -298,6 +298,16 @@ export function getAvailableFusions(
   return available;
 }
 
+export function getTowerUpgradeRefund(tower: Tower): number {
+  const def = TOWER_DEFS[tower.type];
+  if (!def || tower.level <= 1) return 0;
+  let refund = 0;
+  for (let i = 0; i < Math.min(tower.level - 1, def.upgradeCosts.length); i++) {
+    refund += def.upgradeCosts[i];
+  }
+  return refund;
+}
+
 export function applyFusion(
   grid: CellValue[][],
   towers: Tower[],
@@ -307,6 +317,7 @@ export function applyFusion(
   const pair = findFusionPair(towers, recipeId, preferredHostKey);
   if (!pair) return null;
   const { host, partner } = pair;
+  const refundGold = getTowerUpgradeRefund(host) + getTowerUpgradeRefund(partner);
   host.type = recipeId;
   host.level = 1;
   host.cooldown = 0;
@@ -315,7 +326,7 @@ export function applyFusion(
     towers.splice(idx, 1);
   }
   grid[partner.r][partner.c] = CELL_WALL;
-  return { host, consumedWall: { c: partner.c, r: partner.r } };
+  return { host, consumedWall: { c: partner.c, r: partner.r }, refundGold };
 }
 
 export function calculateStars(livesLeft: number, maxLives: number): number {

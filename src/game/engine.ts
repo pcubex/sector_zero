@@ -22,8 +22,11 @@ import {
   EXIT,
   MAX_FLOATING_TEXT,
   MAX_LIVES,
+  LEGACY_CAMPAIGN_KEY,
+  LEGACY_MISSION_SAVE_KEY,
   MAX_PARTICLES,
   MISSION_SAVE_KEY,
+  MUTE_KEY,
   PODS_PER_DRAFT,
   ROWS,
   SPAWN,
@@ -115,9 +118,15 @@ function initTelegram(): TelegramWebApp | null {
 }
 
 function createAudioController() {
+  let initialMuted = false;
+  try {
+    initialMuted = localStorage.getItem(MUTE_KEY) === '1';
+  } catch (_err) {
+    initialMuted = false;
+  }
   const audioState: { ctx: AudioContext | null; muted: boolean } = {
     ctx: null,
-    muted: false,
+    muted: initialMuted,
   };
 
   function ensureAudio(): AudioContext | null {
@@ -170,6 +179,11 @@ function createAudioController() {
     },
     toggleMute(): boolean {
       audioState.muted = !audioState.muted;
+      try {
+        localStorage.setItem(MUTE_KEY, audioState.muted ? '1' : '0');
+      } catch (_err) {
+        // Ignore
+      }
       return audioState.muted;
     },
     sfxPlace(): void {
@@ -209,7 +223,14 @@ function createAudioController() {
 // ------------------------------------------------------------------
 function loadCampaignData(): CampaignData {
   try {
-    const raw = localStorage.getItem(CAMPAIGN_KEY);
+    let raw = localStorage.getItem(CAMPAIGN_KEY);
+    if (!raw) {
+      raw = localStorage.getItem(LEGACY_CAMPAIGN_KEY);
+      if (raw) {
+        localStorage.setItem(CAMPAIGN_KEY, raw);
+        localStorage.removeItem(LEGACY_CAMPAIGN_KEY);
+      }
+    }
     if (!raw) return { stars: {}, endlessBest: 1 };
     const parsed = JSON.parse(raw) as Partial<CampaignData>;
     return {
@@ -249,7 +270,14 @@ function saveEndlessBest(wave: number): void {
 
 function loadSavedMission(): SavedMission | null {
   try {
-    const raw = localStorage.getItem(MISSION_SAVE_KEY);
+    let raw = localStorage.getItem(MISSION_SAVE_KEY);
+    if (!raw) {
+      raw = localStorage.getItem(LEGACY_MISSION_SAVE_KEY);
+      if (raw) {
+        localStorage.setItem(MISSION_SAVE_KEY, raw);
+        localStorage.removeItem(LEGACY_MISSION_SAVE_KEY);
+      }
+    }
     if (!raw) return null;
     const parsed = JSON.parse(raw) as SavedMission;
     if (!parsed || !Array.isArray(parsed.grid) || parsed.grid.length !== ROWS) return null;
@@ -263,6 +291,7 @@ function loadSavedMission(): SavedMission | null {
 function clearSavedMission(): void {
   try {
     localStorage.removeItem(MISSION_SAVE_KEY);
+    localStorage.removeItem(LEGACY_MISSION_SAVE_KEY);
   } catch (_err) {
     // Ignore
   }
@@ -395,6 +424,7 @@ export function bootGame(): void {
   };
 
   let nextEnemyId = 1;
+  let pendingSpawns: Enemy[] | null = null;
 
   function getTowerAt(c: number, r: number): Tower | null {
     return state.towers.find((t) => t.c === c && t.r === r) || null;
@@ -474,6 +504,7 @@ export function bootGame(): void {
     state.selectedCell = null;
     state.flashInvalid = null;
     state.enemies = [];
+    pendingSpawns = null;
     state.spawnQueue = [];
     state.spawnTimer = 0;
     state.projectiles = [];
@@ -517,6 +548,7 @@ export function bootGame(): void {
     state.selectedCell = null;
     state.flashInvalid = null;
     state.enemies = [];
+    pendingSpawns = null;
     state.spawnQueue = [];
     state.spawnTimer = 0;
     state.projectiles = [];
@@ -641,6 +673,15 @@ export function bootGame(): void {
     if (state.phase === 'WAVE_COMBAT') return;
     const result = applyFusion(state.grid, state.towers, recipeId, getSelectedHostKey(state));
     if (!result) return;
+    if (result.refundGold > 0) {
+      state.gold += result.refundGold;
+      spawnFloatingText(
+        result.host.c + 0.5,
+        result.host.r - 0.15,
+        `+${result.refundGold}${tr('unit.gold')}`,
+        '#fbbf24'
+      );
+    }
     state.selectedCell = { c: result.host.c, r: result.host.r };
     state.previewCell = null;
     refreshPath();
@@ -753,7 +794,7 @@ export function bootGame(): void {
   // Combat Simulation
   // ------------------------------------------------------------------
   function spawnEnemy(spec: EnemySpec, at?: { x: number; y: number; heading: number }): void {
-    state.enemies.push({
+    const enemy: Enemy = {
       id: nextEnemyId++,
       kind: spec.kind,
       x: at ? at.x : SPAWN.c + 0.5,
@@ -777,7 +818,9 @@ export function bootGame(): void {
       heal: spec.heal ?? 0,
       splits: spec.splits ?? 0,
       splitHp: spec.splitHp ?? 0,
-    });
+    };
+    if (pendingSpawns) pendingSpawns.push(enemy);
+    else state.enemies.push(enemy);
   }
 
   /** Single place that handles every enemy death caused by damage (direct hit or burn). */
@@ -970,6 +1013,7 @@ export function bootGame(): void {
   }
 
   function stepSimulation(simDt: number): void {
+    pendingSpawns = [];
     if (state.spawnQueue.length > 0) {
       state.spawnTimer -= simDt;
       if (state.spawnTimer <= 0) {
@@ -1092,6 +1136,7 @@ export function bootGame(): void {
       haptic('error');
       updateUI();
       if (state.lives <= 0) {
+        pendingSpawns = null;
         triggerGameOver();
         return;
       }
@@ -1178,6 +1223,10 @@ export function bootGame(): void {
     }
 
     state.enemies = state.enemies.filter((e) => !e.dead);
+    if (pendingSpawns.length > 0) {
+      state.enemies.push(...pendingSpawns);
+    }
+    pendingSpawns = null;
 
     if (state.spawnQueue.length === 0 && state.enemies.length === 0) {
       const sec = getSectorConfig(state.sectorId);
@@ -1231,6 +1280,7 @@ export function bootGame(): void {
 
   dom.btnSpeed.addEventListener('click', () => {
     state.speed = state.speed === 1 ? 2 : 1;
+    saveMissionState();
     haptic('light');
     updateUI();
   });
@@ -1241,16 +1291,9 @@ export function bootGame(): void {
     haptic('light');
   });
 
-  dom.btnSaveRestart.addEventListener('click', () => {
-    if (state.screen === 'playing') {
-      saveMissionState();
-      setScreen('paused');
-      haptic('light');
-    }
-  });
-
   dom.btnMenu.addEventListener('click', () => {
     if (state.screen === 'playing') {
+      saveMissionState();
       setScreen('paused');
       haptic('light');
     }
@@ -1426,6 +1469,7 @@ export function bootGame(): void {
   // ------------------------------------------------------------------
   refreshPath();
   handleResize();
+  updateSoundToggleUI(dom, audio.muted);
   renderSectorScreen(dom, loadCampaignData(), loadSavedMission());
   updateUI();
 

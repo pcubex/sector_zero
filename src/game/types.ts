@@ -15,8 +15,11 @@ export const CELL_OBSTACLE = 4;
 export const MAX_PARTICLES = 200;
 export const MAX_FLOATING_TEXT = 64;
 
-export const MISSION_SAVE_KEY = 'iron_bastion_mission_v1';
-export const CAMPAIGN_KEY = 'iron_bastion_campaign_v1';
+export const MISSION_SAVE_KEY = 'sector_zero_mission_v1';
+export const CAMPAIGN_KEY = 'sector_zero_campaign_v1';
+export const LEGACY_MISSION_SAVE_KEY = 'iron_bastion_mission_v1';
+export const LEGACY_CAMPAIGN_KEY = 'iron_bastion_campaign_v1';
+export const MUTE_KEY = 'sector_zero_muted_v1';
 
 export type CellValue =
   | typeof CELL_EMPTY
@@ -255,6 +258,7 @@ export interface AvailableFusion {
 export interface FusionResult {
   host: Tower;
   consumedWall: GridPoint;
+  refundGold: number;
 }
 
 export interface SavedTower {

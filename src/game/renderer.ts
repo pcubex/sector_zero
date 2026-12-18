@@ -36,12 +36,41 @@ export function getTowerSvg(type: TowerId | 'wall', size?: number): string {
   const def = TOWER_DEFS[type];
   if (!def) return '';
   const c = def.color;
-  return `<svg width="${s}" height="${s}" viewBox="0 0 24 24">
-    <polygon points="7,2 17,2 22,7 22,17 17,22 7,22 2,17 2,7" fill="#334155" stroke="#64748b" stroke-width="1.3"/>
-    <circle cx="12" cy="12" r="6" fill="#1e293b" stroke="${c}" stroke-width="2"/>
-    <rect x="10.5" y="2.5" width="3" height="9" rx="1" fill="${c}"/>
-    <circle cx="12" cy="12" r="2.6" fill="${c}"/>
-  </svg>`;
+  const base = `<polygon points="7,2 17,2 22,7 22,17 17,22 7,22 2,17 2,7" fill="#27313d" stroke="#64748b" stroke-width="1.3"/>`;
+  let inner = '';
+  switch (type) {
+    case 'plasma':
+      inner = `<rect x="8" y="3" width="3" height="10" rx="1" fill="${c}"/><rect x="13" y="3" width="3" height="10" rx="1" fill="${c}"/><circle cx="12" cy="14" r="4.5" fill="#1e293b" stroke="${c}" stroke-width="1.8"/><circle cx="12" cy="14" r="2" fill="${c}"/>`;
+      break;
+    case 'cryo':
+      inner = `<polygon points="12,3 19,12 12,21 5,12" fill="#1e293b" stroke="${c}" stroke-width="1.8"/><polygon points="12,7 15.5,12 12,17 8.5,12" fill="${c}"/>`;
+      break;
+    case 'mortar':
+      inner = `<circle cx="12" cy="13" r="6" fill="#1e293b" stroke="${c}" stroke-width="2"/><circle cx="12" cy="13" r="3" fill="#0f172a" stroke="${c}" stroke-width="1.4"/><rect x="10" y="3" width="4" height="5" rx="1" fill="${c}"/>`;
+      break;
+    case 'gatling':
+      inner = `<rect x="7" y="3" width="2.2" height="10" fill="${c}"/><rect x="10.9" y="2.5" width="2.2" height="10.5" fill="${c}"/><rect x="14.8" y="3" width="2.2" height="10" fill="${c}"/><rect x="7" y="12" width="10" height="6" rx="2" fill="#1e293b" stroke="${c}" stroke-width="1.6"/>`;
+      break;
+    case 'acid_mist':
+      inner = `<circle cx="10" cy="13" r="4" fill="${c}" fill-opacity="0.8"/><circle cx="14.5" cy="12" r="3.5" fill="${c}"/><circle cx="12" cy="8.5" r="3" fill="${c}" fill-opacity="0.9"/>`;
+      break;
+    case 'napalm_siege':
+      inner = `<path d="M12 3c2.5 3.5 5 5.5 5 9a5 5 0 0 1-10 0c0-3.5 2.5-5.5 5-9z" fill="${c}"/><path d="M12 9c1.2 1.8 2.2 2.8 2.2 4.3a2.2 2.2 0 0 1-4.4 0c0-1.5 1-2.5 2.2-4.3z" fill="#fef08a"/>`;
+      break;
+    case 'tesla_coil':
+      inner = `<path d="M13 3L7 13h4.5L10.5 21L17 11h-4.5L13 3z" fill="${c}"/>`;
+      break;
+    case 'railgun':
+      inner = `<rect x="8.5" y="2.5" width="2" height="13" fill="${c}"/><rect x="13.5" y="2.5" width="2" height="13" fill="${c}"/><rect x="7" y="13" width="10" height="5" rx="1.5" fill="#1e293b" stroke="${c}" stroke-width="1.5"/><line x1="12" y1="3" x2="12" y2="12" stroke="#e0f2fe" stroke-width="1.5"/>`;
+      break;
+    case 'gravity_well':
+      inner = `<circle cx="12" cy="12" r="6.5" fill="none" stroke="${c}" stroke-width="1.6" stroke-dasharray="3 2"/><circle cx="12" cy="12" r="3.8" fill="none" stroke="${c}" stroke-width="1.5"/><circle cx="12" cy="12" r="1.8" fill="${c}"/>`;
+      break;
+    case 'flak_storm':
+      inner = `<path d="M12 4v5M12 15v5M4 12h5M15 12h5M6.5 6.5l3.5 3.5M14 14l3.5 3.5M17.5 6.5L14 10M10 14l-3.5 3.5" stroke="${c}" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="2.2" fill="${c}"/>`;
+      break;
+  }
+  return `<svg width="${s}" height="${s}" viewBox="0 0 24 24">${base}${inner}</svg>`;
 }
 
 export function createCanvasLayout(): CanvasLayout {

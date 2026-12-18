@@ -4,6 +4,7 @@ import {
   findFusionPair,
   getAvailableFusions,
   getTowerStats,
+  getTowerUpgradeRefund,
 } from './config.ts';
 import { SECTORS, getSectorConfig } from './levels.ts';
 import {
@@ -39,7 +40,6 @@ export interface GameDOM {
   btnSound: HTMLButtonElement;
   iconSoundOn: HTMLElement;
   iconSoundOff: HTMLElement;
-  btnSaveRestart: HTMLButtonElement;
   btnMenu: HTMLButtonElement;
 
   phaseText: HTMLElement;
@@ -118,7 +118,6 @@ export function queryGameDOM(): GameDOM {
     btnSound: byId<HTMLButtonElement>('btn-sound'),
     iconSoundOn: byId('icon-sound-on'),
     iconSoundOff: byId('icon-sound-off'),
-    btnSaveRestart: byId<HTMLButtonElement>('btn-save-restart'),
     btnMenu: byId<HTMLButtonElement>('btn-menu'),
 
     phaseText: byId('phase-text'),
@@ -277,6 +276,10 @@ export function renderRecipesDrawer(dom: GameDOM, state: GameState): void {
     const nameB = towerShort(elB);
     const statusA = hasA ? `✓ ${nameA}` : nameA;
     const statusB = hasB ? `✓ ${nameB}` : nameB;
+    const refund = pair
+      ? getTowerUpgradeRefund(pair.host) + getTowerUpgradeRefund(pair.partner)
+      : 0;
+    const refundTag = refund > 0 ? ` · +${refund}${t('unit.gold')}` : '';
 
     html += `
       <div class="recipe-row ${pair ? 'craftable' : ''}">
@@ -284,7 +287,7 @@ export function renderRecipesDrawer(dom: GameDOM, state: GameState): void {
           ${getTowerSvg(id, 30)}
           <div class="recipe-meta">
             <div class="recipe-name-line">${towerName(id)}</div>
-            <div class="recipe-formula">${statusA} + ${statusB}</div>
+            <div class="recipe-formula">${statusA} + ${statusB}${refundTag}</div>
             <div class="recipe-desc">${def.damage} ${t('unit.dmg')} · ${towerRole(id)}</div>
           </div>
         </div>

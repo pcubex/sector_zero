@@ -1,12 +1,13 @@
 // Sector Zero service worker: offline app shell.
 // Bump VERSION whenever you want every installed copy to drop its cache.
-const VERSION = 'sector-zero-v1';
+const VERSION = 'sector-zero-v2';
 const SHELL = [
   './',
   './index.html',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './icons/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', (event) => {
