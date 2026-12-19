@@ -117,6 +117,8 @@ export interface Tower {
   targetAngle?: number;
   recoil?: number;
   muzzleFlash?: number;
+  fireAnimTimer?: number;
+  fireAnimDur?: number;
 }
 
 export interface EnemySpec {

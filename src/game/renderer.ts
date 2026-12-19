@@ -1,6 +1,7 @@
 import { t } from './i18n.ts';
 import { TOWER_DEFS, getTowerStats } from './config.ts';
 import { getSectorConfig } from './levels.ts';
+import { getSprites } from './sprites.ts';
 import {
   CELL_OBSTACLE,
   CELL_WALL,
@@ -27,6 +28,8 @@ interface TurretDrawParams {
   angle: number;
   recoil: number;
   muzzleFlash: number;
+  fireAnimTimer?: number;
+  fireAnimDur?: number;
 }
 
 // Deterministic hash for stable per-tile grime/scratches/rivets
@@ -302,6 +305,15 @@ function drawHazardBarricade(
   r: number,
   cell: number
 ): void {
+  const sp = getSprites()?.barricade;
+  if (sp && sp.loaded) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.48)';
+    ctx.fillRect(c * cell + 4, r * cell + 5, cell - 4, cell - 4);
+    ctx.drawImage(sp.img, c * cell + 1, r * cell + 1, cell - 2, cell - 2);
+    ctx.restore();
+    return;
+  }
   const x = c * cell + 2;
   const y = r * cell + 2;
   const s = cell - 4;
@@ -385,6 +397,20 @@ function drawSectorObstacle(
   const s = cell - 3;
   const x = c * cell + 1.5;
   const y = r * cell + 1.5;
+
+  const sp = getSprites()?.obstacles[style];
+  if (sp && sp.loaded) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.46)';
+    ctx.beginPath();
+    ctx.ellipse(cx + 2, cy + 3, cell * 0.44, cell * 0.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const drawW = sp.img.naturalWidth >= sp.img.naturalHeight ? cell * 1.02 : cell * 1.02 * (sp.img.naturalWidth / sp.img.naturalHeight);
+    const drawH = sp.img.naturalHeight >= sp.img.naturalWidth ? cell * 1.02 : cell * 1.02 * (sp.img.naturalHeight / sp.img.naturalWidth);
+    ctx.drawImage(sp.img, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
+    ctx.restore();
+    return;
+  }
 
   ctx.save();
   // Cast ground shadow
@@ -499,6 +525,42 @@ function drawTurret(
 ): void {
   const def = TOWER_DEFS[tower.type];
   const r = cell * 0.39;
+  const sp = getSprites()?.towers[tower.type];
+  if (sp && sp.loaded) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.beginPath();
+    ctx.ellipse(cx + 2, cy + 3, cell * 0.42, cell * 0.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const timer = tower.fireAnimTimer ?? 0;
+    const dur = Math.max(0.05, tower.fireAnimDur ?? 0.36);
+    let frameIdx = 0;
+    if (timer > 0) {
+      const progress = Math.min(1, Math.max(0, 1 - timer / dur));
+      frameIdx = 1 + Math.min(sp.frames - 2, Math.floor(progress * (sp.frames - 1)));
+    }
+    ctx.translate(cx, cy);
+    ctx.rotate(tower.angle);
+    const kick = -tower.recoil * cell * 0.08;
+    ctx.translate(kick, 0);
+    const sz = cell * 1.18;
+    ctx.drawImage(sp.img, frameIdx * sp.frameSize, 0, sp.frameSize, sp.img.naturalHeight, -sz / 2, -sz / 2, sz, sz);
+    ctx.restore();
+    if (tower.level > 1) {
+      ctx.save();
+      const pipY = cy + cell * 0.38;
+      const gap = 5.5;
+      const startX = cx - ((tower.level - 1) * gap) / 2;
+      for (let i = 0; i < tower.level; i++) {
+        ctx.fillStyle = '#090d12';
+        ctx.fillRect(startX + i * gap - 2, pipY - 2, 4, 4);
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(startX + i * gap - 1.4, pipY - 1.4, 2.8, 2.8);
+      }
+      ctx.restore();
+    }
+    return;
+  }
 
   ctx.save();
   // Cast ground drop shadow
@@ -713,6 +775,43 @@ function drawXenosEnemy(
   ctx.ellipse(ex + 1.5, ey + 2.5, er * 1.05, er * 0.72, e.heading, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
+
+  const sp = getSprites()?.enemies[e.kind];
+  if (sp && sp.loaded) {
+    const speedMul = e.freezeTimer > 0 ? 0 : Math.max(0.25, 1 - e.slowFactor);
+    const frameIdx = e.freezeTimer > 0 ? 0 : Math.floor((animTime * 14 * speedMul + e.id * 3)) % sp.frames;
+    const sz = Math.max(cell * 0.92, er * 3.85);
+    ctx.save();
+    ctx.translate(ex, ey);
+    ctx.rotate(e.heading);
+    if (e.hitFlash > 0) ctx.filter = 'brightness(2.4)';
+    else if (e.freezeTimer > 0) ctx.filter = 'hue-rotate(165deg) saturate(1.4)';
+    else if (e.slowTimer > 0) ctx.filter = 'hue-rotate(180deg) saturate(1.1)';
+    ctx.drawImage(sp.img, frameIdx * sp.frameSize, 0, sp.frameSize, sp.img.naturalHeight, -sz / 2, -sz / 2, sz, sz);
+    ctx.restore();
+    if (e.burnTimer > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = '#f97316';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(ex, ey, er + 2.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.save();
+    const barW = Math.max(16, er * 2.35);
+    const barH = e.kind === 'boss' ? 4.5 : 3;
+    const bx = ex - barW / 2;
+    const by = ey - er - 8;
+    ctx.fillStyle = 'rgba(5, 7, 10, 0.94)';
+    ctx.fillRect(bx - 0.8, by - 0.8, barW + 1.6, barH + 1.6);
+    const ratio = Math.max(0, Math.min(1, e.hp / e.maxHp));
+    ctx.fillStyle = ratio > 0.5 ? '#22c55e' : ratio > 0.25 ? '#eab308' : '#ef4444';
+    ctx.fillRect(bx, by, barW * ratio, barH);
+    ctx.restore();
+    return;
+  }
 
   ctx.save();
   ctx.translate(ex, ey);
@@ -935,59 +1034,71 @@ export function renderCanvas(
   // 4. Spawn: Alien Breach / Hive Crater
   const spX = (SPAWN.c + 0.5) * cell;
   const spY = (SPAWN.r + 0.5) * cell;
-  const spPulse = 0.65 + Math.sin(state.animTime * 4) * 0.25;
-  ctx.save();
-  const spGlow = ctx.createRadialGradient(spX, spY, 2, spX, spY, cell * 0.85);
-  spGlow.addColorStop(0, `rgba(220, 38, 38, ${(0.55 * spPulse).toFixed(2)})`);
-  spGlow.addColorStop(1, 'rgba(220, 38, 38, 0)');
-  ctx.fillStyle = spGlow;
-  ctx.beginPath();
-  ctx.arc(spX, spY, cell * 0.85, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#140508';
-  ctx.beginPath();
-  ctx.arc(spX, spY, cell * 0.44, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = `rgba(239, 68, 68, ${spPulse.toFixed(2)})`;
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.fillStyle = '#fecaca';
-  ctx.font = `800 ${Math.max(7, Math.round(cell * 0.19))}px ${fontSans}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(t('map.spawn'), spX, spY);
-  ctx.restore();
+  const hiveSp = getSprites()?.hiveSpawner;
+  if (hiveSp && hiveSp.loaded) {
+    const fi = Math.floor(state.animTime * 10) % hiveSp.frames;
+    const sz = cell * 1.24;
+    ctx.drawImage(hiveSp.img, fi * hiveSp.frameSize, 0, hiveSp.frameSize, hiveSp.img.naturalHeight, spX - sz / 2, spY - sz / 2, sz, sz);
+  } else {
+    const spPulse = 0.65 + Math.sin(state.animTime * 4) * 0.25;
+    ctx.save();
+    const spGlow = ctx.createRadialGradient(spX, spY, 2, spX, spY, cell * 0.85);
+    spGlow.addColorStop(0, `rgba(220, 38, 38, ${(0.55 * spPulse).toFixed(2)})`);
+    spGlow.addColorStop(1, 'rgba(220, 38, 38, 0)');
+    ctx.fillStyle = spGlow;
+    ctx.beginPath();
+    ctx.arc(spX, spY, cell * 0.85, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#140508';
+    ctx.beginPath();
+    ctx.arc(spX, spY, cell * 0.44, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(239, 68, 68, ${spPulse.toFixed(2)})`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#fecaca';
+    ctx.font = `800 ${Math.max(7, Math.round(cell * 0.19))}px ${fontSans}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(t('map.spawn'), spX, spY);
+    ctx.restore();
+  }
 
   // 5. Exit: Heavy Armored Blast Door with blinking beacons
   const exX = (EXIT.c + 0.5) * cell;
   const exY = (EXIT.r + 0.5) * cell;
-  const blink = Math.sin(state.animTime * 6) > 0;
-  ctx.save();
-  ctx.fillStyle = 'rgba(245, 158, 11, 0.16)';
-  ctx.beginPath();
-  ctx.arc(exX, exY, cell * 0.72, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#1d2631';
-  ctx.fillRect(EXIT.c * cell + 2, EXIT.r * cell + 2, cell - 4, cell - 4);
-  ctx.strokeStyle = '#f59e0b';
-  ctx.lineWidth = 1.8;
-  ctx.strokeRect(EXIT.c * cell + 2.5, EXIT.r * cell + 2.5, cell - 5, cell - 5);
-  ctx.beginPath();
-  ctx.moveTo(exX, EXIT.r * cell + 4);
-  ctx.lineTo(exX, EXIT.r * cell + cell - 4);
-  ctx.strokeStyle = '#090d12';
-  ctx.stroke();
-  // Corner beacons
-  ctx.fillStyle = blink ? '#fbbf24' : '#78350f';
-  ctx.fillRect(EXIT.c * cell + 3.5, EXIT.r * cell + 3.5, 3, 3);
-  ctx.fillRect(EXIT.c * cell + cell - 6.5, EXIT.r * cell + 3.5, 3, 3);
-  ctx.fillStyle = '#fde68a';
-  ctx.font = `800 ${Math.max(7, Math.round(cell * 0.19))}px ${fontSans}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(t('map.exit'), exX, exY);
-  ctx.restore();
+  const gateSp = getSprites()?.exitGate;
+  if (gateSp && gateSp.loaded) {
+    const fi = Math.floor(state.animTime * 6) % gateSp.frames;
+    const sz = cell * 1.18;
+    ctx.drawImage(gateSp.img, fi * gateSp.frameSize, 0, gateSp.frameSize, gateSp.img.naturalHeight, exX - sz / 2, exY - sz / 2, sz, sz);
+  } else {
+    const blink = Math.sin(state.animTime * 6) > 0;
+    ctx.save();
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.16)';
+    ctx.beginPath();
+    ctx.arc(exX, exY, cell * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1d2631';
+    ctx.fillRect(EXIT.c * cell + 2, EXIT.r * cell + 2, cell - 4, cell - 4);
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(EXIT.c * cell + 2.5, EXIT.r * cell + 2.5, cell - 5, cell - 5);
+    ctx.beginPath();
+    ctx.moveTo(exX, EXIT.r * cell + 4);
+    ctx.lineTo(exX, EXIT.r * cell + cell - 4);
+    ctx.strokeStyle = '#090d12';
+    ctx.stroke();
+    ctx.fillStyle = blink ? '#fbbf24' : '#78350f';
+    ctx.fillRect(EXIT.c * cell + 3.5, EXIT.r * cell + 3.5, 3, 3);
+    ctx.fillRect(EXIT.c * cell + cell - 6.5, EXIT.r * cell + 3.5, 3, 3);
+    ctx.fillStyle = '#fde68a';
+    ctx.font = `800 ${Math.max(7, Math.round(cell * 0.19))}px ${fontSans}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(t('map.exit'), exX, exY);
+    ctx.restore();
+  }
 
   // 6. Sector Obstacles & Armored Barricades
   for (let r = 0; r < ROWS; r++) {
@@ -1024,6 +1135,8 @@ export function renderCanvas(
       angle: t.angle ?? -Math.PI / 2,
       recoil: t.recoil ?? 0,
       muzzleFlash: t.muzzleFlash ?? 0,
+      fireAnimTimer: t.fireAnimTimer ?? 0,
+      fireAnimDur: t.fireAnimDur ?? 0.36,
     });
   }
 

@@ -124,10 +124,22 @@ function createAudioController() {
   } catch (_err) {
     initialMuted = false;
   }
+  const bgm = new Audio('./assets/audio/sector_bgm.mp3');
+  bgm.loop = true;
+  bgm.volume = 0.22;
+  const syncBgm = (): void => {
+    if (initialMuted) return;
+    if (audioState.muted) {
+      bgm.pause();
+    } else if (bgm.paused) {
+      bgm.play().catch(() => {});
+    }
+  };
   const audioState: { ctx: AudioContext | null; muted: boolean } = {
     ctx: null,
     muted: initialMuted,
   };
+  initialMuted = false;
 
   function ensureAudio(): AudioContext | null {
     if (audioState.muted) return null;
@@ -140,6 +152,7 @@ function createAudioController() {
       if (audioState.ctx.state === 'suspended') {
         audioState.ctx.resume().catch(() => {});
       }
+      syncBgm();
       return audioState.ctx;
     } catch (_err) {
       return null;
@@ -184,6 +197,8 @@ function createAudioController() {
       } catch (_err) {
         // Ignore
       }
+      if (audioState.muted) bgm.pause();
+      else syncBgm();
       return audioState.muted;
     },
     sfxPlace(): void {
@@ -897,6 +912,8 @@ export function bootGame(): void {
     tower.angle = tower.targetAngle;
     tower.recoil = 1.0;
     tower.muzzleFlash = 0.09;
+    tower.fireAnimDur = 0.36;
+    tower.fireAnimTimer = 0.36;
     audio.sfxShot(tower.type);
 
     // Shell / smoke muzzle eject particles
@@ -1147,6 +1164,7 @@ export function bootGame(): void {
       if (t.isTemp) continue;
       if ((t.recoil ?? 0) > 0) t.recoil = Math.max(0, (t.recoil ?? 0) - simDt * 5.5);
       if ((t.muzzleFlash ?? 0) > 0) t.muzzleFlash = Math.max(0, (t.muzzleFlash ?? 0) - simDt);
+      if ((t.fireAnimTimer ?? 0) > 0) t.fireAnimTimer = Math.max(0, (t.fireAnimTimer ?? 0) - simDt);
       if (t.cooldown > 0) t.cooldown -= simDt;
 
       const stats = getTowerStats(t.type, t.level);
@@ -1242,6 +1260,11 @@ export function bootGame(): void {
       state.draftQueue = rollDraftQueue();
       state.draftIndex = 0;
       state.projectiles = [];
+      for (let i = 0; i < state.towers.length; i++) {
+        state.towers[i].fireAnimTimer = 0;
+        state.towers[i].muzzleFlash = 0;
+        state.towers[i].recoil = 0;
+      }
       spawnFloatingText(EXIT.c + 0.5, 1.5, tr('float.clear', { n: bonus }), '#4ade80');
       haptic('success');
       audio.sfxWaveClear();

@@ -1,0 +1,101 @@
+import type { EnemyKind, ObstacleStyle, TowerId } from './types.ts';
+
+export interface SpriteAsset {
+  img: HTMLImageElement;
+  loaded: boolean;
+  frames: number;
+  frameSize: number;
+}
+
+const IMAGE_BASE = './assets/images/';
+
+const TOWER_FILES: Record<TowerId, string> = {
+  plasma: 'plasma_turret_idle.webp',
+  cryo: 'cryo_turret_idle.webp',
+  mortar: 'mortar_turret_idle.webp',
+  gatling: 'gatling_turret_idle.webp',
+  acid_mist: 'acid_mist_turret_idle.webp',
+  napalm_siege: 'napalm_siege_turret_idle.webp',
+  tesla_coil: 'tesla_coil_turret_idle.webp',
+  railgun: 'railgun_turret_idle.webp',
+  gravity_well: 'gravity_well_turret_idle.webp',
+  flak_storm: 'flak_storm_turret_idle.webp',
+};
+
+const ENEMY_FILES: Record<EnemyKind, string> = {
+  normal: 'xeno_normal_idle.webp',
+  swarm: 'xeno_swarm_idle.webp',
+  fast: 'xeno_fast_idle.webp',
+  tank: 'xeno_tank_idle.webp',
+  armored: 'xeno_armored_idle.webp',
+  regen: 'xeno_regen_idle.webp',
+  splitter: 'xeno_splitter_idle.webp',
+  medic: 'xeno_medic_idle.webp',
+  boss: 'xeno_boss_idle.webp',
+};
+
+const OBSTACLE_FILES: Record<ObstacleStyle, string> = {
+  rock: 'obstacle_rock.webp',
+  bulkhead: 'obstacle_bulkhead.webp',
+  ice: 'obstacle_ice.webp',
+  crater: 'obstacle_crater.webp',
+  hive: 'obstacle_hive.webp',
+};
+
+function loadAsset(filename: string, frames: number): SpriteAsset {
+  const img = new Image();
+  const asset: SpriteAsset = {
+    img,
+    loaded: false,
+    frames,
+    frameSize: 128,
+  };
+  img.decoding = 'async';
+  img.onload = () => {
+    asset.loaded = img.naturalWidth > 0 && img.naturalHeight > 0;
+    asset.frameSize = frames > 1 ? img.naturalWidth / frames : img.naturalWidth;
+  };
+  img.src = `${IMAGE_BASE}${filename}`;
+  return asset;
+}
+
+export interface SpriteLibrary {
+  towers: Record<TowerId, SpriteAsset>;
+  enemies: Record<EnemyKind, SpriteAsset>;
+  obstacles: Record<ObstacleStyle, SpriteAsset>;
+  barricade: SpriteAsset;
+  hiveSpawner: SpriteAsset;
+  exitGate: SpriteAsset;
+}
+
+let cachedLibrary: SpriteLibrary | null = null;
+
+export function getSprites(): SpriteLibrary | null {
+  if (typeof Image === 'undefined') return null;
+  if (cachedLibrary) return cachedLibrary;
+
+  const towers = {} as Record<TowerId, SpriteAsset>;
+  (Object.keys(TOWER_FILES) as TowerId[]).forEach((k) => {
+    towers[k] = loadAsset(TOWER_FILES[k], 16);
+  });
+
+  const enemies = {} as Record<EnemyKind, SpriteAsset>;
+  (Object.keys(ENEMY_FILES) as EnemyKind[]).forEach((k) => {
+    enemies[k] = loadAsset(ENEMY_FILES[k], 16);
+  });
+
+  const obstacles = {} as Record<ObstacleStyle, SpriteAsset>;
+  (Object.keys(OBSTACLE_FILES) as ObstacleStyle[]).forEach((k) => {
+    obstacles[k] = loadAsset(OBSTACLE_FILES[k], 1);
+  });
+
+  cachedLibrary = {
+    towers,
+    enemies,
+    obstacles,
+    barricade: loadAsset('armored_barricade.webp', 1),
+    hiveSpawner: loadAsset('hive_spawner_idle.webp', 16),
+    exitGate: loadAsset('exit_gate_idle.webp', 16),
+  };
+  return cachedLibrary;
+}
