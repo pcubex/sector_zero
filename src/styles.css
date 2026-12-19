@@ -982,3 +982,221 @@ button:disabled {
   color: var(--text-primary);
   background-color: #293545;
 }
+
+
+/* ==================================================================
+   DIRTY INDUSTRIAL SCI-FI SKIN (StarCraft / Alien Shooter)
+   ================================================================== */
+@keyframes pulse-amber {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+  50% { box-shadow: 0 0 16px 2px rgba(245, 158, 11, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.32); }
+}
+
+@keyframes pulse-danger {
+  0%, 100% { text-shadow: 0 0 4px rgba(239, 68, 68, 0.45); }
+  50% { text-shadow: 0 0 12px rgba(239, 68, 68, 0.95); }
+}
+
+body {
+  background:
+    radial-gradient(circle at 50% 0%, #1c222b 0%, #090c10 62%, #050709 100%);
+}
+
+#app-shell {
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, 0.012) 0px,
+      rgba(255, 255, 255, 0.012) 2px,
+      transparent 2px,
+      transparent 8px
+    ),
+    #0e1319;
+  box-shadow: 0 0 48px rgba(0, 0, 0, 0.85), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  border-color: #2f3b49;
+}
+
+#top-bar {
+  background: linear-gradient(180deg, #1b232d 0%, #0f141a 100%);
+  border-bottom: 2px solid #090c10;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 3px 10px rgba(0, 0, 0, 0.5);
+}
+
+.hud-stat-val.lives-low {
+  animation: pulse-danger 1s ease-in-out infinite;
+}
+
+#phase-banner {
+  background:
+    linear-gradient(180deg, #141a22 0%, #0e1318 100%);
+  border-bottom: 1px solid #2b3644;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+#canvas-wrap {
+  background:
+    radial-gradient(circle at 50% 48%, #161d26 0%, #0a0e13 85%);
+  box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.65);
+}
+
+#game-canvas {
+  border: 2px solid #3c4857;
+  box-shadow:
+    0 0 0 1px #06080b,
+    0 12px 32px rgba(0, 0, 0, 0.72),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+#bottom-dock {
+  position: relative;
+  background: linear-gradient(180deg, #182029 0%, #0c1015 100%);
+  border-top: 2px solid #090c10;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 -6px 18px rgba(0, 0, 0, 0.55);
+}
+
+#bottom-dock::before {
+  content: '';
+  position: absolute;
+  top: -4px;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: repeating-linear-gradient(
+    -45deg,
+    #d99a08 0px,
+    #d99a08 8px,
+    #11151b 8px,
+    #11151b 16px
+  );
+  opacity: 0.75;
+}
+
+#inspector-row {
+  background: linear-gradient(180deg, #121820 0%, #171f28 100%);
+  border: 1px solid #303c4b;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.btn-recipes {
+  background: linear-gradient(180deg, #252f3c 0%, #171e26 100%);
+  border: 1px solid #485668;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.btn-recipes.has-fusions {
+  border-color: #f59e0b;
+  background: linear-gradient(180deg, #3a2b14 0%, #20180c 100%);
+  animation: pulse-amber 2.2s ease-in-out infinite;
+}
+
+.btn-primary-cta {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 4px 12px rgba(0, 0, 0, 0.55);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.btn-primary-cta.cta-wave {
+  background: linear-gradient(180deg, #f59e0b 0%, #c26a04 100%);
+  border-color: #fde68a;
+  color: #0b0e12;
+  text-shadow: none;
+  animation: pulse-amber 2.4s ease-in-out infinite;
+}
+
+.btn-primary-cta.cta-keep {
+  background: linear-gradient(180deg, #22c55e 0%, #15803d 100%);
+  border-color: #86efac;
+}
+
+/* Sector Command Screen */
+#sector-screen {
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, 0.015) 0px,
+      rgba(255, 255, 255, 0.015) 2px,
+      transparent 2px,
+      transparent 10px
+    ),
+    radial-gradient(circle at 50% 0%, #1e2630 0%, #0b0f14 75%);
+}
+
+.sector-header {
+  position: relative;
+  background: linear-gradient(180deg, #1f2833 0%, #11161d 100%);
+  border-bottom: 2px solid #090c10;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 4px 14px rgba(0, 0, 0, 0.55);
+}
+
+.sector-header::after {
+  content: '';
+  position: absolute;
+  bottom: -4px;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: repeating-linear-gradient(
+    -45deg,
+    #d99a08 0px,
+    #d99a08 9px,
+    #11151b 9px,
+    #11151b 18px
+  );
+  opacity: 0.78;
+}
+
+.brand-title {
+  text-shadow: 0 2px 10px rgba(245, 158, 11, 0.25);
+}
+
+.sector-card {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, #1d2631 0%, #121820 100%);
+  border: 1px solid #354354;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 3px 10px rgba(0, 0, 0, 0.45);
+}
+
+.sector-card:hover {
+  background: linear-gradient(180deg, #25303e 0%, #171f29 100%);
+  border-color: #f59e0b;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 16px rgba(245, 158, 11, 0.18);
+}
+
+.sector-swatch {
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.btn-endless {
+  background: linear-gradient(180deg, #252f3d 0%, #161c24 100%);
+  border: 1px solid #4f5f73;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 3px 8px rgba(0, 0, 0, 0.45);
+}
+
+.btn-endless:hover {
+  border-color: #f59e0b;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 0 14px rgba(245, 158, 11, 0.22);
+}
+
+.recipe-row {
+  background: linear-gradient(180deg, #1b242f 0%, #121820 100%);
+  border-color: #2f3b4a;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.recipe-row.craftable {
+  background: linear-gradient(180deg, #322410 0%, #1d150a 100%);
+  border-color: #f59e0b;
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.18);
+}
+
+.modal-overlay {
+  backdrop-filter: blur(4px);
+}
+
+.modal-card {
+  background: linear-gradient(180deg, #1e2732 0%, #11161d 100%);
+  border: 1px solid #465568;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 18px 48px rgba(0, 0, 0, 0.82);
+}

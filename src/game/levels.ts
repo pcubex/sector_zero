@@ -116,7 +116,7 @@ export const SECTORS: SectorConfig[] = [
     id: 5,
     code: '05',
     name: 'Hive Core',
-    subtitle: 'Volcanic spire · Tight choke + Dual Boss',
+    subtitle: 'Volcanic spire · Tight choke',
     wavesBeforeBoss: 19,
     totalWaves: 20,
     doubleBoss: true,

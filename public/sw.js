@@ -1,6 +1,6 @@
 // Sector Zero service worker: offline app shell.
 // Bump VERSION whenever you want every installed copy to drop its cache.
-const VERSION = 'sector-zero-v2';
+const VERSION = 'sector-zero-v3';
 const SHELL = [
   './',
   './index.html',

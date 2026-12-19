@@ -172,7 +172,7 @@ const en = {
   'sec.4.name': 'Acid Marsh',
   'sec.4.sub': 'Toxic basin · 4 bio-craters',
   'sec.5.name': 'Hive Core',
-  'sec.5.sub': 'Volcanic spire · Tight choke + Dual Boss',
+  'sec.5.sub': 'Volcanic spire · Tight choke',
 } as const;
 
 export type TKey = keyof typeof en;
@@ -333,7 +333,7 @@ const uk: Record<TKey, string> & Record<string, string> = {
   'sec.4.name': 'Кислотне болото',
   'sec.4.sub': 'Токсичний басейн · 4 біо-кратери',
   'sec.5.name': 'Ядро вулика',
-  'sec.5.sub': 'Вулканічний шпиль · Вузький прохід + два боси',
+  'sec.5.sub': 'Вулканічний шпиль · Вузький прохід',
 };
 
 const DICTS: Record<Lang, Record<string, string>> = { en, uk };
