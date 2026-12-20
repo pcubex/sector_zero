@@ -11,9 +11,11 @@ import {
   applyFusion,
   buildWaveQueue,
   calculateStars,
+  canTargetEnemy,
   getAvailableFusions,
   ELITE_SCHEDULE,
   getHpScale,
+  isAirWave,
 } from './game/config.ts';
 import { createGridForSector, getSectorConfig } from './game/levels.ts';
 import { getLang, sectorName, setLang, t, tn, towerName, translateReason } from './game/i18n.ts';
@@ -25,7 +27,7 @@ import {
 } from './game/pathfinding.ts';
 
 test('All 5 Campaign Sectors and Endless mode initialize with valid BFS paths around obstacles', () => {
-  for (const id of [0, 1, 2, 3, 4, 5]) {
+  for (const id of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
     const grid = createGridForSector(id);
     const dist = computeDistanceField(grid);
     assert.ok(Number.isFinite(dist[SPAWN.r][SPAWN.c]), `Sector ${id} must have finite path`);
@@ -96,14 +98,14 @@ test('Tech Fusion transforms Tier 1 host into Tier 2 turret and partner into Bar
 
 test('Campaign wave structure and star calculations match specification', () => {
   // Sector lengths: 10 / 15 / 17 / 18 / 20 waves, boss only on the final one
-  const lengths: Record<number, number> = { 1: 10, 2: 15, 3: 17, 4: 18, 5: 20 };
+  const lengths: Record<number, number> = { 1: 10, 2: 15, 3: 17, 4: 18, 5: 20, 6: 15, 7: 16, 8: 17, 9: 18, 10: 22 };
   for (const [id, total] of Object.entries(lengths)) {
     const sid = Number(id);
     assert.equal(getSectorConfig(sid).totalWaves, total);
     assert.equal(buildWaveQueue(total - 1, sid).some((e) => e.kind === 'boss'), false);
     assert.equal(
       buildWaveQueue(total, sid).filter((e) => e.kind === 'boss').length,
-      sid === 5 ? 2 : 1
+      sid === 5 || sid === 10 ? 2 : 1
     );
   }
 
@@ -117,8 +119,8 @@ test('Campaign wave structure and star calculations match specification', () => 
 
 test('Elite enemies debut on their unlock wave and carry their abilities', () => {
   for (const elite of ELITE_SCHEDULE) {
-    const before = buildWaveQueue(elite.unlockWave - 1, 5).some((e) => e.kind === elite.kind);
-    const debut = buildWaveQueue(elite.unlockWave, 5).filter((e) => e.kind === elite.kind);
+    const before = buildWaveQueue(elite.unlockWave - 1, 10).some((e) => e.kind === elite.kind);
+    const debut = buildWaveQueue(elite.unlockWave, 10).filter((e) => e.kind === elite.kind);
     assert.equal(before, false, `${elite.kind} must not appear before wave ${elite.unlockWave}`);
     assert.ok(debut.length >= 3, `${elite.kind} must be featured on its debut wave`);
   }
@@ -135,7 +137,7 @@ test('Long campaigns use a gentler HP curve and every wave is spawnable', () => 
   // Last wave of the longest sector should stay in the same ballpark as before (~11-14x base).
   const finalScale = getHpScale(20, 5);
   assert.ok(finalScale > 9 && finalScale < 16, `final scale ${finalScale}`);
-  for (const id of [1, 2, 3, 4, 5]) {
+  for (const id of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
     const total = getSectorConfig(id).totalWaves;
     let prev = 0;
     for (let w = 1; w <= total; w++) {
@@ -155,7 +157,7 @@ test('Ukrainian localisation covers towers, sectors, placeholders and plurals', 
   for (const id of Object.keys(TOWER_DEFS)) {
     assert.notEqual(towerName(id), `tower.${id}.name`, `tower ${id} has a UK name`);
   }
-  for (const id of [0, 1, 2, 3, 4, 5]) {
+  for (const id of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
     assert.ok(!sectorName(id).startsWith('sec.'), `sector ${id} has a UK name`);
   }
   // Ukrainian plural categories: 1 / 2-4 / 5-20 / 21 / 22
@@ -175,4 +177,28 @@ test('Ukrainian localisation covers towers, sectors, placeholders and plurals', 
   assert.equal(tn('sector.waves', 9), '9 Waves');
   assert.equal(t('btn.salvage', { n: 3 }), 'Salvage 3g');
   assert.equal(translateReason('Would trap active Xenos'), 'Would trap active Xenos');
+});
+
+test('Target modes, air waves, and expanded 16-tower arsenal are consistent', () => {
+  assert.equal(Object.keys(TOWER_DEFS).length, 16);
+  assert.equal(canTargetEnemy('ground', false), true);
+  assert.equal(canTargetEnemy('ground', true), false);
+  assert.equal(canTargetEnemy('air', true), true);
+  assert.equal(canTargetEnemy('air', false), false);
+  assert.equal(canTargetEnemy('both', true), true);
+  assert.equal(canTargetEnemy('both', false), true);
+
+  assert.equal(TOWER_DEFS.mortar.targets, 'ground');
+  assert.equal(TOWER_DEFS.orbital_strike.targets, 'ground');
+  assert.equal(TOWER_DEFS.sam.targets, 'air');
+  assert.equal(TOWER_DEFS.flak_storm.targets, 'air');
+  assert.equal(TOWER_DEFS.sky_shield.targets, 'air');
+  assert.equal(TOWER_DEFS.laser.targets, 'both');
+  assert.equal(TOWER_DEFS.ion_beam.targets, 'both');
+  assert.equal(TOWER_DEFS.frost_shard.targets, 'both');
+
+  assert.equal(isAirWave(5, 1), false);
+  assert.equal(isAirWave(6, 1), true);
+  assert.ok(buildWaveQueue(6, 1).some((e) => e.flying && e.kind === 'wasp'));
+  assert.ok(buildWaveQueue(14, 10).some((e) => e.flying && e.kind === 'drake'));
 });

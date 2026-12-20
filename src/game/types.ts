@@ -20,6 +20,8 @@ export const CAMPAIGN_KEY = 'sector_zero_campaign_v1';
 export const LEGACY_MISSION_SAVE_KEY = 'iron_bastion_mission_v1';
 export const LEGACY_CAMPAIGN_KEY = 'iron_bastion_campaign_v1';
 export const MUTE_KEY = 'sector_zero_muted_v1';
+export const BGM_MUTE_KEY = 'sector_zero_bgm_muted_v1';
+export const SFX_MUTE_KEY = 'sector_zero_sfx_muted_v1';
 
 export type CellValue =
   | typeof CELL_EMPTY
@@ -28,17 +30,22 @@ export type CellValue =
   | typeof CELL_TOWER
   | typeof CELL_OBSTACLE;
 
-export type BaseElement = 'plasma' | 'cryo' | 'mortar' | 'gatling';
+export type BaseElement = 'plasma' | 'cryo' | 'mortar' | 'gatling' | 'laser' | 'sam';
 export type FusionId =
   | 'acid_mist'
   | 'napalm_siege'
   | 'tesla_coil'
   | 'railgun'
   | 'gravity_well'
-  | 'flak_storm';
+  | 'flak_storm'
+  | 'ion_beam'
+  | 'frost_shard'
+  | 'orbital_strike'
+  | 'sky_shield';
 export type TowerId = BaseElement | FusionId;
+export type TargetMode = 'ground' | 'air' | 'both';
 
-export const BASE_ELEMENTS: BaseElement[] = ['plasma', 'cryo', 'mortar', 'gatling'];
+export const BASE_ELEMENTS: BaseElement[] = ['plasma', 'cryo', 'mortar', 'gatling', 'laser', 'sam'];
 
 export type EnemyKind =
   | 'normal'
@@ -49,9 +56,13 @@ export type EnemyKind =
   | 'regen'
   | 'splitter'
   | 'medic'
+  | 'burrower'
+  | 'juggernaut'
+  | 'wasp'
+  | 'drake'
   | 'boss';
 
-export type GameScreen = 'title' | 'playing' | 'paused' | 'victory' | 'gameover';
+export type GameScreen = 'title' | 'sectors' | 'playing' | 'paused' | 'victory' | 'gameover';
 export type GamePhase = 'BUILD_DRAFT' | 'KEEP_SELECT' | 'BUILD_READY' | 'WAVE_COMBAT';
 export type ObstacleStyle = 'rock' | 'bulkhead' | 'ice' | 'crater' | 'hive';
 
@@ -83,6 +94,7 @@ export interface TowerDef {
   name: string;
   shortName: string;
   tier: 1 | 2;
+  targets: TargetMode;
   recipe?: [BaseElement, BaseElement];
   color: string;
   shape: TowerId;
@@ -129,6 +141,7 @@ export interface EnemySpec {
   lifeCost: number;
   radius: number;
   interval: number;
+  flying?: boolean;
   /** Flat damage subtracted from every direct hit (burn ignores it). */
   armor?: number;
   /** Fraction of max HP restored per second. */
@@ -153,6 +166,7 @@ export interface Enemy {
   reward: number;
   lifeCost: number;
   radius: number;
+  flying: boolean;
   slowTimer: number;
   slowFactor: number;
   freezeTimer: number;
@@ -199,6 +213,17 @@ export type VisualEffect =
   | {
       type: 'lightning';
       points: Array<{ x: number; y: number }>;
+      color: string;
+      life: number;
+      maxLife: number;
+    }
+  | {
+      type: 'beam';
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      width: number;
       color: string;
       life: number;
       maxLife: number;

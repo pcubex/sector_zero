@@ -231,6 +231,24 @@ export function getTowerSvg(type: TowerId | 'wall', size?: number): string {
     case 'flak_storm':
       inner = `<path d="M12 4v5M12 15v5M4 12h5M15 12h5M6.5 6.5l3.5 3.5M14 14l3.5 3.5M17.5 6.5L14 10M10 14l-3.5 3.5" stroke="${c}" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="2.2" fill="#fef3c7"/>`;
       break;
+    case 'laser':
+      inner = `<rect x="10.5" y="2.5" width="3" height="12" rx="1" fill="${c}"/><circle cx="12" cy="15" r="4.5" fill="#182028" stroke="${c}" stroke-width="1.8"/><circle cx="12" cy="15" r="1.8" fill="#fbcfe8"/>`;
+      break;
+    case 'sam':
+      inner = `<rect x="6" y="7" width="12" height="10" rx="2" fill="#182028" stroke="${c}" stroke-width="1.6"/><polygon points="9,4 11,9 7,9" fill="${c}"/><polygon points="15,4 17,9 13,9" fill="${c}"/><circle cx="9" cy="13.5" r="1.5" fill="#cffafe"/><circle cx="15" cy="13.5" r="1.5" fill="#cffafe"/>`;
+      break;
+    case 'ion_beam':
+      inner = `<rect x="9.5" y="2" width="5" height="13" rx="1.5" fill="${c}"/><line x1="12" y1="2" x2="12" y2="15" stroke="#ffe4e6" stroke-width="1.6"/><circle cx="12" cy="15.5" r="4.5" fill="#182028" stroke="${c}" stroke-width="1.8"/>`;
+      break;
+    case 'frost_shard':
+      inner = `<polygon points="12,2.5 18,9.5 14.5,20 9.5,20 6,9.5" fill="#182028" stroke="${c}" stroke-width="1.7"/><polygon points="12,5 15,10.5 12,16.5 9,10.5" fill="${c}"/>`;
+      break;
+    case 'orbital_strike':
+      inner = `<circle cx="12" cy="12" r="7" fill="none" stroke="${c}" stroke-width="1.6"/><line x1="12" y1="2.5" x2="12" y2="21.5" stroke="${c}" stroke-width="1.4"/><line x1="2.5" y1="12" x2="21.5" y2="12" stroke="${c}" stroke-width="1.4"/><circle cx="12" cy="12" r="2.6" fill="#fef9c3"/>`;
+      break;
+    case 'sky_shield':
+      inner = `<polygon points="12,3 20,8 17,18 12,21 7,18 4,8" fill="#182028" stroke="${c}" stroke-width="1.7"/><path d="M12 6l4 5h-3v6h-2v-6H8l4-5z" fill="${c}"/>`;
+      break;
   }
   return `<svg width="${s}" height="${s}" viewBox="0 0 24 24">${base}${inner}</svg>`;
 }
@@ -559,6 +577,27 @@ function drawTurret(
       }
       ctx.restore();
     }
+    if (def.targets !== 'both') {
+      ctx.save();
+      const px = cx + cell * 0.33;
+      const py = cy - cell * 0.33;
+      ctx.fillStyle = '#090d12';
+      ctx.beginPath();
+      ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = def.targets === 'air' ? '#38bdf8' : '#f59e0b';
+      if (def.targets === 'air') {
+        ctx.beginPath();
+        ctx.moveTo(px, py - 2.6);
+        ctx.lineTo(px + 2.6, py + 2);
+        ctx.lineTo(px - 2.6, py + 2);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.fillRect(px - 2, py - 2, 4, 4);
+      }
+      ctx.restore();
+    }
     return;
   }
 
@@ -703,6 +742,58 @@ function drawTurret(
     ctx.beginPath();
     ctx.arc(cell * 0.12, 0, headR * 0.9, 0, Math.PI * 2);
     ctx.fill();
+  } else if (tower.type === 'laser' || tower.type === 'ion_beam') {
+    const isIon = tower.type === 'ion_beam';
+    ctx.fillStyle = barrelGrad;
+    ctx.fillRect(0, -headR * (isIon ? 0.56 : 0.4), cell * (isIon ? 0.44 : 0.39), headR * (isIon ? 1.12 : 0.8));
+    ctx.fillStyle = def.color;
+    ctx.fillRect(cell * 0.08, -headR * (isIon ? 0.24 : 0.16), cell * (isIon ? 0.34 : 0.29), headR * (isIon ? 0.48 : 0.32));
+    ctx.fillStyle = '#1b2430';
+    ctx.beginPath();
+    ctx.arc(0, 0, headR * 0.96, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = isIon ? '#ffe4e6' : '#fbcfe8';
+    ctx.beginPath();
+    ctx.arc(cell * 0.32, 0, headR * 0.25, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (tower.type === 'sam' || tower.type === 'sky_shield') {
+    const isAegis = tower.type === 'sky_shield';
+    ctx.fillStyle = '#1b2430';
+    ctx.fillRect(-headR * 0.85, -headR * 0.95, headR * 1.7, headR * 1.9);
+    ctx.strokeRect(-headR * 0.85, -headR * 0.95, headR * 1.7, headR * 1.9);
+    ctx.fillStyle = def.color;
+    const rows = isAegis ? [-0.55, 0, 0.55] : [-0.42, 0.42];
+    for (const ry of rows) {
+      ctx.fillRect(headR * 0.1, ry * headR - 2.2, cell * 0.24, 4.4);
+      ctx.fillStyle = '#cffafe';
+      ctx.fillRect(cell * 0.26, ry * headR - 1.4, 3, 2.8);
+      ctx.fillStyle = def.color;
+    }
+  } else if (tower.type === 'frost_shard') {
+    ctx.fillStyle = def.color;
+    drawPolygon(ctx, cell * 0.08, 0, headR * 1.15, 5, 0);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ecfeff';
+    drawPolygon(ctx, cell * 0.06, 0, headR * 0.52, 4, Math.PI / 4);
+    ctx.fill();
+  } else if (tower.type === 'orbital_strike') {
+    ctx.strokeStyle = def.color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, headR * 1.18, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-headR * 1.35, 0);
+    ctx.lineTo(headR * 1.35, 0);
+    ctx.moveTo(0, -headR * 1.35);
+    ctx.lineTo(0, headR * 1.35);
+    ctx.stroke();
+    ctx.fillStyle = '#fef9c3';
+    ctx.beginPath();
+    ctx.arc(0, 0, headR * 0.45, 0, Math.PI * 2);
+    ctx.fill();
   } else {
     // Tier 2 heavy armored chassis
     ctx.fillStyle = barrelGrad;
@@ -754,6 +845,27 @@ function drawTurret(
     }
     ctx.restore();
   }
+  if (def.targets !== 'both') {
+    ctx.save();
+    const px = cx + cell * 0.33;
+    const py = cy - cell * 0.33;
+    ctx.fillStyle = '#090d12';
+    ctx.beginPath();
+    ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = def.targets === 'air' ? '#38bdf8' : '#f59e0b';
+    if (def.targets === 'air') {
+      ctx.beginPath();
+      ctx.moveTo(px, py - 2.6);
+      ctx.lineTo(px + 2.6, py + 2);
+      ctx.lineTo(px - 2.6, py + 2);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.fillRect(px - 2, py - 2, 4, 4);
+    }
+    ctx.restore();
+  }
 }
 
 function drawXenosEnemy(
@@ -762,17 +874,27 @@ function drawXenosEnemy(
   cell: number,
   animTime: number
 ): void {
+  const isAir = !!e.flying;
+  const hoverBob = isAir ? Math.sin(animTime * 7 + e.id) * cell * 0.07 : 0;
   const ex = e.x * cell;
-  const ey = e.y * cell;
+  const ey = e.y * cell + hoverBob;
   const er = e.radius * cell;
   const pulse = 1 + Math.sin(animTime * 8 + e.id) * 0.07;
   const legSwing = Math.sin(animTime * 16 + e.id) * 0.3;
 
-  // Contact shadow
+  // Contact / elevated shadow
   ctx.save();
-  ctx.fillStyle = 'rgba(0,0,0,0.44)';
+  ctx.fillStyle = isAir ? 'rgba(0,0,0,0.28)' : 'rgba(0,0,0,0.44)';
   ctx.beginPath();
-  ctx.ellipse(ex + 1.5, ey + 2.5, er * 1.05, er * 0.72, e.heading, 0, Math.PI * 2);
+  ctx.ellipse(
+    ex + (isAir ? cell * 0.18 : 1.5),
+    e.y * cell + (isAir ? cell * 0.24 : 2.5),
+    er * (isAir ? 0.85 : 1.05),
+    er * (isAir ? 0.56 : 0.72),
+    e.heading,
+    0,
+    Math.PI * 2
+  );
   ctx.fill();
   ctx.restore();
 
@@ -848,6 +970,22 @@ function drawXenosEnemy(
     bodyColor = '#22d3ee';
     carapaceColor = '#155e75';
     coreColor = '#ffffff';
+  } else if (e.kind === 'burrower') {
+    bodyColor = '#ea580c';
+    carapaceColor = '#431407';
+    coreColor = '#fed7aa';
+  } else if (e.kind === 'juggernaut') {
+    bodyColor = '#475569';
+    carapaceColor = '#0f172a';
+    coreColor = '#f97316';
+  } else if (e.kind === 'wasp') {
+    bodyColor = '#38bdf8';
+    carapaceColor = '#0c4a6e';
+    coreColor = '#e0f2fe';
+  } else if (e.kind === 'drake') {
+    bodyColor = '#0284c7';
+    carapaceColor = '#082f49';
+    coreColor = '#fde047';
   } else if (e.kind === 'boss') {
     bodyColor = '#9f1239';
     carapaceColor = '#2a0511';
@@ -866,8 +1004,35 @@ function drawXenosEnemy(
     carapaceColor = '#1d4ed8';
   }
 
-  // Articulated chitin legs
-  const legPairs = e.kind === 'boss' ? 4 : 3;
+  if (isAir) {
+    // Flapping translucent wings for aerial Xenos
+    const flap = Math.sin(animTime * (e.kind === 'drake' ? 14 : 26) + e.id) * 0.45;
+    const wSpan = e.kind === 'drake' ? er * 1.95 : er * 1.55;
+    ctx.save();
+    ctx.fillStyle = e.kind === 'drake' ? 'rgba(56, 189, 248, 0.45)' : 'rgba(224, 242, 254, 0.55)';
+    ctx.strokeStyle = carapaceColor;
+    ctx.lineWidth = 1.1;
+    // Left wing
+    ctx.beginPath();
+    ctx.moveTo(er * 0.2, -er * 0.2);
+    ctx.lineTo(-er * 0.4, -wSpan * (0.85 + flap * 0.35));
+    ctx.lineTo(-er * 0.85, -er * 0.35);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Right wing
+    ctx.beginPath();
+    ctx.moveTo(er * 0.2, er * 0.2);
+    ctx.lineTo(-er * 0.4, wSpan * (0.85 + flap * 0.35));
+    ctx.lineTo(-er * 0.85, er * 0.35);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Articulated chitin legs (ground only)
+  const legPairs = isAir ? 0 : e.kind === 'boss' ? 4 : e.kind === 'juggernaut' ? 4 : 3;
   ctx.strokeStyle = carapaceColor;
   ctx.lineWidth = e.kind === 'boss' ? 2.4 : 1.5;
   ctx.lineCap = 'round';
@@ -1255,6 +1420,17 @@ export function renderCanvas(
       ctx.stroke();
       ctx.strokeStyle = '#f5f3ff';
       ctx.lineWidth = 1.8;
+      ctx.stroke();
+    } else if (ef.type === 'beam') {
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(ef.x1 * cell, ef.y1 * cell);
+      ctx.lineTo(ef.x2 * cell, ef.y2 * cell);
+      ctx.strokeStyle = ef.color;
+      ctx.lineWidth = Math.max(2, ef.width * cell * alpha);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(1, ef.width * cell * 0.42 * alpha);
       ctx.stroke();
     }
     ctx.restore();

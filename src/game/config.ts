@@ -8,6 +8,7 @@ import {
   type FusionId,
   type FusionPair,
   type FusionResult,
+  type TargetMode,
   type Tower,
   type TowerDef,
   type TowerId,
@@ -20,6 +21,7 @@ export const TOWER_DEFS: Record<TowerId, TowerDef> = {
     name: 'Plasma Bolter',
     shortName: 'Plasma',
     tier: 1,
+    targets: 'both',
     color: '#f97316',
     shape: 'plasma',
     damage: 36,
@@ -41,6 +43,7 @@ export const TOWER_DEFS: Record<TowerId, TowerDef> = {
     name: 'Cryo Emitter',
     shortName: 'Cryo',
     tier: 1,
+    targets: 'both',
     color: '#0ea5e9',
     shape: 'cryo',
     damage: 20,
@@ -62,6 +65,7 @@ export const TOWER_DEFS: Record<TowerId, TowerDef> = {
     name: 'Siege Mortar',
     shortName: 'Mortar',
     tier: 1,
+    targets: 'ground',
     color: '#22c55e',
     shape: 'mortar',
     damage: 25,
@@ -83,6 +87,7 @@ export const TOWER_DEFS: Record<TowerId, TowerDef> = {
     name: 'Rotary Gatling',
     shortName: 'Gatling',
     tier: 1,
+    targets: 'both',
     color: '#eab308',
     shape: 'gatling',
     damage: 13,
@@ -104,6 +109,7 @@ export const TOWER_DEFS: Record<TowerId, TowerDef> = {
     name: 'Acid Mist',
     shortName: 'Acid Mist',
     tier: 2,
+    targets: 'both',
     recipe: ['plasma', 'cryo'],
     color: '#84cc16',
     shape: 'acid_mist',
@@ -126,6 +132,7 @@ export const TOWER_DEFS: Record<TowerId, TowerDef> = {
     name: 'Napalm Siege',
     shortName: 'Napalm',
     tier: 2,
+    targets: 'ground',
     recipe: ['plasma', 'mortar'],
     color: '#fb923c',
     shape: 'napalm_siege',
@@ -148,6 +155,7 @@ export const TOWER_DEFS: Record<TowerId, TowerDef> = {
     name: 'Tesla Coil',
     shortName: 'Tesla',
     tier: 2,
+    targets: 'both',
     recipe: ['plasma', 'gatling'],
     color: '#a855f7',
     shape: 'tesla_coil',
@@ -170,6 +178,7 @@ export const TOWER_DEFS: Record<TowerId, TowerDef> = {
     name: 'Railgun',
     shortName: 'Railgun',
     tier: 2,
+    targets: 'both',
     recipe: ['cryo', 'gatling'],
     color: '#38bdf8',
     shape: 'railgun',
@@ -192,6 +201,7 @@ export const TOWER_DEFS: Record<TowerId, TowerDef> = {
     name: 'Gravity Well',
     shortName: 'Gravity',
     tier: 2,
+    targets: 'ground',
     recipe: ['cryo', 'mortar'],
     color: '#14b8a6',
     shape: 'gravity_well',
@@ -214,11 +224,12 @@ export const TOWER_DEFS: Record<TowerId, TowerDef> = {
     name: 'Flak Storm',
     shortName: 'Flak',
     tier: 2,
+    targets: 'air',
     recipe: ['mortar', 'gatling'],
     color: '#f59e0b',
     shape: 'flak_storm',
-    damage: 23,
-    range: 2.95,
+    damage: 34,
+    range: 3.25,
     fireRate: 2.15,
     projSpeed: 0,
     splash: 0,
@@ -228,9 +239,146 @@ export const TOWER_DEFS: Record<TowerId, TowerDef> = {
     chains: 0,
     freezeChance: 0,
     multiTarget: 4,
-    role: 'Sweeping shrapnel (up to 4 Xenos)',
+    role: 'Anti-air shrapnel (up to 4 flyers)',
     upgradeCosts: [45, 75],
   },
+  laser: {
+    id: 'laser',
+    name: 'Laser Lance',
+    shortName: 'Laser',
+    tier: 1,
+    targets: 'both',
+    color: '#ec4899',
+    shape: 'laser',
+    damage: 42,
+    range: 3.1,
+    fireRate: 0.95,
+    projSpeed: 0,
+    splash: 0,
+    slow: 0,
+    slowDur: 0,
+    burn: 0,
+    chains: 0,
+    freezeChance: 0,
+    multiTarget: 1,
+    role: 'Instant thermal beam · High DMG',
+    upgradeCosts: [25, 45],
+  },
+  sam: {
+    id: 'sam',
+    name: 'SAM Battery',
+    shortName: 'SAM',
+    tier: 1,
+    targets: 'air',
+    color: '#06b6d4',
+    shape: 'sam',
+    damage: 38,
+    range: 3.6,
+    fireRate: 1.35,
+    projSpeed: 15.0,
+    splash: 0.85,
+    slow: 0,
+    slowDur: 0,
+    burn: 0,
+    chains: 0,
+    freezeChance: 0,
+    multiTarget: 1,
+    role: 'Air only · Homing AA missile',
+    upgradeCosts: [25, 45],
+  },
+  ion_beam: {
+    id: 'ion_beam',
+    name: 'Ion Cannon',
+    shortName: 'Ion',
+    tier: 2,
+    targets: 'both',
+    recipe: ['laser', 'plasma'],
+    color: '#f43f5e',
+    shape: 'ion_beam',
+    damage: 98,
+    range: 3.7,
+    fireRate: 0.85,
+    projSpeed: 0,
+    splash: 0,
+    slow: 0,
+    slowDur: 0,
+    burn: 12,
+    chains: 0,
+    freezeChance: 0,
+    multiTarget: 1,
+    role: 'Heavy ion beam · Anti-Boss + Burn',
+    upgradeCosts: [45, 75],
+  },
+  frost_shard: {
+    id: 'frost_shard',
+    name: 'Cryo-Prism',
+    shortName: 'Prism',
+    tier: 2,
+    targets: 'both',
+    recipe: ['laser', 'cryo'],
+    color: '#67e8f9',
+    shape: 'frost_shard',
+    damage: 58,
+    range: 3.55,
+    fireRate: 1.2,
+    projSpeed: 0,
+    splash: 0,
+    slow: 0.48,
+    slowDur: 2.2,
+    burn: 0,
+    chains: 0,
+    freezeChance: 0.28,
+    multiTarget: 1,
+    role: 'Chilling beam · Slow + Stun',
+    upgradeCosts: [45, 75],
+  },
+  orbital_strike: {
+    id: 'orbital_strike',
+    name: 'Orbital Beacon',
+    shortName: 'Orbital',
+    tier: 2,
+    targets: 'ground',
+    recipe: ['laser', 'mortar'],
+    color: '#facc15',
+    shape: 'orbital_strike',
+    damage: 86,
+    range: 3.4,
+    fireRate: 0.62,
+    projSpeed: 0,
+    splash: 1.85,
+    slow: 0,
+    slowDur: 0,
+    burn: 22,
+    chains: 0,
+    freezeChance: 0,
+    multiTarget: 1,
+    role: 'Ground only · Orbital blast + Burn',
+    upgradeCosts: [45, 75],
+  },
+  sky_shield: {
+    id: 'sky_shield',
+    name: 'Aegis Sky-Shield',
+    shortName: 'Aegis',
+    tier: 2,
+    targets: 'air',
+    recipe: ['sam', 'gatling'],
+    color: '#2dd4bf',
+    shape: 'sky_shield',
+    damage: 44,
+    range: 3.9,
+    fireRate: 2.3,
+    projSpeed: 0,
+    splash: 0,
+    slow: 0.2,
+    slowDur: 1.4,
+    burn: 0,
+    chains: 0,
+    freezeChance: 0,
+    multiTarget: 5,
+    role: 'Air only · 5-target AA barrage',
+    upgradeCosts: [45, 75],
+  },
+
 };
 
 export const FUSION_RECIPES: FusionId[] = [
@@ -240,7 +388,16 @@ export const FUSION_RECIPES: FusionId[] = [
   'railgun',
   'gravity_well',
   'flak_storm',
+  'ion_beam',
+  'frost_shard',
+  'orbital_strike',
+  'sky_shield',
 ];
+
+export function canTargetEnemy(mode: TargetMode, flying: boolean): boolean {
+  if (mode === 'both') return true;
+  return mode === 'air' ? flying : !flying;
+}
 
 export function getTowerStats(type: TowerId, level: number): TowerStats {
   const def = TOWER_DEFS[type];
@@ -343,6 +500,7 @@ export type EnemyBase = {
   lifeCost: number;
   radius: number;
   interval: number;
+  flying?: boolean;
 };
 
 export const ENEMY_BASE_STATS: Record<EnemyKind, EnemyBase> = {
@@ -350,24 +508,41 @@ export const ENEMY_BASE_STATS: Record<EnemyKind, EnemyBase> = {
   swarm: { hp: 32, speed: 2.1, reward: 2, lifeCost: 1, radius: 0.21, interval: 0.38 },
   fast: { hp: 46, speed: 2.5, reward: 3, lifeCost: 1, radius: 0.24, interval: 0.54 },
   tank: { hp: 168, speed: 1.0, reward: 5, lifeCost: 1, radius: 0.34, interval: 0.95 },
-  // --- Elite kinds: each one demands a different answer from the player ---
-  // Armored: flat damage reduction. Punishes Gatling/Flak, favours heavy hits and burn.
   armored: { hp: 120, speed: 1.15, reward: 5, lifeCost: 1, radius: 0.31, interval: 0.9 },
-  // Regenerator: heals itself. Needs focused burst damage, weak chip damage is wasted.
   regen: { hp: 90, speed: 1.35, reward: 4, lifeCost: 1, radius: 0.29, interval: 0.8 },
-  // Splitter: bursts into swarmlings. Needs splash/chain damage near the exit.
   splitter: { hp: 130, speed: 1.2, reward: 5, lifeCost: 1, radius: 0.33, interval: 0.95 },
-  // Medic: heals nearby Xenos. A priority target for Railgun/Tesla.
   medic: { hp: 70, speed: 1.3, reward: 6, lifeCost: 1, radius: 0.26, interval: 0.8 },
+  burrower: { hp: 82, speed: 2.35, reward: 5, lifeCost: 1, radius: 0.27, interval: 0.65 },
+  juggernaut: { hp: 290, speed: 0.82, reward: 9, lifeCost: 2, radius: 0.37, interval: 1.2 },
+  wasp: { hp: 58, speed: 2.05, reward: 4, lifeCost: 1, radius: 0.25, interval: 0.62, flying: true },
+  drake: { hp: 165, speed: 1.32, reward: 7, lifeCost: 2, radius: 0.33, interval: 1.0, flying: true },
   boss: { hp: 680, speed: 0.9, reward: 35, lifeCost: 5, radius: 0.4, interval: 1.55 },
 };
+
+export const ALL_ENEMY_KINDS: EnemyKind[] = [
+  'normal',
+  'swarm',
+  'fast',
+  'tank',
+  'armored',
+  'regen',
+  'splitter',
+  'medic',
+  'burrower',
+  'juggernaut',
+  'wasp',
+  'drake',
+  'boss',
+];
 
 /** Elite kinds, the wave they first appear on, and how often (every N-th slot) they show up. */
 export const ELITE_SCHEDULE: ReadonlyArray<{ kind: EnemyKind; unlockWave: number; every: number }> = [
   { kind: 'armored', unlockWave: 5, every: 4 },
   { kind: 'regen', unlockWave: 7, every: 4 },
+  { kind: 'burrower', unlockWave: 8, every: 5 },
   { kind: 'splitter', unlockWave: 9, every: 5 },
   { kind: 'medic', unlockWave: 11, every: 7 },
+  { kind: 'juggernaut', unlockWave: 13, every: 7 },
 ];
 
 /** Per-wave HP growth. Campaign is flatter because sectors are now much longer. */
@@ -378,6 +553,14 @@ export function getHpScale(wave: number, sectorId: number): number {
   const sector = getSectorConfig(sectorId);
   const growth = sector.id > 0 ? HP_GROWTH_CAMPAIGN : HP_GROWTH_ENDLESS;
   return Math.pow(growth, wave - 1) * sector.hpMult;
+}
+
+export function isAirWave(wave: number, sectorId: number): boolean {
+  const sector = getSectorConfig(sectorId);
+  const isCampaign = sector.id > 0;
+  const isBossWave = isCampaign ? wave === sector.totalWaves : wave % 5 === 0;
+  if (isBossWave || wave < 6) return false;
+  return wave % 4 === 2;
 }
 
 /** Which elite is the "featured" one for this wave (debut on its unlock wave, then rotating). */
@@ -399,8 +582,10 @@ export function makeEnemySpec(kind: EnemyKind, wave: number, hpScale: number): E
     lifeCost: base.lifeCost,
     radius: base.radius,
     interval: base.interval,
+    flying: !!base.flying,
   };
   if (kind === 'armored') spec.armor = 4 + Math.floor(wave / 3);
+  if (kind === 'juggernaut') spec.armor = 8 + Math.floor(wave / 2);
   if (kind === 'regen') spec.regen = 0.05;
   if (kind === 'medic') spec.heal = 0.06;
   if (kind === 'splitter') {
@@ -421,6 +606,10 @@ export function buildWaveQueue(wave: number, sectorId: number): EnemySpec[] {
   if (isBossWave) {
     const escorts = 4 + Math.floor(wave * 0.55);
     for (let i = 0; i < escorts; i++) {
+      if (wave >= 12 && i % 4 === 3) {
+        queue.push({ ...makeEnemySpec('wasp', wave, hpScale), interval: 0.62 });
+        continue;
+      }
       if (featured && i % 3 === 2) {
         queue.push({ ...makeEnemySpec(featured.kind, wave, hpScale), interval: 0.62 });
         continue;
@@ -434,6 +623,7 @@ export function buildWaveQueue(wave: number, sectorId: number): EnemySpec[] {
         lifeCost: 1,
         radius: isSwarm ? 0.21 : 0.26,
         interval: 0.62,
+        flying: false,
       });
     }
     const bossCount = isCampaign && sector.doubleBoss ? 2 : 1;
@@ -446,7 +636,19 @@ export function buildWaveQueue(wave: number, sectorId: number): EnemySpec[] {
         lifeCost: 5,
         radius: 0.4,
         interval: 1.55,
+        flying: false,
       });
+    }
+    return queue;
+  }
+
+  if (isAirWave(wave, sectorId)) {
+    const count = 8 + Math.min(16, Math.floor(wave * 1.1));
+    for (let i = 0; i < count; i++) {
+      let kind: EnemyKind = 'wasp';
+      if (wave >= 12 && i % 4 === 3) kind = 'drake';
+      else if (i % 5 === 0) kind = 'fast'; // light ground scout mix
+      queue.push(makeEnemySpec(kind, wave, hpScale));
     }
     return queue;
   }
@@ -455,6 +657,7 @@ export function buildWaveQueue(wave: number, sectorId: number): EnemySpec[] {
   for (let i = 0; i < count; i++) {
     let kind: EnemyKind = 'normal';
     if (featured && i % featured.every === featured.every - 1) kind = featured.kind;
+    else if (wave >= 12 && i % 9 === 8) kind = 'wasp';
     else if (wave >= 4 && i % 5 === 4) kind = 'tank';
     else if (wave >= 2 && i % 3 === 1) kind = 'swarm';
     else if (wave >= 3 && i % 4 === 2) kind = 'fast';

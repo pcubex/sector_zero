@@ -4,7 +4,9 @@ import {
   ENEMY_BASE_STATS,
   buildWaveQueue,
   calculateStars,
+  canTargetEnemy,
   getTowerStats,
+  isAirWave,
 } from './config.ts';
 import { SECTORS, createGridForSector, getSectorConfig } from './levels.ts';
 import { initLang, onLangChange, t as tr, toggleLang, towerShort } from './i18n.ts';
@@ -25,8 +27,10 @@ import {
   LEGACY_CAMPAIGN_KEY,
   LEGACY_MISSION_SAVE_KEY,
   MAX_PARTICLES,
+  BGM_MUTE_KEY,
   MISSION_SAVE_KEY,
   MUTE_KEY,
+  SFX_MUTE_KEY,
   PODS_PER_DRAFT,
   ROWS,
   SPAWN,
@@ -52,12 +56,16 @@ import {
   getSelectedHostKey,
   openDrawerUI,
   queryGameDOM,
+  renderCodexModal,
+  renderMenuScreen,
   renderRecipesDrawer,
   renderSectorScreen,
   updateGameOverModalUI,
   updateHUD,
+  updateSettingsUI,
   updateSoundToggleUI,
   updateVictoryModalUI,
+  type CodexTab,
   type GameDOM,
 } from './ui.ts';
 
@@ -118,31 +126,38 @@ function initTelegram(): TelegramWebApp | null {
 }
 
 function createAudioController() {
-  let initialMuted = false;
+  let bgmMuted = false;
+  let sfxMuted = false;
   try {
-    initialMuted = localStorage.getItem(MUTE_KEY) === '1';
+    const legacy = localStorage.getItem(MUTE_KEY);
+    const savedBgm = localStorage.getItem(BGM_MUTE_KEY);
+    const savedSfx = localStorage.getItem(SFX_MUTE_KEY);
+    bgmMuted = savedBgm !== null ? savedBgm === '1' : legacy === '1';
+    sfxMuted = savedSfx !== null ? savedSfx === '1' : legacy === '1';
   } catch (_err) {
-    initialMuted = false;
+    bgmMuted = false;
+    sfxMuted = false;
   }
+
   const bgm = new Audio('./assets/audio/sector_bgm.mp3');
   bgm.loop = true;
   bgm.volume = 0.22;
+
+  const audioState: { ctx: AudioContext | null; bgmMuted: boolean; sfxMuted: boolean } = {
+    ctx: null,
+    bgmMuted,
+    sfxMuted,
+  };
+
   const syncBgm = (): void => {
-    if (initialMuted) return;
-    if (audioState.muted) {
+    if (audioState.bgmMuted) {
       bgm.pause();
     } else if (bgm.paused) {
       bgm.play().catch(() => {});
     }
   };
-  const audioState: { ctx: AudioContext | null; muted: boolean } = {
-    ctx: null,
-    muted: initialMuted,
-  };
-  initialMuted = false;
 
-  function ensureAudio(): AudioContext | null {
-    if (audioState.muted) return null;
+  function ensureCtx(): AudioContext | null {
     try {
       if (!audioState.ctx) {
         const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -166,7 +181,8 @@ function createAudioController() {
     gainVal = 0.05,
     slideFreq?: number
   ): void {
-    const ctx = ensureAudio();
+    if (audioState.sfxMuted) return;
+    const ctx = ensureCtx();
     if (!ctx) return;
     try {
       const now = ctx.currentTime;
@@ -174,7 +190,7 @@ function createAudioController() {
       const gain = ctx.createGain();
       osc.type = type;
       osc.frequency.setValueAtTime(freq, now);
-      if (slideFreq) osc.frequency.exponentialRampToValueAtTime(slideFreq, now + dur);
+      if (slideFreq) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideFreq), now + dur);
       gain.gain.setValueAtTime(gainVal, now);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
       osc.connect(gain);
@@ -186,23 +202,54 @@ function createAudioController() {
     }
   }
 
+  function persistAudio(): void {
+    try {
+      localStorage.setItem(BGM_MUTE_KEY, audioState.bgmMuted ? '1' : '0');
+      localStorage.setItem(SFX_MUTE_KEY, audioState.sfxMuted ? '1' : '0');
+      localStorage.setItem(MUTE_KEY, audioState.bgmMuted && audioState.sfxMuted ? '1' : '0');
+    } catch (_err) {
+      // Ignore
+    }
+  }
+
   return {
+    get bgmMuted(): boolean {
+      return audioState.bgmMuted;
+    },
+    get sfxMuted(): boolean {
+      return audioState.sfxMuted;
+    },
     get muted(): boolean {
-      return audioState.muted;
+      return audioState.bgmMuted && audioState.sfxMuted;
+    },
+    unlock(): void {
+      ensureCtx();
+    },
+    toggleBgm(): boolean {
+      audioState.bgmMuted = !audioState.bgmMuted;
+      persistAudio();
+      syncBgm();
+      return audioState.bgmMuted;
+    },
+    toggleSfx(): boolean {
+      audioState.sfxMuted = !audioState.sfxMuted;
+      persistAudio();
+      return audioState.sfxMuted;
     },
     toggleMute(): boolean {
-      audioState.muted = !audioState.muted;
-      try {
-        localStorage.setItem(MUTE_KEY, audioState.muted ? '1' : '0');
-      } catch (_err) {
-        // Ignore
-      }
-      if (audioState.muted) bgm.pause();
-      else syncBgm();
-      return audioState.muted;
+      const next = !(audioState.bgmMuted && audioState.sfxMuted);
+      audioState.bgmMuted = next;
+      audioState.sfxMuted = next;
+      persistAudio();
+      syncBgm();
+      return next;
     },
     sfxPlace(): void {
-      playTone(260, 0.08, 'square', 0.04, 180);
+      playTone(250, 0.08, 'square', 0.04, 165);
+    },
+    sfxSalvage(): void {
+      playTone(190, 0.09, 'sawtooth', 0.04, 110);
+      setTimeout(() => playTone(320, 0.06, 'triangle', 0.025, 220), 40);
     },
     sfxError(): void {
       playTone(150, 0.14, 'sawtooth', 0.05, 95);
@@ -210,17 +257,60 @@ function createAudioController() {
     sfxKeep(): void {
       playTone(420, 0.11, 'triangle', 0.06, 660);
     },
+    sfxUpgrade(): void {
+      playTone(392, 0.08, 'triangle', 0.05, 523);
+      setTimeout(() => playTone(587, 0.12, 'triangle', 0.055, 784), 60);
+    },
     sfxFuse(): void {
-      playTone(380, 0.12, 'sawtooth', 0.05, 580);
-      setTimeout(() => playTone(580, 0.18, 'triangle', 0.06, 820), 75);
+      playTone(340, 0.12, 'sawtooth', 0.05, 560);
+      setTimeout(() => playTone(560, 0.16, 'triangle', 0.06, 840), 75);
+      setTimeout(() => playTone(880, 0.14, 'sine', 0.04, 1175), 145);
+    },
+    sfxWaveStart(air: boolean, boss: boolean): void {
+      if (boss) {
+        playTone(110, 0.42, 'sawtooth', 0.065, 82);
+        setTimeout(() => playTone(138, 0.36, 'sawtooth', 0.05, 98), 180);
+      } else if (air) {
+        playTone(540, 0.14, 'sawtooth', 0.045, 760);
+        setTimeout(() => playTone(760, 0.14, 'sawtooth', 0.045, 540), 150);
+        setTimeout(() => playTone(540, 0.16, 'sawtooth', 0.045, 780), 310);
+      } else {
+        playTone(220, 0.14, 'triangle', 0.05, 330);
+        setTimeout(() => playTone(330, 0.16, 'triangle', 0.05, 440), 90);
+      }
+    },
+    sfxEnemyDie(heavy: boolean): void {
+      const base = heavy ? 140 : 280;
+      playTone(base * (0.9 + Math.random() * 0.2), heavy ? 0.12 : 0.06, 'sawtooth', 0.022, 65);
+    },
+    sfxLifeLost(): void {
+      playTone(165, 0.18, 'sawtooth', 0.06, 82);
     },
     sfxWaveClear(): void {
       playTone(440, 0.12, 'triangle', 0.06, 587);
       setTimeout(() => playTone(587, 0.18, 'triangle', 0.06, 880), 90);
     },
+    sfxVictory(): void {
+      playTone(392, 0.14, 'triangle', 0.06, 440);
+      setTimeout(() => playTone(523, 0.16, 'triangle', 0.065, 587), 120);
+      setTimeout(() => playTone(659, 0.28, 'triangle', 0.07, 784), 250);
+    },
+    sfxDefeat(): void {
+      playTone(260, 0.22, 'sawtooth', 0.055, 196);
+      setTimeout(() => playTone(196, 0.26, 'sawtooth', 0.055, 130), 190);
+      setTimeout(() => playTone(130, 0.36, 'sawtooth', 0.05, 75), 390);
+    },
     sfxShot(element: TowerId): void {
       const base =
-        element === 'plasma' || element === 'napalm_siege'
+        element === 'laser' || element === 'ion_beam'
+          ? 780
+          : element === 'frost_shard'
+          ? 920
+          : element === 'sam' || element === 'sky_shield'
+          ? 520
+          : element === 'orbital_strike'
+          ? 160
+          : element === 'plasma' || element === 'napalm_siege'
           ? 280
           : element === 'gatling' || element === 'tesla_coil' || element === 'railgun'
           ? 640
@@ -228,7 +318,11 @@ function createAudioController() {
           ? 480
           : 190;
       const jitter = 0.92 + Math.random() * 0.16;
-      playTone(base * jitter, 0.05, 'sawtooth', 0.018, base * 0.55);
+      const waveType: OscillatorType =
+        element === 'laser' || element === 'ion_beam' || element === 'frost_shard'
+          ? 'sine'
+          : 'sawtooth';
+      playTone(base * jitter, 0.055, waveType, 0.019, base * 0.52);
     },
   };
 }
@@ -300,6 +394,17 @@ function loadSavedMission(): SavedMission | null {
     return parsed;
   } catch (_err) {
     return null;
+  }
+}
+
+function resetAllProgress(): void {
+  try {
+    localStorage.removeItem(CAMPAIGN_KEY);
+    localStorage.removeItem(LEGACY_CAMPAIGN_KEY);
+    localStorage.removeItem(MISSION_SAVE_KEY);
+    localStorage.removeItem(LEGACY_MISSION_SAVE_KEY);
+  } catch (_err) {
+    // Ignore
   }
 }
 
@@ -458,6 +563,8 @@ export function bootGame(): void {
     state.screen = nextScreen;
     applyScreenVisibility(dom, nextScreen);
     if (nextScreen === 'title') {
+      renderMenuScreen(dom, loadCampaignData(), loadSavedMission());
+    } else if (nextScreen === 'sectors') {
       renderSectorScreen(dom, loadCampaignData(), loadSavedMission());
     }
   }
@@ -662,7 +769,7 @@ export function bootGame(): void {
     spawnParticles(t.c + 0.5, t.r + 0.5, '#22c55e', 14, 2.5);
     spawnFloatingText(t.c + 0.5, t.r + 0.2, tr('float.mk', { n: t.level }), '#86efac');
     haptic('medium');
-    audio.sfxKeep();
+    audio.sfxUpgrade();
     saveMissionState();
     updateUI();
   }
@@ -679,7 +786,7 @@ export function bootGame(): void {
     refreshPath();
     spawnParticles(c + 0.5, r + 0.5, '#94a3b8', 10, 2.1);
     haptic('light');
-    audio.sfxPlace();
+    audio.sfxSalvage();
     saveMissionState();
     updateUI();
   }
@@ -726,8 +833,11 @@ export function bootGame(): void {
     state.previewCell = null;
     state.spawnQueue = buildWaveQueue(state.wave, state.sectorId);
     state.spawnTimer = 0.25;
+    const sec = getSectorConfig(state.sectorId);
+    const isBoss = sec.id > 0 ? state.wave === sec.totalWaves : state.wave % 5 === 0;
+    const isAir = isAirWave(state.wave, state.sectorId);
     haptic('medium');
-    audio.sfxKeep();
+    audio.sfxWaveStart(isAir, isBoss);
     updateUI();
   }
 
@@ -821,6 +931,7 @@ export function bootGame(): void {
       reward: spec.reward,
       lifeCost: spec.lifeCost,
       radius: spec.radius,
+      flying: !!spec.flying,
       slowTimer: 0,
       slowFactor: 0,
       freezeTimer: 0,
@@ -844,6 +955,7 @@ export function bootGame(): void {
     state.gold += enemy.reward;
     state.kills += 1;
     spawnParticles(enemy.x, enemy.y, particleColor, enemy.kind === 'boss' ? 28 : 10, 2.8);
+    audio.sfxEnemyDie(enemy.kind === 'boss' || enemy.kind === 'juggernaut' || enemy.kind === 'drake');
     spawnFloatingText(enemy.x, enemy.y - textYOffset, `+${enemy.reward}${tr('unit.gold')}`, '#fbbf24');
     if (enemy.splits > 0) {
       const base = ENEMY_BASE_STATS.swarm;
@@ -934,6 +1046,7 @@ export function bootGame(): void {
       });
       for (let i = 0; i < count; i++) {
         damageEnemy(targetsInRange[i], stats.damage, stats.color);
+        applyTowerEffects(stats, targetsInRange[i]);
       }
       return;
     }
@@ -953,7 +1066,7 @@ export function bootGame(): void {
         let bestDist = 2.6;
         for (let j = 0; j < state.enemies.length; j++) {
           const cand = state.enemies[j];
-          if (cand.dead || hitSet.has(cand)) continue;
+          if (cand.dead || hitSet.has(cand) || !canTargetEnemy(stats.targets, cand.flying)) continue;
           const d = Math.hypot(cand.x - cur.x, cand.y - cur.y);
           if (d <= bestDist) {
             bestDist = d;
@@ -989,12 +1102,63 @@ export function bootGame(): void {
       });
       for (let j = 0; j < state.enemies.length; j++) {
         const e = state.enemies[j];
-        if (e.dead) continue;
+        if (e.dead || !canTargetEnemy(stats.targets, e.flying)) continue;
         if (Math.hypot(e.x - primary.x, e.y - primary.y) <= stats.splash) {
           damageEnemy(e, stats.damage, stats.color);
           applyTowerEffects(stats, e);
         }
       }
+      return;
+    }
+
+    if (tower.type === 'laser' || tower.type === 'ion_beam' || tower.type === 'frost_shard') {
+      state.effects.push({
+        type: 'beam',
+        x1: muzzleX,
+        y1: muzzleY,
+        x2: primary.x,
+        y2: primary.y,
+        width: tower.type === 'ion_beam' ? 0.2 : 0.13,
+        color: stats.color,
+        life: tower.type === 'ion_beam' ? 0.22 : 0.16,
+        maxLife: tower.type === 'ion_beam' ? 0.22 : 0.16,
+      });
+      damageEnemy(primary, stats.damage, stats.color);
+      applyTowerEffects(stats, primary);
+      spawnParticles(primary.x, primary.y, stats.color, tower.type === 'ion_beam' ? 10 : 6, 2.2);
+      return;
+    }
+
+    if (tower.type === 'orbital_strike') {
+      state.effects.push({
+        type: 'ring',
+        x: primary.x,
+        y: primary.y,
+        maxRadius: stats.splash,
+        color: stats.color,
+        life: 0.42,
+        maxLife: 0.42,
+      });
+      state.effects.push({
+        type: 'beam',
+        x1: primary.x,
+        y1: Math.max(0, primary.y - 6),
+        x2: primary.x,
+        y2: primary.y,
+        width: 0.34,
+        color: stats.color,
+        life: 0.26,
+        maxLife: 0.26,
+      });
+      for (let j = 0; j < state.enemies.length; j++) {
+        const e = state.enemies[j];
+        if (e.dead || !canTargetEnemy(stats.targets, e.flying)) continue;
+        if (Math.hypot(e.x - primary.x, e.y - primary.y) <= stats.splash) {
+          damageEnemy(e, stats.damage, stats.color);
+          applyTowerEffects(stats, e);
+        }
+      }
+      spawnParticles(primary.x, primary.y, '#facc15', 14, 3.0);
       return;
     }
 
@@ -1016,7 +1180,7 @@ export function bootGame(): void {
     saveCampaignStar(sec.id, stars);
     updateVictoryModalUI(dom, sec, stars, state.lives, state.kills);
     haptic('success');
-    audio.sfxWaveClear();
+    audio.sfxVictory();
     setScreen('victory');
   }
 
@@ -1025,6 +1189,7 @@ export function bootGame(): void {
     const sec = getSectorConfig(state.sectorId);
     if (sec.id === 0) saveEndlessBest(state.wave);
     const campaign = loadCampaignData();
+    audio.sfxDefeat();
     updateGameOverModalUI(dom, state.wave, state.kills, campaign.endlessBest);
     setScreen('gameover');
   }
@@ -1089,7 +1254,7 @@ export function bootGame(): void {
       let targetX = EXIT.c + 0.5;
       let targetY = EXIT.r + 0.5;
 
-      if (curC !== EXIT.c || curR !== EXIT.r) {
+      if (!e.flying && (curC !== EXIT.c || curR !== EXIT.r)) {
         const dirs: ReadonlyArray<[number, number]> = [
           [0, 1],
           [-1, 0],
@@ -1150,6 +1315,7 @@ export function bootGame(): void {
     }
 
     if (lifeLost) {
+      audio.sfxLifeLost();
       haptic('error');
       updateUI();
       if (state.lives <= 0) {
@@ -1174,6 +1340,7 @@ export function bootGame(): void {
       for (let j = 0; j < state.enemies.length; j++) {
         const e = state.enemies[j];
         if (e.dead) continue;
+        if (!canTargetEnemy(stats.targets, e.flying)) continue;
         if (Math.hypot(e.x - tx, e.y - ty) <= stats.range) {
           inRange.push(e);
         }
@@ -1222,7 +1389,7 @@ export function bootGame(): void {
           });
           for (let j = 0; j < state.enemies.length; j++) {
             const e = state.enemies[j];
-            if (e.dead) continue;
+            if (e.dead || !canTargetEnemy(p.stats.targets, e.flying)) continue;
             if (Math.hypot(e.x - p.lastX, e.y - p.lastY) <= p.stats.splash) {
               damageEnemy(e, p.stats.damage, p.stats.color);
               applyTowerEffects(p.stats, e);
@@ -1357,6 +1524,143 @@ export function bootGame(): void {
     if (recipeId) handleFusion(recipeId);
   });
 
+  // Main Menu, Codex & Settings Events
+  let activeCodexTab: CodexTab = 'towers';
+  let resetConfirmPending = false;
+
+  const openCodex = (tab: CodexTab = activeCodexTab): void => {
+    activeCodexTab = tab;
+    dom.codexModal.querySelectorAll<HTMLElement>('[data-codex-tab]').forEach((el) => {
+      el.classList.toggle('active', el.dataset.codexTab === tab);
+    });
+    renderCodexModal(dom, tab);
+    dom.codexModal.classList.add('visible');
+    haptic('light');
+  };
+
+  const closeCodex = (): void => {
+    dom.codexModal.classList.remove('visible');
+  };
+
+  const openSettings = (): void => {
+    resetConfirmPending = false;
+    dom.btnResetProgress.textContent = tr('settings.reset');
+    dom.btnResetProgress.classList.remove('confirm');
+    dom.resetStatus.textContent = '';
+    updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted);
+    dom.settingsModal.classList.add('visible');
+    haptic('light');
+  };
+
+  const closeSettings = (): void => {
+    dom.settingsModal.classList.remove('visible');
+  };
+
+  dom.btnMenuContinue.addEventListener('click', () => {
+    audio.unlock();
+    haptic('medium');
+    const saved = loadSavedMission();
+    if (saved) resumeSavedMission(saved);
+    else startSector(1);
+  });
+
+  dom.btnMenuPlay.addEventListener('click', () => {
+    audio.unlock();
+    haptic('medium');
+    startSector(1);
+  });
+
+  dom.btnMenuSectors.addEventListener('click', () => {
+    audio.unlock();
+    haptic('light');
+    setScreen('sectors');
+  });
+
+  dom.btnMenuCodex.addEventListener('click', () => {
+    audio.unlock();
+    openCodex(activeCodexTab);
+  });
+
+  dom.btnMenuSettings.addEventListener('click', () => {
+    audio.unlock();
+    openSettings();
+  });
+
+  dom.btnMenuEndless.addEventListener('click', () => {
+    audio.unlock();
+    haptic('medium');
+    startSector(0);
+  });
+
+  dom.btnMenuLang.addEventListener('click', () => {
+    toggleLang();
+    haptic('light');
+  });
+
+  dom.btnSectorsBack.addEventListener('click', () => {
+    haptic('light');
+    setScreen('title');
+  });
+
+  dom.btnCloseCodex.addEventListener('click', closeCodex);
+  dom.codexModal.addEventListener('click', (e) => {
+    if (e.target === dom.codexModal) closeCodex();
+    const tabBtn = e.target instanceof Element ? e.target.closest('[data-codex-tab]') : null;
+    if (tabBtn) {
+      const tab = tabBtn.getAttribute('data-codex-tab') as CodexTab | null;
+      if (tab) openCodex(tab);
+    }
+  });
+
+  dom.btnCloseSettings.addEventListener('click', closeSettings);
+  dom.settingsModal.addEventListener('click', (e) => {
+    if (e.target === dom.settingsModal) closeSettings();
+  });
+
+  dom.btnToggleBgm.addEventListener('click', () => {
+    audio.toggleBgm();
+    updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted);
+    updateSoundToggleUI(dom, audio.muted);
+    haptic('light');
+  });
+
+  dom.btnToggleSfx.addEventListener('click', () => {
+    audio.toggleSfx();
+    updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted);
+    updateSoundToggleUI(dom, audio.muted);
+    haptic('light');
+  });
+
+  dom.btnSettingsLang.addEventListener('click', () => {
+    toggleLang();
+    updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted);
+    haptic('light');
+  });
+
+  dom.btnResetProgress.addEventListener('click', () => {
+    if (!resetConfirmPending) {
+      resetConfirmPending = true;
+      dom.btnResetProgress.textContent = tr('settings.resetConfirm');
+      dom.btnResetProgress.classList.add('confirm');
+      haptic('warning');
+      return;
+    }
+    resetAllProgress();
+    resetConfirmPending = false;
+    dom.btnResetProgress.textContent = tr('settings.reset');
+    dom.btnResetProgress.classList.remove('confirm');
+    dom.resetStatus.textContent = tr('settings.resetDone');
+    renderMenuScreen(dom, loadCampaignData(), loadSavedMission());
+    renderSectorScreen(dom, loadCampaignData(), loadSavedMission());
+    haptic('success');
+  });
+
+  dom.btnPauseMenu.addEventListener('click', () => {
+    saveMissionState();
+    setScreen('title');
+    haptic('light');
+  });
+
   // Sector Command Screen Events
   dom.sectorList.addEventListener('click', (e) => {
     const card = e.target instanceof Element ? e.target.closest('[data-sector]') : null;
@@ -1391,7 +1695,7 @@ export function bootGame(): void {
 
   dom.btnPauseSectors.addEventListener('click', () => {
     saveMissionState();
-    setScreen('title');
+    setScreen('sectors');
     haptic('light');
   });
 
@@ -1405,7 +1709,7 @@ export function bootGame(): void {
   });
 
   dom.btnVictorySectors.addEventListener('click', () => {
-    setScreen('title');
+    setScreen('sectors');
     haptic('light');
   });
 
@@ -1415,7 +1719,7 @@ export function bootGame(): void {
   });
 
   dom.btnGameOverSectors.addEventListener('click', () => {
-    setScreen('title');
+    setScreen('sectors');
     haptic('light');
   });
 
@@ -1493,7 +1797,9 @@ export function bootGame(): void {
   refreshPath();
   handleResize();
   updateSoundToggleUI(dom, audio.muted);
+  renderMenuScreen(dom, loadCampaignData(), loadSavedMission());
   renderSectorScreen(dom, loadCampaignData(), loadSavedMission());
+  updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted);
   updateUI();
 
   // Language switcher (sector screen)
@@ -1508,7 +1814,10 @@ export function bootGame(): void {
   });
   onLangChange(() => {
     syncLangButton();
+    renderMenuScreen(dom, loadCampaignData(), loadSavedMission());
     renderSectorScreen(dom, loadCampaignData(), loadSavedMission());
+    renderCodexModal(dom, activeCodexTab);
+    updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted);
     renderRecipesDrawer(dom, state);
     updateUI();
   });
@@ -1516,7 +1825,7 @@ export function bootGame(): void {
   const params = new URLSearchParams(window.location.search);
   if (params.get('autostart') === '1') {
     const secParam = parseInt(params.get('sector') || '0', 10);
-    if (secParam >= 1 && secParam <= 5) {
+    if (secParam >= 1 && secParam <= SECTORS.length) {
       startSector(secParam);
     } else {
       const saved = loadSavedMission();

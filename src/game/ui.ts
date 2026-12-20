@@ -1,16 +1,23 @@
 import {
+  ALL_ENEMY_KINDS,
+  ELITE_SCHEDULE,
+  ENEMY_BASE_STATS,
   FUSION_RECIPES,
   TOWER_DEFS,
   findFusionPair,
   getAvailableFusions,
   getTowerStats,
   getTowerUpgradeRefund,
+  isAirWave,
 } from './config.ts';
 import { SECTORS, getSectorConfig } from './levels.ts';
 import {
+  enemyDesc,
+  enemyName,
   sectorName,
   sectorSub,
   t,
+  targetModeLabel,
   tn,
   towerName,
   towerRole,
@@ -19,18 +26,23 @@ import {
 } from './i18n.ts';
 import { getTowerSvg } from './renderer.ts';
 import {
+  BASE_ELEMENTS,
   CELL_EMPTY,
   CELL_OBSTACLE,
   CELL_WALL,
   PODS_PER_DRAFT,
   WALL_REMOVE_COST,
   type CampaignData,
+  type EnemyKind,
   type GameScreen,
   type GameState,
   type SavedMission,
   type SectorConfig,
+  type TargetMode,
   type Tower,
 } from './types.ts';
+
+export type CodexTab = 'towers' | 'fusions' | 'enemies';
 
 export interface GameDOM {
   hudWave: HTMLElement;
@@ -64,7 +76,20 @@ export interface GameDOM {
   recipesList: HTMLElement;
   btnCloseDrawer: HTMLButtonElement;
 
+  menuScreen: HTMLElement;
+  menuStarsLabel: HTMLElement;
+  btnMenuLang: HTMLButtonElement;
+  btnMenuContinue: HTMLButtonElement;
+  menuContinueLabel: HTMLElement;
+  btnMenuPlay: HTMLButtonElement;
+  btnMenuSectors: HTMLButtonElement;
+  btnMenuCodex: HTMLButtonElement;
+  btnMenuSettings: HTMLButtonElement;
+  btnMenuEndless: HTMLButtonElement;
+  menuEndlessBest: HTMLElement;
+
   sectorScreen: HTMLElement;
+  btnSectorsBack: HTMLButtonElement;
   totalStarsLabel: HTMLElement;
   sectorResumeWrap: HTMLElement;
   btnResumeMission: HTMLButtonElement;
@@ -73,10 +98,23 @@ export interface GameDOM {
   btnEndlessMode: HTMLButtonElement;
   endlessBestLabel: HTMLElement;
 
+  codexModal: HTMLElement;
+  btnCloseCodex: HTMLButtonElement;
+  codexBody: HTMLElement;
+
+  settingsModal: HTMLElement;
+  btnCloseSettings: HTMLButtonElement;
+  btnToggleBgm: HTMLButtonElement;
+  btnToggleSfx: HTMLButtonElement;
+  btnSettingsLang: HTMLButtonElement;
+  btnResetProgress: HTMLButtonElement;
+  resetStatus: HTMLElement;
+
   pauseModal: HTMLElement;
   btnPauseResume: HTMLButtonElement;
   btnPauseRestart: HTMLButtonElement;
   btnPauseSectors: HTMLButtonElement;
+  btnPauseMenu: HTMLButtonElement;
 
   victoryModal: HTMLElement;
   victoryStars: HTMLElement;
@@ -142,7 +180,20 @@ export function queryGameDOM(): GameDOM {
     recipesList: byId('recipes-list'),
     btnCloseDrawer: byId<HTMLButtonElement>('btn-close-drawer'),
 
+    menuScreen: byId('menu-screen'),
+    menuStarsLabel: byId('menu-stars-label'),
+    btnMenuLang: byId<HTMLButtonElement>('btn-menu-lang'),
+    btnMenuContinue: byId<HTMLButtonElement>('btn-menu-continue'),
+    menuContinueLabel: byId('menu-continue-label'),
+    btnMenuPlay: byId<HTMLButtonElement>('btn-menu-play'),
+    btnMenuSectors: byId<HTMLButtonElement>('btn-menu-sectors'),
+    btnMenuCodex: byId<HTMLButtonElement>('btn-menu-codex'),
+    btnMenuSettings: byId<HTMLButtonElement>('btn-menu-settings'),
+    btnMenuEndless: byId<HTMLButtonElement>('btn-menu-endless'),
+    menuEndlessBest: byId('menu-endless-best'),
+
     sectorScreen: byId('sector-screen'),
+    btnSectorsBack: byId<HTMLButtonElement>('btn-sectors-back'),
     totalStarsLabel: byId('total-stars-label'),
     sectorResumeWrap: byId('sector-resume-wrap'),
     btnResumeMission: byId<HTMLButtonElement>('btn-resume-mission'),
@@ -151,10 +202,23 @@ export function queryGameDOM(): GameDOM {
     btnEndlessMode: byId<HTMLButtonElement>('btn-endless-mode'),
     endlessBestLabel: byId('endless-best-label'),
 
+    codexModal: byId('codex-modal'),
+    btnCloseCodex: byId<HTMLButtonElement>('btn-close-codex'),
+    codexBody: byId('codex-body'),
+
+    settingsModal: byId('settings-modal'),
+    btnCloseSettings: byId<HTMLButtonElement>('btn-close-settings'),
+    btnToggleBgm: byId<HTMLButtonElement>('btn-toggle-bgm'),
+    btnToggleSfx: byId<HTMLButtonElement>('btn-toggle-sfx'),
+    btnSettingsLang: byId<HTMLButtonElement>('btn-settings-lang'),
+    btnResetProgress: byId<HTMLButtonElement>('btn-reset-progress'),
+    resetStatus: byId('reset-status'),
+
     pauseModal: byId('pause-modal'),
     btnPauseResume: byId<HTMLButtonElement>('btn-pause-resume'),
     btnPauseRestart: byId<HTMLButtonElement>('btn-pause-restart'),
     btnPauseSectors: byId<HTMLButtonElement>('btn-pause-sectors'),
+    btnPauseMenu: byId<HTMLButtonElement>('btn-pause-menu'),
 
     victoryModal: byId('victory-modal'),
     victoryStars: byId('victory-stars'),
@@ -183,11 +247,47 @@ export function getSelectedHostKey(state: GameState): string | null {
   return `${state.selectedCell.c},${state.selectedCell.r}`;
 }
 
+function targetBadgeHtml(mode: TargetMode): string {
+  return `<span class="target-badge ${mode}">${targetModeLabel(mode)}</span>`;
+}
+
+function getTotalStarsEarned(campaign: CampaignData): number {
+  let earned = 0;
+  for (let i = 0; i < SECTORS.length; i++) {
+    earned += campaign.stars[SECTORS[i].id] || 0;
+  }
+  return earned;
+}
+
+export function renderMenuScreen(
+  dom: GameDOM,
+  campaign: CampaignData,
+  saved: SavedMission | null
+): void {
+  const earnedTotal = getTotalStarsEarned(campaign);
+  const maxStars = SECTORS.length * 3;
+  dom.menuStarsLabel.textContent = `★ ${earnedTotal}/${maxStars}`;
+  dom.menuEndlessBest.textContent = t('endless.best', { n: campaign.endlessBest });
+  dom.btnMenuLang.textContent = t('lang.name');
+
+  if (saved) {
+    const sec = getSectorConfig(saved.sectorId);
+    dom.btnMenuContinue.style.display = 'flex';
+    dom.menuContinueLabel.textContent = t('resume.label', {
+      name: sectorName(sec.id).toUpperCase(),
+      n: saved.wave,
+    });
+  } else {
+    dom.btnMenuContinue.style.display = 'none';
+  }
+}
+
 export function renderSectorScreen(
   dom: GameDOM,
   campaign: CampaignData,
   saved: SavedMission | null
 ): void {
+  const maxStars = SECTORS.length * 3;
   let earnedTotal = 0;
   let html = '';
 
@@ -219,7 +319,7 @@ export function renderSectorScreen(
   }
 
   dom.sectorList.innerHTML = html;
-  dom.totalStarsLabel.textContent = `★ ${earnedTotal}/15`;
+  dom.totalStarsLabel.textContent = `★ ${earnedTotal}/${maxStars}`;
   dom.endlessBestLabel.textContent = t('endless.best', { n: campaign.endlessBest });
 
   if (saved) {
@@ -231,12 +331,95 @@ export function renderSectorScreen(
   }
 }
 
+const ENEMY_COLORS: Record<EnemyKind, string> = {
+  normal: '#b91c1c',
+  swarm: '#ef4444',
+  fast: '#f59e0b',
+  tank: '#be123c',
+  armored: '#64748b',
+  regen: '#16a34a',
+  splitter: '#a855f7',
+  medic: '#22d3ee',
+  burrower: '#ea580c',
+  juggernaut: '#475569',
+  wasp: '#38bdf8',
+  drake: '#0284c7',
+  boss: '#9f1239',
+};
+
+export function renderCodexModal(dom: GameDOM, tab: CodexTab): void {
+  let html = '';
+  if (tab === 'towers') {
+    for (const id of BASE_ELEMENTS) {
+      const def = TOWER_DEFS[id];
+      html += `
+        <div class="codex-item">
+          ${getTowerSvg(id, 32)}
+          <div class="codex-item-meta">
+            <div class="codex-item-title">${towerName(id)} ${targetBadgeHtml(def.targets)}</div>
+            <div class="codex-item-sub">${def.damage} ${t('unit.dmg')} · ${def.fireRate}/s · RNG ${def.range}</div>
+            <div class="codex-item-desc">${towerRole(id)}</div>
+          </div>
+        </div>
+      `;
+    }
+  } else if (tab === 'fusions') {
+    for (const id of FUSION_RECIPES) {
+      const def = TOWER_DEFS[id];
+      const [a, b] = def.recipe!;
+      html += `
+        <div class="codex-item">
+          ${getTowerSvg(id, 32)}
+          <div class="codex-item-meta">
+            <div class="codex-item-title">${towerName(id)} ${targetBadgeHtml(def.targets)}</div>
+            <div class="codex-item-sub">${towerShort(a)} + ${towerShort(b)} · ${def.damage} ${t('unit.dmg')} · ${def.fireRate}/s</div>
+            <div class="codex-item-desc">${towerRole(id)}</div>
+          </div>
+        </div>
+      `;
+    }
+  } else {
+    for (const kind of ALL_ENEMY_KINDS) {
+      const st = ENEMY_BASE_STATS[kind];
+      const isFly = !!st.flying;
+      const eliteInfo = ELITE_SCHEDULE.find((e) => e.kind === kind);
+      const unlockWave = kind === 'wasp' ? 6 : kind === 'drake' ? 12 : eliteInfo?.unlockWave;
+      const unlockTag = unlockWave ? ` · ${t('codex.unlock', { n: unlockWave })}` : '';
+      const modeBadge = `<span class="target-badge ${isFly ? 'air' : 'ground'}">${isFly ? t('codex.flying') : t('codex.ground')}</span>`;
+      html += `
+        <div class="codex-item">
+          <div class="codex-swatch" style="background:${ENEMY_COLORS[kind]};">${isFly ? '▲' : '●'}</div>
+          <div class="codex-item-meta">
+            <div class="codex-item-title">${enemyName(kind)} ${modeBadge}</div>
+            <div class="codex-item-sub">HP ${st.hp} · SPD ${st.speed} · +${st.reward}${t('unit.gold')}${unlockTag}</div>
+            <div class="codex-item-desc">${enemyDesc(kind)}</div>
+          </div>
+        </div>
+      `;
+    }
+  }
+  dom.codexBody.innerHTML = html;
+}
+
+export function updateSettingsUI(
+  dom: GameDOM,
+  bgmMuted: boolean,
+  sfxMuted: boolean
+): void {
+  dom.btnToggleBgm.textContent = bgmMuted ? t('settings.off') : t('settings.on');
+  dom.btnToggleBgm.classList.toggle('on', !bgmMuted);
+  dom.btnToggleSfx.textContent = sfxMuted ? t('settings.off') : t('settings.on');
+  dom.btnToggleSfx.classList.toggle('on', !sfxMuted);
+  dom.btnSettingsLang.textContent = t('lang.name');
+}
+
 export function applyScreenVisibility(
   dom: GameDOM,
   nextScreen: GameScreen
 ): void {
   document.body.dataset.state = nextScreen;
-  dom.sectorScreen.classList.toggle('visible', nextScreen === 'title');
+  dom.menuScreen.classList.toggle('visible', nextScreen === 'title');
+  dom.sectorScreen.classList.toggle('visible', nextScreen === 'sectors');
   dom.pauseModal.classList.toggle('visible', nextScreen === 'paused');
   dom.victoryModal.classList.toggle('visible', nextScreen === 'victory');
   dom.gameOverModal.classList.toggle('visible', nextScreen === 'gameover');
@@ -286,7 +469,7 @@ export function renderRecipesDrawer(dom: GameDOM, state: GameState): void {
         <div class="recipe-left">
           ${getTowerSvg(id, 30)}
           <div class="recipe-meta">
-            <div class="recipe-name-line">${towerName(id)}</div>
+            <div class="recipe-name-line">${towerName(id)} ${targetBadgeHtml(def.targets)}</div>
             <div class="recipe-formula">${statusA} + ${statusB}${refundTag}</div>
             <div class="recipe-desc">${def.damage} ${t('unit.dmg')} · ${towerRole(id)}</div>
           </div>
@@ -323,9 +506,9 @@ export function closeDrawerUI(dom: GameDOM): void {
   }
 }
 
-export function updateSoundToggleUI(dom: GameDOM, muted: boolean): void {
-  dom.iconSoundOn.style.display = muted ? 'none' : 'block';
-  dom.iconSoundOff.style.display = muted ? 'block' : 'none';
+export function updateSoundToggleUI(dom: GameDOM, allMuted: boolean): void {
+  dom.iconSoundOn.style.display = allMuted ? 'none' : 'block';
+  dom.iconSoundOff.style.display = allMuted ? 'block' : 'none';
 }
 
 export function updateVictoryModalUI(
@@ -346,7 +529,8 @@ export function updateVictoryModalUI(
   dom.vicWaves.textContent = String(sec.totalWaves);
 
   if (sec.id < SECTORS.length) {
-    dom.btnVictoryNext.textContent = t('victory.nextSector', { n: sec.id + 1 });
+    const nextSec = getSectorConfig(sec.id + 1);
+    dom.btnVictoryNext.textContent = t('victory.nextSector', { code: nextSec.code });
   } else {
     dom.btnVictoryNext.textContent = t('endless.title');
   }
@@ -372,9 +556,11 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
   dom.btnSpeed.textContent = `${state.speed}x`;
   dom.btnSpeed.classList.toggle('active-speed', state.speed === 2);
 
+  dom.phaseSub.classList.remove('phase-air-warn');
+  const nextIsAir = isAirWave(state.wave, state.sectorId);
+
   if (state.phase === 'BUILD_DRAFT') {
     const nextEl = state.draftQueue[state.draftIndex] || 'plasma';
-    const def = TOWER_DEFS[nextEl];
     dom.phaseText.textContent = t('phase.drop', { i: state.draftIndex + 1, n: PODS_PER_DRAFT });
     dom.phaseSub.innerHTML = `<span>${t('phase.next')}</span> ${getTowerSvg(nextEl, 15)} <span>${towerShort(nextEl)}</span>`;
   } else if (state.phase === 'KEEP_SELECT') {
@@ -382,13 +568,20 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
     dom.phaseSub.textContent = t('phase.selectSub', { n: PODS_PER_DRAFT - 1 });
   } else if (state.phase === 'BUILD_READY') {
     dom.phaseText.textContent = t('phase.ready', { code: sec.code, n: state.wave });
-    const steps = Math.max(0, state.currentPath.length - 1);
-    dom.phaseSub.textContent = tn('phase.route', steps);
+    if (nextIsAir) {
+      dom.phaseSub.textContent = `▲ ${t('phase.airWarn')}`;
+      dom.phaseSub.classList.add('phase-air-warn');
+    } else {
+      const steps = Math.max(0, state.currentPath.length - 1);
+      dom.phaseSub.textContent = tn('phase.route', steps);
+    }
   } else if (state.phase === 'WAVE_COMBAT') {
     const alive = state.enemies.filter((e) => !e.dead).length + state.spawnQueue.length;
     const isBoss = sec.id > 0 ? state.wave === sec.totalWaves : state.wave % 5 === 0;
-    dom.phaseText.textContent = `${t('phase.wave', { n: state.wave })}${isBoss ? ` · ${t('phase.matriarch')}` : ''}`;
+    const badge = isBoss ? ` · ${t('phase.matriarch')}` : nextIsAir ? ` · ${t('phase.airWave')}` : '';
+    dom.phaseText.textContent = `${t('phase.wave', { n: state.wave })}${badge}`;
     dom.phaseSub.textContent = t('phase.left', { n: alive });
+    if (nextIsAir) dom.phaseSub.classList.add('phase-air-warn');
   }
 
   const hostKey = getSelectedHostKey(state);
@@ -421,7 +614,7 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
     dom.inspectorIcon.innerHTML = getTowerSvg(nextEl, 24);
     if (state.previewCell.valid && state.previewCell.path) {
       const newSteps = Math.max(0, state.previewCell.path.length - 1);
-      dom.inspectorTitle.textContent = t('insp.dropPreview', { name: towerName(nextEl) });
+      dom.inspectorTitle.innerHTML = `${t('insp.dropPreview', { name: towerName(nextEl) })} ${targetBadgeHtml(def.targets)}`;
       dom.inspectorSub.textContent = t('insp.previewStats', { dmg: def.damage, rng: def.range, route: tn('phase.route', newSteps) });
       dom.btnPrimaryCta.disabled = false;
       dom.btnPrimaryCta.textContent = t('cta.drop', { name: towerShort(nextEl).toUpperCase() });
@@ -436,7 +629,7 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
     const stats = getTowerStats(selTower.type, selTower.level);
     dom.inspectorIcon.innerHTML = getTowerSvg(selTower.type, 24);
     const tag = selTower.isTemp ? t('tag.pod') : t('tag.mk', { n: stats.level });
-    dom.inspectorTitle.textContent = `${towerName(selTower.type)} (${tag})`;
+    dom.inspectorTitle.innerHTML = `${towerName(selTower.type)} (${tag}) ${targetBadgeHtml(stats.targets)}`;
     dom.inspectorSub.textContent = t('insp.towerStats', { dmg: stats.damage, rate: stats.fireRate, role: towerRole(selTower.type) });
 
     if (state.phase === 'KEEP_SELECT' && selTower.isTemp) {
@@ -482,7 +675,7 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
       const nextEl = state.draftQueue[state.draftIndex] || 'plasma';
       const def = TOWER_DEFS[nextEl];
       dom.inspectorIcon.innerHTML = getTowerSvg(nextEl, 24);
-      dom.inspectorTitle.textContent = t('idle.next', { name: towerName(nextEl) });
+      dom.inspectorTitle.innerHTML = `${t('idle.next', { name: towerName(nextEl) })} ${targetBadgeHtml(def.targets)}`;
       dom.inspectorSub.textContent = t('idle.nextSub', { role: towerRole(nextEl) });
     } else if (state.phase === 'KEEP_SELECT') {
       dom.inspectorTitle.textContent = t('idle.select');

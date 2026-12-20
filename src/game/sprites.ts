@@ -9,7 +9,7 @@ export interface SpriteAsset {
 
 const IMAGE_BASE = './assets/images/';
 
-const TOWER_FILES: Record<TowerId, string> = {
+const TOWER_FILES: Partial<Record<TowerId, string>> = {
   plasma: 'plasma_turret_idle.webp',
   cryo: 'cryo_turret_idle.webp',
   mortar: 'mortar_turret_idle.webp',
@@ -22,7 +22,7 @@ const TOWER_FILES: Record<TowerId, string> = {
   flak_storm: 'flak_storm_turret_idle.webp',
 };
 
-const ENEMY_FILES: Record<EnemyKind, string> = {
+const ENEMY_FILES: Partial<Record<EnemyKind, string>> = {
   normal: 'xeno_normal_idle.webp',
   swarm: 'xeno_swarm_idle.webp',
   fast: 'xeno_fast_idle.webp',
@@ -60,8 +60,8 @@ function loadAsset(filename: string, frames: number): SpriteAsset {
 }
 
 export interface SpriteLibrary {
-  towers: Record<TowerId, SpriteAsset>;
-  enemies: Record<EnemyKind, SpriteAsset>;
+  towers: Partial<Record<TowerId, SpriteAsset>>;
+  enemies: Partial<Record<EnemyKind, SpriteAsset>>;
   obstacles: Record<ObstacleStyle, SpriteAsset>;
   barricade: SpriteAsset;
   hiveSpawner: SpriteAsset;
@@ -74,14 +74,16 @@ export function getSprites(): SpriteLibrary | null {
   if (typeof Image === 'undefined') return null;
   if (cachedLibrary) return cachedLibrary;
 
-  const towers = {} as Record<TowerId, SpriteAsset>;
+  const towers: Partial<Record<TowerId, SpriteAsset>> = {};
   (Object.keys(TOWER_FILES) as TowerId[]).forEach((k) => {
-    towers[k] = loadAsset(TOWER_FILES[k], 16);
+    const file = TOWER_FILES[k];
+    if (file) towers[k] = loadAsset(file, 16);
   });
 
-  const enemies = {} as Record<EnemyKind, SpriteAsset>;
+  const enemies: Partial<Record<EnemyKind, SpriteAsset>> = {};
   (Object.keys(ENEMY_FILES) as EnemyKind[]).forEach((k) => {
-    enemies[k] = loadAsset(ENEMY_FILES[k], 16);
+    const file = ENEMY_FILES[k];
+    if (file) enemies[k] = loadAsset(file, 16);
   });
 
   const obstacles = {} as Record<ObstacleStyle, SpriteAsset>;
