@@ -5,7 +5,16 @@ import {
   buildWaveQueue,
   calculateStars,
   canTargetEnemy,
+  EMP_BASE_DMG,
+  EMP_COOLDOWN_SEC,
+  EMP_FREEZE_SEC,
+  POWER_NODE_RATE_MUL,
+  getAdjacencyBuffs,
+  getTowerSellValue,
   getTowerStats,
+  getWaveMutator,
+  isPowerNode,
+  nextTargetPriority,
   isAirWave,
 } from './config.ts';
 import { SECTORS, createGridForSector, getSectorConfig } from './levels.ts';
@@ -250,6 +259,17 @@ function createAudioController() {
     sfxSalvage(): void {
       playTone(190, 0.09, 'sawtooth', 0.04, 110);
       setTimeout(() => playTone(320, 0.06, 'triangle', 0.025, 220), 40);
+    },
+    sfxSell(): void {
+      playTone(587, 0.07, 'triangle', 0.05, 784);
+      setTimeout(() => playTone(880, 0.11, 'sine', 0.055, 1175), 55);
+    },
+    sfxEmp(): void {
+      playTone(680, 0.24, 'sawtooth', 0.07, 90);
+      setTimeout(() => playTone(240, 0.28, 'sine', 0.06, 55), 80);
+    },
+    sfxClick(): void {
+      playTone(520, 0.04, 'triangle', 0.035, 620);
     },
     sfxError(): void {
       playTone(150, 0.14, 'sawtooth', 0.05, 95);
@@ -791,6 +811,57 @@ export function bootGame(): void {
     updateUI();
   }
 
+  function handleSellSelectedTower(): void {
+    if (!state.selectedCell || state.phase === 'WAVE_COMBAT') return;
+    const { c, r } = state.selectedCell;
+    const idx = state.towers.findIndex((tw) => tw.c === c && tw.r === r);
+    if (idx === -1) return;
+    const tower = state.towers[idx];
+    if (tower.isTemp) return;
+
+    const refund = getTowerSellValue(tower);
+    state.towers.splice(idx, 1);
+    state.grid[r][c] = CELL_EMPTY;
+    state.gold += refund;
+    state.selectedCell = null;
+    refreshPath();
+    spawnParticles(c + 0.5, r + 0.5, '#fbbf24', 12, 2.2);
+    spawnFloatingText(c + 0.5, r + 0.2, `+${refund}${tr('unit.gold')}`, '#fbbf24');
+    haptic('light');
+    audio.sfxSell();
+    saveMissionState();
+    updateUI();
+  }
+
+  function handleCycleTowerPriority(): void {
+    if (!state.selectedCell) return;
+    const t = getTowerAt(state.selectedCell.c, state.selectedCell.r);
+    if (!t || t.isTemp) return;
+    t.priority = nextTargetPriority(t.priority);
+    haptic('light');
+    audio.sfxClick();
+    saveMissionState();
+    updateUI();
+  }
+
+  function handleEmpPulse(): void {
+    if (state.phase !== 'WAVE_COMBAT') return;
+    if ((state.empCooldown ?? 0) > 0) return;
+    if (state.enemies.length === 0) return;
+    state.empCooldown = EMP_COOLDOWN_SEC;
+    for (let i = 0; i < state.enemies.length; i++) {
+      const e = state.enemies[i];
+      if (e.dead) continue;
+      e.freezeTimer = Math.max(e.freezeTimer, EMP_FREEZE_SEC);
+      damageEnemy(e, EMP_BASE_DMG + state.wave * 2, '#38bdf8');
+      spawnParticles(e.x, e.y, '#38bdf8', 5, 2.2);
+    }
+    spawnFloatingText(COLS / 2, ROWS / 2, tr('emp.pulse'), '#38bdf8');
+    haptic('medium');
+    audio.sfxEmp();
+    updateUI();
+  }
+
   function handleFusion(recipeId: FusionId): void {
     if (state.phase === 'WAVE_COMBAT') return;
     const result = applyFusion(state.grid, state.towers, recipeId, getSelectedHostKey(state));
@@ -925,10 +996,10 @@ export function bootGame(): void {
       x: at ? at.x : SPAWN.c + 0.5,
       y: at ? at.y : SPAWN.r + 0.5,
       heading: at ? at.heading : Math.PI / 2,
-      hp: spec.hp,
-      maxHp: spec.hp,
-      speed: spec.speed,
-      reward: spec.reward,
+      hp: Math.round(spec.hp * getWaveMutator(state.wave).hpMul),
+      maxHp: Math.round(spec.hp * getWaveMutator(state.wave).hpMul),
+      speed: spec.speed * getWaveMutator(state.wave).speedMul,
+      reward: Math.round(spec.reward * getWaveMutator(state.wave).rewardMul),
       lifeCost: spec.lifeCost,
       radius: spec.radius,
       flying: !!spec.flying,
@@ -1325,9 +1396,13 @@ export function bootGame(): void {
       }
     }
 
+    if ((state.empCooldown ?? 0) > 0) {
+      state.empCooldown = Math.max(0, (state.empCooldown ?? 0) - simDt);
+    }
     for (let i = 0; i < state.towers.length; i++) {
       const t = state.towers[i];
       if (t.isTemp) continue;
+    state.empCooldown = Math.max(0, state.empCooldown ?? 0);
       if ((t.recoil ?? 0) > 0) t.recoil = Math.max(0, (t.recoil ?? 0) - simDt * 5.5);
       if ((t.muzzleFlash ?? 0) > 0) t.muzzleFlash = Math.max(0, (t.muzzleFlash ?? 0) - simDt);
       if ((t.fireAnimTimer ?? 0) > 0) t.fireAnimTimer = Math.max(0, (t.fireAnimTimer ?? 0) - simDt);
@@ -1347,7 +1422,18 @@ export function bootGame(): void {
       }
 
       if (inRange.length > 0) {
-        inRange.sort((a, b) => enemyExitDist(a) - enemyExitDist(b));
+        const prio = t.priority ?? 'first';
+        if (prio === 'strong') {
+          inRange.sort((a, b) => b.hp - a.hp || enemyExitDist(a) - enemyExitDist(b));
+        } else if (prio === 'close') {
+          inRange.sort(
+            (a, b) => Math.hypot(a.x - tx, a.y - ty) - Math.hypot(b.x - tx, b.y - ty)
+          );
+        } else if (prio === 'last') {
+          inRange.sort((a, b) => enemyExitDist(b) - enemyExitDist(a));
+        } else {
+          inRange.sort((a, b) => enemyExitDist(a) - enemyExitDist(b));
+        }
         const lead = inRange[0];
         t.targetAngle = Math.atan2(lead.y - ty, lead.x - tx);
         const curAngle = t.angle ?? -Math.PI / 2;
@@ -1360,8 +1446,11 @@ export function bootGame(): void {
         else t.angle = curAngle + Math.sign(diff) * maxTurn;
 
         if (t.cooldown <= 0) {
+          const buffs = getAdjacencyBuffs(t, state.towers);
+          const mut = getWaveMutator(state.wave);
+          const nodeMul = isPowerNode(state.sectorId, t.c, t.r) ? POWER_NODE_RATE_MUL : 1;
           fireTower(t, inRange);
-          t.cooldown = 1 / stats.fireRate;
+          t.cooldown = 1 / (stats.fireRate * buffs.rateMul * mut.towerRateMul * nodeMul);
         }
       }
     }
@@ -1427,7 +1516,10 @@ export function bootGame(): void {
       state.draftQueue = rollDraftQueue();
       state.draftIndex = 0;
       state.projectiles = [];
-      for (let i = 0; i < state.towers.length; i++) {
+      if ((state.empCooldown ?? 0) > 0) {
+      state.empCooldown = Math.max(0, (state.empCooldown ?? 0) - simDt);
+    }
+    for (let i = 0; i < state.towers.length; i++) {
         state.towers[i].fireAnimTimer = 0;
         state.towers[i].muzzleFlash = 0;
         state.towers[i].recoil = 0;
@@ -1499,6 +1591,9 @@ export function bootGame(): void {
     }
   });
 
+  dom.btnInspectorSell.addEventListener('click', handleSellSelectedTower);
+  dom.btnInspectorPrio.addEventListener('click', handleCycleTowerPriority);
+
   dom.btnPrimaryCta.addEventListener('click', () => {
     if (state.phase === 'BUILD_DRAFT' && state.previewCell && state.previewCell.valid) {
       commitPreviewGem();
@@ -1506,6 +1601,8 @@ export function bootGame(): void {
       commitKeepGem(state.selectedCell.c, state.selectedCell.r);
     } else if (state.phase === 'BUILD_READY') {
       startWave();
+    } else if (state.phase === 'WAVE_COMBAT') {
+      handleEmpPulse();
     }
   });
 

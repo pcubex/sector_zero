@@ -465,6 +465,120 @@ export function getTowerUpgradeRefund(tower: Tower): number {
   return refund;
 }
 
+export const TOWER_BASE_COST_T1 = 30;
+export const TOWER_BASE_COST_T2 = 60;
+
+export function getTowerSellValue(tower: Tower): number {
+  const def = TOWER_DEFS[tower.type];
+  if (!def) return 0;
+  const baseCost = def.tier >= 2 ? TOWER_BASE_COST_T2 : TOWER_BASE_COST_T1;
+  return Math.floor((baseCost + getTowerUpgradeRefund(tower)) * 0.5);
+}
+
+export const EMP_COOLDOWN_SEC = 35;
+export const EMP_FREEZE_SEC = 2.2;
+export const EMP_BASE_DMG = 28;
+
+export const TARGET_PRIORITIES: readonly ('first' | 'strong' | 'close' | 'last')[] = [
+  'first',
+  'strong',
+  'close',
+  'last',
+];
+
+export function nextTargetPriority(
+  cur: 'first' | 'strong' | 'close' | 'last' | undefined
+): 'first' | 'strong' | 'close' | 'last' {
+  const idx = TARGET_PRIORITIES.indexOf(cur ?? 'first');
+  return TARGET_PRIORITIES[(idx + 1) % TARGET_PRIORITIES.length];
+}
+
+export interface AdjacencyBuffs {
+  cryoNeighbors: number;
+  hasteNeighbors: number;
+  dmgMul: number;
+  rateMul: number;
+}
+
+export type WaveMutatorId = 'none' | 'armored_convoy' | 'ion_storm' | 'overclock_rush';
+
+export interface WaveMutator {
+  id: WaveMutatorId;
+  hpMul: number;
+  speedMul: number;
+  rewardMul: number;
+  towerRateMul: number;
+}
+
+export const WAVE_MUTATORS: Record<WaveMutatorId, WaveMutator> = {
+  none: { id: 'none', hpMul: 1, speedMul: 1, rewardMul: 1, towerRateMul: 1 },
+  armored_convoy: { id: 'armored_convoy', hpMul: 1.2, speedMul: 1, rewardMul: 1.25, towerRateMul: 1 },
+  ion_storm: { id: 'ion_storm', hpMul: 1, speedMul: 1, rewardMul: 1, towerRateMul: 1.15 },
+  overclock_rush: { id: 'overclock_rush', hpMul: 1, speedMul: 1.15, rewardMul: 1.35, towerRateMul: 1 },
+};
+
+const MUTATOR_CYCLE: readonly WaveMutatorId[] = [
+  'armored_convoy',
+  'ion_storm',
+  'overclock_rush',
+];
+
+export function getWaveMutator(wave: number): WaveMutator {
+  if (wave > 0 && wave % 3 === 0) {
+    const id = MUTATOR_CYCLE[(Math.floor(wave / 3) - 1) % MUTATOR_CYCLE.length];
+    return WAVE_MUTATORS[id];
+  }
+  return WAVE_MUTATORS.none;
+}
+
+export const POWER_NODE_RATE_MUL = 1.2;
+
+const SECTOR_POWER_NODES: Record<number, readonly { c: number; r: number }[]> = {
+  0: [{ c: 2, r: 4 }, { c: 5, r: 7 }],
+  1: [{ c: 2, r: 5 }, { c: 5, r: 5 }],
+  2: [{ c: 3, r: 3 }, { c: 4, r: 7 }],
+  3: [{ c: 1, r: 5 }, { c: 6, r: 5 }],
+  4: [{ c: 2, r: 3 }, { c: 5, r: 7 }],
+  5: [{ c: 3, r: 4 }, { c: 4, r: 6 }],
+};
+
+export function getPowerNodes(sectorId: number): readonly { c: number; r: number }[] {
+  return SECTOR_POWER_NODES[sectorId] ?? SECTOR_POWER_NODES[0];
+}
+
+export function isPowerNode(sectorId: number, c: number, r: number): boolean {
+  const nodes = getPowerNodes(sectorId);
+  for (let i = 0; i < nodes.length; i++) {
+    if (nodes[i].c === c && nodes[i].r === r) return true;
+  }
+  return false;
+}
+
+export function getAdjacencyBuffs(tower: Tower, allTowers: Tower[]): AdjacencyBuffs {
+  let cryoNeighbors = 0;
+  let hasteNeighbors = 0;
+  if (!tower.isTemp) {
+    for (let i = 0; i < allTowers.length; i++) {
+      const other = allTowers[i];
+      if (other === tower || other.isTemp) continue;
+      const dist = Math.abs(other.c - tower.c) + Math.abs(other.r - tower.r);
+      if (dist !== 1) continue;
+      if (other.type === 'cryo' || other.type === 'frost_shard') {
+        cryoNeighbors += 1;
+      }
+      if (other.type === 'tesla_coil' || other.type === 'plasma' || other.type === 'ion_beam') {
+        hasteNeighbors += 1;
+      }
+    }
+  }
+  return {
+    cryoNeighbors,
+    hasteNeighbors,
+    dmgMul: 1 + Math.min(cryoNeighbors, 2) * 0.12,
+    rateMul: 1 + Math.min(hasteNeighbors, 2) * 0.1,
+  };
+}
+
 export function applyFusion(
   grid: CellValue[][],
   towers: Tower[],

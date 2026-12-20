@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Sector Zero</title>
+    <meta
+      name="description"
+      content="Tactical grimdark sci-fi tower defense campaign: deploy drop-pod turrets, shape armored barricades, fuse tech modules, and repel ground and aerial xenos swarms."
+    />
+    <meta property="og:title" content="Sector Zero" />
+    <meta
+      property="og:description"
+      content="Tactical grimdark sci-fi tower defense campaign against ground and aerial xenos swarms."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#0d1117" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Sector Zero" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
+    <script type="module" crossorigin src="./assets/index-BZncHkAI.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-qK1Jd8tl.css">
+  </head>
+  <body data-state="title">
+    <div id="app-shell">
+      <!-- 1. Top Command Bar -->
+      <header id="top-bar">
+        <div class="hud-metrics">
+          <div class="hud-stat" title="Current Wave" data-i18n-title="hud.wave.tip">
+            <span class="hud-stat-label" data-i18n="hud.wave">WAVE</span>
+            <span id="hud-wave" class="hud-stat-val tabular-nums">1/10</span>
+          </div>
+          <div class="hud-stat" title="Outpost Integrity" data-i18n-title="hud.lives.tip">
+            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 2L4 5v6c0 5.5 3.4 10.6 8 12 4.6-1.4 8-6.5 8-12V5l-8-3z" fill="#ef4444" stroke="#fca5a5" stroke-width="1.4" />
+            </svg>
+            <span id="hud-lives" class="hud-stat-val tabular-nums">20</span>
+          </div>
+          <div class="hud-stat" title="Requisition Credits" data-i18n-title="hud.gold.tip">
+            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+              <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" fill="#f59e0b" stroke="#fde68a" stroke-width="1.4" />
+            </svg>
+            <span id="hud-gold" class="hud-stat-val gold-val tabular-nums">50</span>
+          </div>
+        </div>
+
+        <div class="top-actions">
+          <button
+            id="btn-speed"
+            type="button"
+            class="icon-btn tabular-nums"
+            aria-label="Toggle Game Speed" data-i18n-aria="btn.speed.aria"
+            title="Toggle 1x / 2x Speed" data-i18n-title="btn.speed.tip"
+          >
+            1x
+          </button>
+          <button
+            id="btn-sound"
+            type="button"
+            class="icon-btn"
+            aria-label="Toggle Sound" data-i18n-aria="btn.sound"
+            title="Toggle Sound" data-i18n-title="btn.sound"
+          >
+            <svg id="icon-sound-on" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+            </svg>
+            <svg id="icon-sound-off" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display: none;">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <line x1="23" y1="9" x2="17" y2="15" />
+              <line x1="17" y1="9" x2="23" y2="15" />
+            </svg>
+          </button>
+          <button
+            id="btn-menu"
+            type="button"
+            class="icon-btn"
+            aria-label="Pause Mission" data-i18n-aria="btn.pause.aria"
+            title="Pause" data-i18n-title="btn.pause"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+              <line x1="9" y1="5" x2="9" y2="19" />
+              <line x1="15" y1="5" x2="15" y2="19" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- 2. Phase Banner -->
+      <div id="phase-banner">
+        <span id="phase-text">DROP · Pod 1/5</span>
+        <span id="phase-sub"></span>
+      </div>
+
+      <!-- 3. Main Tactical Grid -->
+      <main id="canvas-wrap">
+        <canvas id="game-canvas" data-testid="game-canvas" aria-label="Outpost Tactical Grid" data-i18n-aria="canvas.aria"></canvas>
+      </main>
+
+      <!-- 4. Bottom Command Dock -->
+      <footer id="bottom-dock">
+        <div id="inspector-row">
+          <div class="inspector-info">
+            <span id="inspector-icon" aria-hidden="true"></span>
+            <div class="inspector-text">
+              <span id="inspector-title" class="inspector-title">Tap open ground to drop pod</span>
+              <span id="inspector-sub" class="inspector-sub">Shape barricades between Breach and Blast Door</span>
+            </div>
+          </div>
+          <button
+            id="btn-inspector-action"
+            type="button"
+            class="inspector-action-btn"
+            style="display: none;"
+          >
+            Upgrade
+          </button>
+          <button
+            id="btn-inspector-prio"
+            type="button"
+            class="inspector-action-btn"
+            style="display: none;"
+          >
+            First
+          </button>
+          <button
+            id="btn-inspector-sell"
+            type="button"
+            class="inspector-action-btn remove-wall"
+            style="display: none;"
+          >
+            Sell
+          </button>
+        </div>
+
+        <div id="dock-actions">
+          <button id="btn-recipes" type="button" class="btn-recipes" aria-expanded="false">
+            <span data-i18n="dock.fuse">TECH FUSE</span>
+            <span id="fuse-count-badge" class="fuse-badge" style="display: none;">0</span>
+          </button>
+          <button id="btn-primary-cta" type="button" class="btn-primary-cta" disabled>
+            SELECT TILE
+          </button>
+        </div>
+      </footer>
+
+      <!-- Slide-up Tech Fusion Drawer -->
+      <div id="drawer-backdrop" aria-hidden="true"></div>
+      <section
+        id="recipes-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="drawer-heading"
+        aria-hidden="true"
+      >
+        <div class="drawer-header">
+          <div>
+            <div id="drawer-heading" class="drawer-title" data-i18n="drawer.title">TECH FUSION ARMORY</div>
+            <div class="drawer-sub" data-i18n="drawer.sub">Upgrade a Tier 1 turret; partner converts into a Barricade</div>
+          </div>
+          <button
+            id="btn-close-drawer"
+            type="button"
+            class="drawer-close-btn"
+            aria-label="Close Tech Fusion Drawer" data-i18n-aria="drawer.close"
+          >
+            ✕
+          </button>
+        </div>
+        <div id="recipes-list"></div>
+      </section>
+
+      <!-- Full Main Menu Screen -->
+      <section id="menu-screen" class="visible" aria-label="Main Menu" data-i18n-aria="menu.aria">
+        <div class="menu-top-bar">
+          <div id="menu-stars-label" class="sector-star-total tabular-nums">★ 0/30</div>
+          <button id="btn-menu-lang" type="button" class="lang-btn" data-i18n-title="lang.tip" aria-label="Language">EN</button>
+        </div>
+
+        <div class="menu-hero">
+          <div class="menu-badge" data-i18n="menu.badge">TACTICAL DEFENSE · v2.0</div>
+          <div class="menu-emblem">
+            <svg width="64" height="64" viewBox="0 0 40 40" aria-hidden="true">
+              <polygon points="10,2 30,2 38,10 38,30 30,38 10,38 2,30 2,10" fill="#182029" stroke="#f59e0b" stroke-width="1.8" />
+              <circle cx="20" cy="20" r="9" fill="#293442" stroke="#94a3b8" stroke-width="1.2" />
+              <rect x="18" y="5" width="4" height="13" fill="#f97316" />
+              <circle cx="20" cy="20" r="3.4" fill="#fbbf24" />
+            </svg>
+          </div>
+          <h1 class="menu-title">SECTOR ZERO</h1>
+          <p class="menu-tagline" data-i18n="menu.tagline">Fortify 10 colonial sectors against ground &amp; aerial Xenos swarms.</p>
+        </div>
+
+        <div class="menu-actions">
+          <button id="btn-menu-continue" type="button" class="menu-btn menu-btn-continue" style="display: none;">
+            <span id="menu-continue-label">CONTINUE MISSION</span>
+            <span data-i18n="deploy.tag">DEPLOY ›</span>
+          </button>
+          <button id="btn-menu-play" type="button" class="menu-btn menu-btn-primary" data-i18n="menu.play">
+            PLAY CAMPAIGN
+          </button>
+          <button id="btn-menu-sectors" type="button" class="menu-btn" data-i18n="menu.sectors">
+            SECTORS (10)
+          </button>
+          <div class="menu-row-2">
+            <button id="btn-menu-codex" type="button" class="menu-btn menu-btn-sub" data-i18n="menu.codex">
+              CODEX / ARMORY
+            </button>
+            <button id="btn-menu-settings" type="button" class="menu-btn menu-btn-sub" data-i18n="menu.settings">
+              SETTINGS
+            </button>
+          </div>
+          <button id="btn-menu-endless" type="button" class="menu-btn menu-btn-endless">
+            <span data-i18n="menu.endless">ENDLESS BREACH</span>
+            <span id="menu-endless-best" class="tabular-nums">BEST WAVE 1</span>
+          </button>
+        </div>
+
+        <div class="menu-footer" data-i18n="menu.footer">OFFLINE PWA · AUTO-SAVE ENABLED</div>
+      </section>
+
+      <!-- Sector / Level Select Screen -->
+      <section id="sector-screen" aria-label="Sector Command" data-i18n-aria="sector.aria">
+        <div class="sector-header">
+          <div class="brand-lockup">
+            <button id="btn-sectors-back" type="button" class="lang-btn" data-i18n="btn.back">‹ BACK</button>
+            <div>
+              <h2 class="brand-title">SECTOR ZERO</h2>
+              <div class="brand-sub" data-i18n="brand.sub">Colonial Outpost Defense vs. Xenos Swarms</div>
+            </div>
+          </div>
+          <div class="sector-header-right">
+            <button id="btn-lang" type="button" class="lang-btn" data-i18n-title="lang.tip" aria-label="Language">EN</button>
+            <div id="total-stars-label" class="sector-star-total tabular-nums">★ 0/30</div>
+          </div>
+        </div>
+
+        <div id="sector-resume-wrap">
+          <button id="btn-resume-mission" type="button" class="btn-resume-mission">
+            <span id="resume-label">RESUME MISSION</span>
+            <span data-i18n="deploy.tag">DEPLOY ›</span>
+          </button>
+        </div>
+
+        <div id="sector-list"></div>
+
+        <div class="sector-footer">
+          <button id="btn-endless-mode" type="button" class="btn-endless" data-start="true">
+            <span data-i18n="endless.title">ENDLESS BREACH</span>
+            <span id="endless-best-label" class="tabular-nums">BEST WAVE 1</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Codex Modal -->
+      <div id="codex-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="codex-heading">
+        <div class="modal-card modal-card-wide">
+          <div class="modal-head-row">
+            <div>
+              <h2 id="codex-heading" class="modal-title" data-i18n="codex.title">TACTICAL CODEX</h2>
+              <p class="modal-subtitle left" data-i18n="codex.sub">Turret targeting, Tier 2 tech fusions, and Xenos intel</p>
+            </div>
+            <button id="btn-close-codex" type="button" class="drawer-close-btn" aria-label="Close Codex" data-i18n-aria="codex.close">✕</button>
+          </div>
+          <div class="codex-tabs" role="tablist">
+            <button type="button" class="codex-tab active" data-codex-tab="towers" data-i18n="codex.tab.towers">TURRETS</button>
+            <button type="button" class="codex-tab" data-codex-tab="fusions" data-i18n="codex.tab.fusions">FUSIONS</button>
+            <button type="button" class="codex-tab" data-codex-tab="enemies" data-i18n="codex.tab.enemies">XENOS</button>
+          </div>
+          <div id="codex-body" class="codex-body"></div>
+        </div>
+      </div>
+
+      <!-- Settings Modal -->
+      <div id="settings-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="settings-heading">
+        <div class="modal-card">
+          <div class="modal-head-row">
+            <div>
+              <h2 id="settings-heading" class="modal-title" data-i18n="settings.title">SYSTEM SETTINGS</h2>
+              <p class="modal-subtitle left" data-i18n="settings.sub">Audio channels, language, and local save data</p>
+            </div>
+            <button id="btn-close-settings" type="button" class="drawer-close-btn" aria-label="Close Settings" data-i18n-aria="settings.close">✕</button>
+          </div>
+          <div class="settings-list">
+            <div class="settings-row">
+              <div>
+                <div class="settings-label" data-i18n="settings.music">BACKGROUND MUSIC</div>
+                <div class="settings-sub" data-i18n="settings.musicSub">Ambient synth bed &amp; sector soundtrack</div>
+              </div>
+              <button id="btn-toggle-bgm" type="button" class="toggle-btn on">ON</button>
+            </div>
+            <div class="settings-row">
+              <div>
+                <div class="settings-label" data-i18n="settings.sfx">SOUND EFFECTS</div>
+                <div class="settings-sub" data-i18n="settings.sfxSub">Turret fire, fusions, alarms &amp; impacts</div>
+              </div>
+              <button id="btn-toggle-sfx" type="button" class="toggle-btn on">ON</button>
+            </div>
+            <div class="settings-row">
+              <div>
+                <div class="settings-label" data-i18n="settings.lang">INTERFACE LANGUAGE</div>
+              </div>
+              <button id="btn-settings-lang" type="button" class="toggle-btn">EN</button>
+            </div>
+            <div class="settings-divider"></div>
+            <button id="btn-reset-progress" type="button" class="modal-btn-danger" data-i18n="settings.reset">
+              RESET CAMPAIGN PROGRESS
+            </button>
+            <div id="reset-status" class="reset-status"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pause Modal -->
+      <div id="pause-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="pause-heading">
+        <div class="modal-card">
+          <h2 id="pause-heading" class="modal-title" data-i18n="pause.title">MISSION PAUSED</h2>
+          <p class="modal-subtitle" data-i18n="pause.sub">Tactical state auto-saves after every drop phase and wave clear.</p>
+          <div class="modal-actions">
+            <button id="btn-pause-resume" type="button" class="modal-btn-primary" data-i18n="pause.resume">RESUME</button>
+            <button id="btn-pause-restart" type="button" class="modal-btn-secondary" data-i18n="pause.restart">RESTART SECTOR</button>
+            <button id="btn-pause-sectors" type="button" class="modal-btn-secondary" data-i18n="btn.sectors">SECTORS</button>
+            <button id="btn-pause-menu" type="button" class="modal-btn-secondary" data-i18n="pause.menu">MAIN MENU</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Victory Modal -->
+      <div id="victory-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="victory-heading">
+        <div class="modal-card">
+          <h2 id="victory-heading" class="modal-title" data-i18n="victory.title">SECTOR SECURED</h2>
+          <div id="victory-stars" class="victory-stars" aria-label="Stars Earned" data-i18n-aria="victory.stars.aria">★ ★ ★</div>
+          <p id="victory-sub" class="modal-subtitle">Xenos swarm neutralized. Outpost blast doors held.</p>
+          <div class="modal-stats-grid">
+            <div class="modal-stat-box">
+              <span id="vic-lives" class="modal-stat-num tabular-nums">20</span>
+              <span class="modal-stat-lbl" data-i18n="stat.lives">LIVES LEFT</span>
+            </div>
+            <div class="modal-stat-box">
+              <span id="vic-kills" class="modal-stat-num tabular-nums">0</span>
+              <span class="modal-stat-lbl" data-i18n="stat.kills">XENOS SLAIN</span>
+            </div>
+            <div class="modal-stat-box">
+              <span id="vic-waves" class="modal-stat-num tabular-nums">10</span>
+              <span class="modal-stat-lbl" data-i18n="stat.waves">WAVES</span>
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button id="btn-victory-next" type="button" class="modal-btn-primary" data-start="true">
+              NEXT SECTOR
+            </button>
+            <button id="btn-victory-sectors" type="button" class="modal-btn-secondary" data-i18n="btn.sectors">
+              SECTORS
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Defeat Modal -->
+      <div id="gameover-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="gameover-heading">
+        <div class="modal-card">
+          <h2 id="gameover-heading" class="modal-title" data-i18n="gameover.title">BASE BREACHED</h2>
+          <p class="modal-subtitle" data-i18n="gameover.sub">Xenos overran the reactor blast door. Adjust barricade chokepoints and fuse earlier.</p>
+          <div class="modal-stats-grid">
+            <div class="modal-stat-box">
+              <span id="go-wave" class="modal-stat-num tabular-nums">1</span>
+              <span class="modal-stat-lbl" data-i18n="hud.wave">WAVE</span>
+            </div>
+            <div class="modal-stat-box">
+              <span id="go-kills" class="modal-stat-num tabular-nums">0</span>
+              <span class="modal-stat-lbl" data-i18n="stat.kills">XENOS SLAIN</span>
+            </div>
+            <div class="modal-stat-box">
+              <span id="go-best" class="modal-stat-num tabular-nums">1</span>
+              <span class="modal-stat-lbl" data-i18n="stat.best">BEST WAVE</span>
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button id="btn-gameover-retry" type="button" class="modal-btn-primary" data-start="true" data-i18n="gameover.retry">
+              RETRY SECTOR
+            </button>
+            <button id="btn-gameover-sectors" type="button" class="modal-btn-secondary" data-i18n="btn.sectors">
+              SECTORS
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </body>
+</html>

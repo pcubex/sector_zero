@@ -12,7 +12,13 @@ import {
   buildWaveQueue,
   calculateStars,
   canTargetEnemy,
+  getAdjacencyBuffs,
   getAvailableFusions,
+  getPowerNodes,
+  getTowerSellValue,
+  getWaveMutator,
+  isPowerNode,
+  nextTargetPriority,
   ELITE_SCHEDULE,
   getHpScale,
   isAirWave,
@@ -201,4 +207,64 @@ test('Target modes, air waves, and expanded 16-tower arsenal are consistent', ()
   assert.equal(isAirWave(6, 1), true);
   assert.ok(buildWaveQueue(6, 1).some((e) => e.flying && e.kind === 'wasp'));
   assert.ok(buildWaveQueue(14, 10).some((e) => e.flying && e.kind === 'drake'));
+});
+
+test('Tower sell refund returns half of base cost plus upgrades', () => {
+  const mkTower = (type: Tower['type'], level: number): Tower => ({
+    c: 0,
+    r: 0,
+    type,
+    level,
+    isTemp: false,
+    cooldown: 0,
+    angle: 0,
+    recoil: 0,
+  });
+
+  // Tier 1: base 30, upgrades [25, 45]
+  assert.equal(getTowerSellValue(mkTower('plasma', 1)), 15);
+  assert.equal(getTowerSellValue(mkTower('plasma', 2)), 27);
+  assert.equal(getTowerSellValue(mkTower('plasma', 3)), 50);
+
+  // Tier 2: base 60, upgrades [45, 75]
+  assert.equal(getTowerSellValue(mkTower('railgun', 1)), 30);
+  assert.equal(getTowerSellValue(mkTower('railgun', 2)), 52);
+  assert.equal(getTowerSellValue(mkTower('railgun', 3)), 90);
+});
+
+test('Target priority cycling and adjacency buffs work as expected', () => {
+  assert.equal(nextTargetPriority(undefined), 'strong');
+  assert.equal(nextTargetPriority('strong'), 'close');
+  assert.equal(nextTargetPriority('close'), 'last');
+  assert.equal(nextTargetPriority('last'), 'first');
+
+  const center: Tower = { c: 3, r: 3, type: 'gatling', level: 1, isTemp: false, cooldown: 0 };
+  const cryoAdj: Tower = { c: 3, r: 4, type: 'cryo', level: 1, isTemp: false, cooldown: 0 };
+  const plasmaAdj: Tower = { c: 4, r: 3, type: 'plasma', level: 1, isTemp: false, cooldown: 0 };
+  const far: Tower = { c: 6, r: 6, type: 'cryo', level: 1, isTemp: false, cooldown: 0 };
+  const buffs = getAdjacencyBuffs(center, [center, cryoAdj, plasmaAdj, far]);
+  assert.equal(buffs.cryoNeighbors, 1);
+  assert.equal(buffs.hasteNeighbors, 1);
+  assert.ok(Math.abs(buffs.dmgMul - 1.12) < 1e-6);
+  assert.ok(Math.abs(buffs.rateMul - 1.1) < 1e-6);
+});
+
+test('Wave mutators cycle deterministically on every 3rd wave', () => {
+  assert.equal(getWaveMutator(1).id, 'none');
+  assert.equal(getWaveMutator(2).id, 'none');
+  assert.equal(getWaveMutator(3).id, 'armored_convoy');
+  assert.equal(getWaveMutator(6).id, 'ion_storm');
+  assert.equal(getWaveMutator(9).id, 'overclock_rush');
+  assert.equal(getWaveMutator(12).id, 'armored_convoy');
+});
+
+test('Power nodes exist on all sectors and match isPowerNode', () => {
+  for (let s = 0; s <= 5; s++) {
+    const nodes = getPowerNodes(s);
+    assert.ok(nodes.length >= 2);
+    for (const n of nodes) {
+      assert.equal(isPowerNode(s, n.c, n.r), true);
+    }
+    assert.equal(isPowerNode(s, 0, 0), false);
+  }
 });

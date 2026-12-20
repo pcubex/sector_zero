@@ -118,6 +118,8 @@ export interface TowerStats extends TowerDef {
   nextUpgradeCost: number | null;
 }
 
+export type TargetPriority = 'first' | 'strong' | 'close' | 'last';
+
 export interface Tower {
   c: number;
   r: number;
@@ -125,6 +127,7 @@ export interface Tower {
   level: number;
   isTemp: boolean;
   cooldown: number;
+  priority?: TargetPriority;
   angle?: number;
   targetAngle?: number;
   recoil?: number;
@@ -347,4 +350,5 @@ export interface GameState {
   effects: VisualEffect[];
   drawerOpen: boolean;
   animTime: number;
+  empCooldown?: number;
 }

@@ -1,5 +1,5 @@
 import { t } from './i18n.ts';
-import { TOWER_DEFS, getTowerStats } from './config.ts';
+import { TOWER_DEFS, getPowerNodes, getTowerStats } from './config.ts';
 import { getSectorConfig } from './levels.ts';
 import { getSprites } from './sprites.ts';
 import {
@@ -1276,6 +1276,70 @@ export function renderCanvas(
       }
     }
   }
+
+  // 6a. Interactive Power Nodes (+20% tower fire rate)
+  const powerNodes = getPowerNodes(state.sectorId);
+  for (let i = 0; i < powerNodes.length; i++) {
+    const node = powerNodes[i];
+    const ncx = (node.c + 0.5) * cell;
+    const ncy = (node.r + 0.5) * cell;
+    const pulse = 0.55 + 0.35 * Math.sin(state.animTime * 4 + i * 1.7);
+    ctx.save();
+    const grad = ctx.createRadialGradient(ncx, ncy, cell * 0.08, ncx, ncy, cell * 0.48);
+    grad.addColorStop(0, `rgba(56, 189, 248, ${(0.34 * pulse).toFixed(2)})`);
+    grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(ncx, ncy, cell * 0.48, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = `rgba(125, 211, 252, ${(0.55 + 0.3 * pulse).toFixed(2)})`;
+    ctx.lineWidth = Math.max(1.2, cell * 0.035);
+    ctx.beginPath();
+    ctx.arc(ncx, ncy, cell * 0.36, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(56, 189, 248, ${(0.35 + 0.25 * pulse).toFixed(2)})`;
+    ctx.lineWidth = Math.max(1, cell * 0.025);
+    ctx.beginPath();
+    ctx.arc(ncx, ncy, cell * 0.22, state.animTime * 1.8, state.animTime * 1.8 + Math.PI * 1.35);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 6b. Adjacency Synergy Links between neighboring permanent towers
+  ctx.save();
+  ctx.lineWidth = Math.max(1.5, cell * 0.04);
+  ctx.setLineDash([Math.max(3, cell * 0.1), Math.max(3, cell * 0.08)]);
+  ctx.globalAlpha = 0.55;
+  for (let i = 0; i < state.towers.length; i++) {
+    const a = state.towers[i];
+    if (a.isTemp) continue;
+    for (let j = i + 1; j < state.towers.length; j++) {
+      const b = state.towers[j];
+      if (b.isTemp) continue;
+      if (Math.abs(a.c - b.c) + Math.abs(a.r - b.r) !== 1) continue;
+      const isCryo =
+        a.type === 'cryo' ||
+        a.type === 'frost_shard' ||
+        b.type === 'cryo' ||
+        b.type === 'frost_shard';
+      const isHaste =
+        a.type === 'tesla_coil' ||
+        a.type === 'plasma' ||
+        a.type === 'ion_beam' ||
+        b.type === 'tesla_coil' ||
+        b.type === 'plasma' ||
+        b.type === 'ion_beam';
+      if (!isCryo && !isHaste) continue;
+      ctx.strokeStyle = isCryo ? '#38bdf8' : '#a78bfa';
+      ctx.beginPath();
+      ctx.moveTo((a.c + 0.5) * cell, (a.r + 0.5) * cell);
+      ctx.lineTo((b.c + 0.5) * cell, (b.r + 0.5) * cell);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
 
   // 7. Active Turrets & Pulsing Drop Pods
   for (let i = 0; i < state.towers.length; i++) {

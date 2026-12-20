@@ -5,10 +5,14 @@ import {
   FUSION_RECIPES,
   TOWER_DEFS,
   findFusionPair,
+  getAdjacencyBuffs,
   getAvailableFusions,
+  getTowerSellValue,
   getTowerStats,
   getTowerUpgradeRefund,
+  getWaveMutator,
   isAirWave,
+  isPowerNode,
 } from './config.ts';
 import { SECTORS, getSectorConfig } from './levels.ts';
 import {
@@ -66,6 +70,8 @@ export interface GameDOM {
   inspectorTitle: HTMLElement;
   inspectorSub: HTMLElement;
   btnInspectorAction: HTMLButtonElement;
+  btnInspectorPrio: HTMLButtonElement;
+  btnInspectorSell: HTMLButtonElement;
 
   btnRecipes: HTMLButtonElement;
   fuseBadge: HTMLElement;
@@ -170,6 +176,8 @@ export function queryGameDOM(): GameDOM {
     inspectorTitle: byId('inspector-title'),
     inspectorSub: byId('inspector-sub'),
     btnInspectorAction: byId<HTMLButtonElement>('btn-inspector-action'),
+    btnInspectorPrio: byId<HTMLButtonElement>('btn-inspector-prio'),
+    btnInspectorSell: byId<HTMLButtonElement>('btn-inspector-sell'),
 
     btnRecipes: byId<HTMLButtonElement>('btn-recipes'),
     fuseBadge: byId('fuse-count-badge'),
@@ -440,8 +448,15 @@ function updateIdlePrimaryCta(dom: GameDOM, state: GameState): void {
     dom.btnPrimaryCta.classList.add('cta-wave');
     dom.btnPrimaryCta.textContent = t('cta.send', { n: state.wave });
   } else {
-    dom.btnPrimaryCta.disabled = true;
-    dom.btnPrimaryCta.textContent = t('cta.active', { n: state.wave });
+    const cd = Math.ceil(state.empCooldown ?? 0);
+    if (cd > 0) {
+      dom.btnPrimaryCta.disabled = true;
+      dom.btnPrimaryCta.textContent = t('emp.cd', { n: cd });
+    } else {
+      dom.btnPrimaryCta.disabled = false;
+      dom.btnPrimaryCta.classList.add('cta-keep');
+      dom.btnPrimaryCta.textContent = t('emp.ready');
+    }
   }
 }
 
@@ -573,7 +588,9 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
       dom.phaseSub.classList.add('phase-air-warn');
     } else {
       const steps = Math.max(0, state.currentPath.length - 1);
-      dom.phaseSub.textContent = tn('phase.route', steps);
+      const mut = getWaveMutator(state.wave);
+      dom.phaseSub.textContent =
+        mut.id !== 'none' ? t(`mut.${mut.id}`) : tn('phase.route', steps);
     }
   } else if (state.phase === 'WAVE_COMBAT') {
     const alive = state.enemies.filter((e) => !e.dead).length + state.spawnQueue.length;
@@ -598,6 +615,8 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
 
   dom.btnInspectorAction.style.display = 'none';
   dom.btnInspectorAction.className = 'inspector-action-btn';
+  dom.btnInspectorPrio.style.display = 'none';
+  dom.btnInspectorSell.style.display = 'none';
   dom.inspectorSub.classList.remove('error-text');
   dom.btnPrimaryCta.className = 'btn-primary-cta';
 
@@ -648,6 +667,20 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
         dom.btnInspectorAction.style.display = 'inline-flex';
         dom.btnInspectorAction.textContent = t('btn.maxMk');
         dom.btnInspectorAction.disabled = true;
+      }
+      if (state.phase !== 'WAVE_COMBAT') {
+        dom.btnInspectorSell.style.display = 'inline-flex';
+        dom.btnInspectorSell.textContent = t('btn.sell', { n: getTowerSellValue(selTower) });
+      }
+      dom.btnInspectorPrio.style.display = 'inline-flex';
+      dom.btnInspectorPrio.textContent = t(`prio.${selTower.priority ?? 'first'}`);
+      const adj = getAdjacencyBuffs(selTower, state.towers);
+      const buffParts: string[] = [];
+      if (adj.dmgMul > 1) buffParts.push(`+${Math.round((adj.dmgMul - 1) * 100)}% DMG`);
+      if (adj.rateMul > 1) buffParts.push(`+${Math.round((adj.rateMul - 1) * 100)}% SPD`);
+      if (isPowerNode(state.sectorId, selTower.c, selTower.r)) buffParts.push('⚡ +20% SPD');
+      if (buffParts.length > 0) {
+        dom.inspectorSub.textContent += ` · ${buffParts.join(' · ')}`;
       }
       updateIdlePrimaryCta(dom, state);
     } else {
