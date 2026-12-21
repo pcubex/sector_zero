@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sector Select — SECTOR ZERO</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../../tailwind.config.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Mono:wght@700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    .caution-stripes {
+      background-image: repeating-linear-gradient(-45deg, #f59e0b 0px, #f59e0b 6px, #090d11 6px, #090d11 12px);
+    }
+  </style>
+</head>
+<body class="bg-background text-on-background font-body antialiased">
+  <div class="min-h-screen w-full max-w-[390px] mx-auto bg-surface border-x border-outline flex flex-col">
+
+    <!-- Sticky Header -->
+    <header class="sticky top-0 z-20 bg-surface-panel border-b border-outline shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+      <div class="h-1 w-full caution-stripes"></div>
+      <div class="flex items-center justify-between gap-gutter-sm px-page-margin py-gutter-md">
+        <button type="button" class="inline-flex items-center gap-1 px-gutter-sm py-1.5 rounded-sm bg-surface-recessed text-on-surface border border-outline hover:bg-surface-elevated font-label text-label-sm uppercase cursor-pointer">
+          <span data-design-text-token="label-sm">‹ BACK</span>
+        </button>
+
+        <h1 data-design-text-token="headline-md" class="font-headline text-headline-md uppercase">SECTORS</h1>
+
+        <div class="flex items-center gap-gutter-sm">
+          <div class="flex items-center p-0.5 rounded-sm bg-surface-recessed border border-outline" role="group" aria-label="Language toggle">
+            <button type="button" data-lang="en" class="px-1.5 py-0.5 rounded-sm bg-primary text-on-primary font-label text-label-sm uppercase cursor-pointer">
+              <span data-design-text-token="label-sm">EN</span>
+            </button>
+            <button type="button" data-lang="uk" class="px-1.5 py-0.5 rounded-sm text-muted font-label text-label-sm uppercase cursor-pointer">
+              <span data-design-text-token="label-sm">UK</span>
+            </button>
+          </div>
+
+          <div class="inline-flex items-center gap-1 px-gutter-sm py-1 rounded-sm bg-surface-recessed border border-outline">
+            <span class="material-symbols-outlined text-primary text-body-md" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">star</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm tabular-nums">12/30</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Scrollable 10 Campaign Sectors -->
+    <main class="flex-1 px-page-margin py-gutter-md flex flex-col gap-gutter-sm pb-24">
+
+      <!-- Sector 01: Mars Orange -->
+      <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="p-gutter-md rounded-sm bg-surface-panel border border-outline shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_2px_0_#05080b] flex items-center justify-between gap-gutter-sm">
+        <div class="flex items-center gap-gutter-md min-w-0">
+          <span data-design-text-token="label-lg" class="shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-sm bg-biome-mars text-on-primary font-label text-label-lg border border-primary-glow/30 tabular-nums">01</span>
+          <div class="min-w-0">
+            <h2 data-design-text-token="title-sm" class="font-title text-title-sm uppercase text-on-surface">REDLINE OUTPOST</h2>
+            <p data-design-text-token="body-sm" class="text-body-sm text-muted tabular-nums">10 WAVES · BOSS: DUNE GOLIATH</p>
+            <div class="flex items-center gap-0.5 mt-1" aria-label="3 of 3 stars">
+              <span class="material-symbols-outlined text-primary text-body-md" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">star</span>
+              <span class="material-symbols-outlined text-primary text-body-md" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">star</span>
+              <span class="material-symbols-outlined text-primary text-body-md" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">star</span>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="shrink-0 px-gutter-md py-2 rounded-sm bg-surface-elevated text-on-surface border border-outline hover:bg-primary hover:text-on-primary font-label text-label-sm uppercase cursor-pointer">
+          <span data-design-text-token="label-sm">DEPLOY ›</span>
+        </button>
+      </article>
+
+      <!-- Sector 02: Mars Orange -->
+      <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="p-gutter-md rounded-sm bg-surface-panel border border-outline shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_2px_0_#05080b] flex items-center justify-between gap-gutter-sm">
+        <div class="flex items-center gap-gutter-md min-w-0">
+          <span data-design-text-token="label-lg" class="shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-sm bg-biome-mars text-on-primary font-label text-label-lg border border-primary-glow/30 tabular-nums">02</span>
+          <div class="min-w-0">
+            <h2 data-design-text-token="title-sm" class="font-title text-title-sm uppercase text-on-surface">SLAG FOUNDRY</h2>
+            <p data-design-text-token="body-sm" class="text-body-sm text-muted tabular-nums">12 WAVES · BOSS: IRON MAULER</p>
+            <div class="flex items-center gap-0.5 mt-1" aria-label="3 of 3 stars">
+              <span class="material-symbols-outlined text-primary text-body-md" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">star</span>
+              <span class="material-symbols-outlined text-primary text-body-md" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">star</span>
+              <span class="material-symbols-outlined text-primary text-body-md" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">star</span>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="shrink-0 px-gutter-md py-2 rounded-sm bg-surface-elevated text-on-surface border border-outline hover:bg-primary hover:text-on-primary font-label text-label-sm uppercase cursor-pointer">
+          <span data-design-text-token="label-sm">DEPLOY ›</span>
+        </button>
+      </article>
+
+      <!-- Sector 03: Steel Slate (Active Mission) -->
+      <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="p-gutter-md rounded-sm bg-surface-panel border border-primary shadow-[inset_0_1px_0_rgba(245,158,11,0.25),0_2px_0_#05080b] flex items-center justify-between gap-gutter-sm">
+        <div class="flex items-center gap-gutter-md min-w-0">
+          <span data-design-text-token="label-lg" class="shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-sm bg-biome-steel text-on-surface font-label text-label-lg border border-outline-highlight tabular-nums">03</span>
+          <div class="min-w-0">
+            <h2 data-design-text-token="title-sm" class="font-title text-title-sm uppercase text-on-surface">ORBITAL BULKHEAD</h2>
+            <p data-design-text-token="body-sm" class="text-body-sm text-muted tabular-nums">15 WAVES · BOSS: SKY DREADNOUGHT</p>
+            <div class="flex items-center gap-0.5 mt-1" aria-label="2 of 3 stars">
+              <span class="material-symbols-outlined text-primary text-body-md" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">star</span>
+              <span class="material-symbols-outlined text-primary text-body-md" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">star</span>
+              <span class="material-symbols-outlined text-outline-highlight text-body-md" aria-hidden="true">star</span>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="shrink-0 px-gutter-md py-2 rounded-sm bg-primary text-on-primary border border-primary-glow/40 font-label text-label-sm uppercase cursor-pointer">
+          <span data-design-text-token="label-sm">DEPLOY ›</span>
+        </button>
+      </article>
+
+      <!-- Sector 04: Steel Slate -->
+      <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="p-gutter-md rounded-sm bg-surface-panel border border-outline shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_2px_0_#05080b] flex items-center justify-between gap-gutter-sm">
+        <div class="flex items-center gap-gutter-md min-w-0">
+          <span data-design-text-token="label-lg" class="shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-sm bg-biome-steel text-on-surface font-label text-label-lg border border-outline-highlight tabular-nums">04</span>
+          <div class="min-w-0">
+            <h2 data-design-text-token="title-sm" class="font-title text-title-sm uppercase text-on-surface">REACTOR CONCOURSE</h2>
+            <p data-design-text-token="body-sm" class="text-body-sm text-muted tabular-nums">15 WAVES · BOSS: SIEGE TITAN</p>
+            <div class="flex items-center gap-0.5 mt-1" aria-label="2 of 3 stars">
+              <span class="material-symbols-outlined text-primary text-body-md" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">star</span>
+              <span class="material-symbols-outlined text-primary text-body-md" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">star</span>
+              <span class="material-symbols-outlined text-outline-highlight text-body-md" aria-hidden="true">star</span>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="shrink-0 px-gutter-md py-2 rounded-sm bg-surface-elevated text-on-surface border border-outline hover:bg-primary hover:text-on-primary font-label text-label-sm uppercase cursor-pointer">
+          <span data-design-text-token="label-sm">DEPLOY ›</span>
+        </button>
+      </article>
+
+      <!-- Sector 05: Cryo Blue -->
+      <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="p-gutter-md rounded-sm bg-surface-panel border border-outline shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_2px_0_#05080b] flex items-center justify-between gap-gutter-sm">
+        <div class="flex items-center gap-gutter-md min-w-0">
+          <span data-design-text-token="label-lg" class="shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-sm bg-biome-cryo text-on-primary font-label text-label-lg border border-tertiary/40 tabular-nums">05</span>
+          <div class="min-w-0">
+            <h2 data-design-text-token="title-sm" class="font-title text-title-sm uppercase text-on-surface">CRYO RELAY 05</h2>
+            <p data-design-text-token="body-sm" class="text-body-sm text-muted tabular-nums">16 WAVES · BOSS: FROST WYRM</p>
+            <div class="flex items-center gap-0.5 mt-1" aria-label="2 of 3 stars">
+              <span class="material-symbols-outlined text-primary text-body-md" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">star</span>
+              <span class="material-symbols-outlined text-primary text-body-md" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">star</span>
+              <span class="material-symbols-outlined text-outline-highlight text-body-md" aria-hidden="true">star</span>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="shrink-0 px-gutter-md py-2 rounded-sm bg-surface-elevated text-on-surface border border-outline hover:bg-primary hover:text-on-primary font-label text-label-sm uppercase cursor-pointer">
+          <span data-design-text-token="label-sm">DEPLOY ›</span>
+        </button>
+      </article>
+
+      <!-- Sector 06: Cryo Blue -->
+      <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="p-gutter-md rounded-sm bg-surface-panel border border-outline shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] flex items-center justify-between gap-gutter-sm">
+        <div class="flex items-center gap-gutter-md min-w-0">
+          <span data-design-text-token="label-lg" class="shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-sm bg-biome-cryo text-on-primary font-label text-label-lg border border-tertiary/40 tabular-nums">06</span>
+          <div class="min-w-0">
+            <h2 data-design-text-token="title-sm" class="font-title text-title-sm uppercase text-on-surface">GLACIER TRENCH</h2>
+            <p data-design-text-token="body-sm" class="text-body-sm text-muted tabular-nums">18 WAVES · BOSS: CRYO MATRIARCH</p>
+            <div class="flex items-center gap-0.5 mt-1" aria-label="0 of 3 stars">
+              <span class="material-symbols-outlined text-outline-highlight text-body-md" aria-hidden="true">star</span>
+              <span class="material-symbols-outlined text-outline-highlight text-body-md" aria-hidden="true">star</span>
+              <span class="material-symbols-outlined text-outline-highlight text-body-md" aria-hidden="true">star</span>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="shrink-0 px-gutter-md py-2 rounded-sm bg-primary text-on-primary border border-primary-glow/40 font-label text-label-sm uppercase cursor-pointer">
+          <span data-design-text-token="label-sm">DEPLOY ›</span>
+        </button>
+      </article>
+
+      <!-- Sector 07: Toxic Green -->
+      <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="p-gutter-md rounded-sm bg-surface-panel border border-outline flex items-center justify-between gap-gutter-sm">
+        <div class="flex items-center gap-gutter-md min-w-0">
+          <span data-design-text-token="label-lg" class="shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-sm bg-biome-toxic text-on-secondary font-label text-label-lg tabular-nums">07</span>
+          <div class="min-w-0">
+            <h2 data-design-text-token="title-sm" class="font-title text-title-sm uppercase text-on-surface">BIOWASTE VAT</h2>
+            <p data-design-text-token="body-sm" class="text-body-sm text-muted tabular-nums">18 WAVES · BOSS: ACID HYDRA</p>
+            <div class="flex items-center gap-0.5 mt-1" aria-label="0 of 3 stars">
+              <span class="material-symbols-outlined text-outline-highlight text-body-md" aria-hidden="true">star</span>
+              <span class="material-symbols-outlined text-outline-highlight text-body-md" aria-hidden="true">star</span>
+              <span class="material-symbols-outlined text-outline-highlight text-body-md" aria-hidden="true">star</span>
+            </div>
+          </div>
+        </div>
+        <button type="button" disabled class="shrink-0 px-gutter-md py-2 rounded-sm bg-surface-recessed text-muted border border-outline font-label text-label-sm uppercase cursor-not-allowed">
+          <span data-design-text-token="label-sm">LOCKED</span>
+        </button>
+      </article>
+
+      <!-- Sector 08: Toxic Green -->
+      <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="p-gutter-md rounded-sm bg-surface-panel border border-outline flex items-center justify-between gap-gutter-sm">
+        <div class="flex items-center gap-gutter-md min-w-0">
+          <span data-design-text-token="label-lg" class="shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-sm bg-biome-toxic text-on-secondary font-label text-label-lg tabular-nums">08</span>
+          <div class="min-w-0">
+            <h2 data-design-text-token="title-sm" class="font-title text-title-sm uppercase text-on-surface">SPORE VENTILATOR</h2>
+            <p data-design-text-token="body-sm" class="text-body-sm text-muted tabular-nums">20 WAVES · BOSS: PLAGUE CARRIER</p>
+            <div class="flex items-center gap-0.5 mt-1" aria-label="0 of 3 stars">
+              <span class="material-symbols-outlined text-outline-highlight text-body-md" aria-hidden="true">star</span>
+              <span class="material-symbols-outlined text-outline-highlight text-body-md" aria-hidden="true">star</span>
+              <span class="material-symbols-outlined text-outline-highlight text-body-md" aria-hidden="true">star</span>
+            </div>
+          </div>
+        </div>
+        <button type="button" disabled class="shrink-0 px-gutter-md py-2 rounded-sm bg-surface-recessed text-muted border border-outline font-label text-label-sm uppercase cursor-not-allowed">
+          <span data-design-text-token="label-sm">LOCKED</span>
+        </button>
+      </article>
+
+      <!-- Sector 09: Hive Red -->
+      <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="p-gutter-md rounded-sm bg-surface-panel border border-outline flex items-center justify-between gap-gutter-sm">
+        <div class="flex items-center gap-gutter-md min-w-0">
+          <span data-design-text-token="label-lg" class="shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-sm bg-biome-hive text-on-surface font-label text-label-lg tabular-nums">09</span>
+          <div class="min-w-0">
+            <h2 data-design-text-token="title-sm" class="font-title text-title-sm uppercase text-on-surface">CARAPACE NEST</h2>
+            <p data-design-text-token="body-sm" class="text-body-sm text-muted tabular-nums">22 WAVES · BOSS: HIVE OVERLORD</p>
+            <div class="flex items-center gap-0.5 mt-1" aria-label="0 of 3 stars">
+              <span class="material-symbols-outlined text-outline-highlight text-body-md" aria-hidden="true">star</span>
+              <span class="material-symbols-outlined text-outline-highlight text-body-md" aria-hidden="true">star</span>
+              <span class="material-symbols-outlined text-outline-highlight text-body-md" aria-hidden="true">star</span>
+            </div>
+          </div>
+        </div>
+        <button type="button" disabled class="shrink-0 px-gutter-md py-2 rounded-sm bg-surface-recessed text-muted border border-outline font-label text-label-sm uppercase cursor-not-allowed">
+          <span data-design-text-token="label-sm">LOCKED</span>
+        </button>
+      </article>
+
+      <!-- Sector 10: Hive Red -->
+      <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="p-gutter-md rounded-sm bg-surface-panel border border-outline flex items-center justify-between gap-gutter-sm">
+        <div class="flex items-center gap-gutter-md min-w-0">
+          <span data-design-text-token="label-lg" class="shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-sm bg-biome-hive text-on-surface font-label text-label-lg tabular-nums">10</span>
+          <div class="min-w-0">
+            <h2 data-design-text-token="title-sm" class="font-title text-title-sm uppercase text-on-surface">CORE CITADEL ZERO</h2>
+            <p data-design-text-token="body-sm" class="text-body-sm text-muted tabular-nums">25 WAVES · BOSS: APEX QUEEN</p>
+            <div class="flex items-center gap-0.5 mt-1" aria-label="0 of 3 stars">
+              <span class="material-symbols-outlined text-outline-highlight text-body-md" aria-hidden="true">star</span>
+              <span class="material-symbols-outlined text-outline-highlight text-body-md" aria-hidden="true">star</span>
+              <span class="material-symbols-outlined text-outline-highlight text-body-md" aria-hidden="true">star</span>
+            </div>
+          </div>
+        </div>
+        <button type="button" disabled class="shrink-0 px-gutter-md py-2 rounded-sm bg-surface-recessed text-muted border border-outline font-label text-label-sm uppercase cursor-not-allowed">
+          <span data-design-text-token="label-sm">LOCKED</span>
+        </button>
+      </article>
+    </main>
+
+    <!-- Sticky Bottom Footer: ENDLESS BREACH -->
+    <footer class="sticky bottom-0 z-20 p-page-margin bg-surface-panel border-t border-outline shadow-[0_-4px_16px_rgba(0,0,0,0.65)]">
+      <button
+        data-component-id="button-rust"
+        data-component-type="button"
+        data-component-variant="secondary"
+        type="button"
+        class="w-full flex items-center justify-between gap-2 min-h-12 px-gutter-lg py-2.5 rounded-sm bg-rust-surface text-on-rust-surface border border-rust-outline shadow-[inset_0_1px_0_rgba(254,215,170,0.15),0_2px_0_#05080b] hover:brightness-110 active:translate-y-px transition-transform duration-state-change ease-state-change uppercase font-label text-label-lg cursor-pointer"
+      >
+        <span class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-headline-md text-danger" aria-hidden="true">local_fire_department</span>
+          <span data-design-text-token="label-lg">ENDLESS BREACH</span>
+        </span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm tabular-nums">BEST WAVE 14</span>
+      </button>
+    </footer>
+  </div>
+</body>
+</html>

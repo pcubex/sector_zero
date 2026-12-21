@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Badge — SECTOR ZERO — Tactical Defense UI</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../tailwind.config.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Mono:wght@700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-on-background p-8 max-w-5xl mx-auto font-body">
+
+  <header class="mb-12 border-b border-outline pb-6">
+    <h1 class="font-headline text-headline-lg uppercase tracking-widest mb-2">Badge</h1>
+    <p class="text-body-md text-muted">
+      Target-mode pills (GND, AIR, ALL), glowing count pips, and tactical status indicators.
+    </p>
+  </header>
+
+  <section class="mb-12">
+    <h2 class="font-headline text-headline-md uppercase mb-2">target-mode pills</h2>
+    <p class="text-body-sm text-muted mb-6">
+      Compact uppercase pills indicating turret targeting capability: GND (ground-only), AIR (air-only), and ALL (ground &amp; air).
+    </p>
+    <div class="flex flex-wrap items-center gap-4">
+      <!-- COMPONENT: badge-gnd -->
+      <span
+        data-component-id="badge-gnd"
+        data-component-type="badge"
+        data-component-variant="status"
+        role="status"
+        class="inline-flex items-center px-2 py-0.5 rounded-sm bg-badge-gnd text-on-badge-gnd border border-primary-glow/40 font-label text-label-sm uppercase"
+      >
+        <span data-design-text-token="label-sm">GND</span>
+      </span>
+
+      <!-- COMPONENT: badge-air -->
+      <span
+        data-component-id="badge-air"
+        data-component-type="badge"
+        data-component-variant="status"
+        role="status"
+        class="inline-flex items-center px-2 py-0.5 rounded-sm bg-badge-air text-on-badge-air border border-tertiary/60 font-label text-label-sm uppercase"
+      >
+        <span data-design-text-token="label-sm">AIR</span>
+      </span>
+
+      <!-- COMPONENT: badge-all -->
+      <span
+        data-component-id="badge-all"
+        data-component-type="badge"
+        data-component-variant="status"
+        role="status"
+        class="inline-flex items-center px-2 py-0.5 rounded-sm bg-badge-all text-on-badge-all border border-secondary/60 font-label text-label-sm uppercase"
+      >
+        <span data-design-text-token="label-sm">ALL</span>
+      </span>
+    </div>
+  </section>
+
+  <section class="mb-12">
+    <h2 class="font-headline text-headline-md uppercase mb-2">numeric</h2>
+    <p class="text-body-sm text-muted mb-6">
+      High-contrast amber count badge for available Tech Fusions on the HUD dock.
+    </p>
+    <div class="flex flex-wrap items-center gap-4">
+      <!-- COMPONENT: badge-numeric -->
+      <span
+        data-component-id="badge-numeric"
+        data-component-type="badge"
+        data-component-variant="numeric"
+        role="status"
+        class="inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded-full bg-primary text-on-primary font-label text-label-sm shadow-[0_0_8px_rgba(245,158,11,0.65)] tabular-nums"
+      >
+        <span data-design-text-token="label-sm">2</span>
+      </span>
+    </div>
+  </section>
+
+  <section class="mb-12">
+    <h2 class="font-headline text-headline-md uppercase mb-2">dot</h2>
+    <p class="text-body-sm text-muted mb-6">
+      Glowing hardware status LEDs for active consoles, air warnings, and hull alerts.
+    </p>
+    <div class="flex flex-wrap items-center gap-6">
+      <!-- COMPONENT: badge-dot -->
+      <span
+        data-component-id="badge-dot"
+        data-component-type="badge"
+        data-component-variant="dot"
+        role="status"
+        aria-label="System online"
+        class="inline-block w-2.5 h-2.5 rounded-full bg-secondary shadow-[0_0_6px_rgba(34,197,94,0.8)]"
+      >
+      </span>
+    </div>
+  </section>
+
+</body>
+</html>

@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Settings &amp; End-State Modals — SECTOR ZERO</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../../tailwind.config.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Mono:wght@700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    .caution-stripes {
+      background-image: repeating-linear-gradient(-45deg, #f59e0b 0px, #f59e0b 6px, #090d11 6px, #090d11 12px);
+    }
+  </style>
+</head>
+<body class="bg-background text-on-background font-body antialiased">
+  <div class="min-h-screen w-full max-w-[390px] mx-auto bg-background border-x border-outline flex flex-col gap-gutter-lg p-gutter-md">
+
+    <!-- 1. Victory Modal -->
+    <section aria-label="Victory Modal" class="rounded-sm bg-surface-panel border border-primary shadow-[inset_0_1px_0_rgba(253,230,138,0.25),0_8px_24px_rgba(0,0,0,0.75)] overflow-hidden">
+      <div class="h-1.5 w-full caution-stripes"></div>
+      <header class="px-gutter-lg pt-gutter-lg pb-gutter-md text-center border-b border-outline bg-surface-elevated">
+        <div class="flex items-center justify-center gap-gutter-sm mb-gutter-sm" aria-label="3 glowing stars">
+          <span class="material-symbols-outlined text-primary text-display-lg-mobile" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">star</span>
+          <span class="material-symbols-outlined text-primary text-display-lg-mobile" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">star</span>
+          <span class="material-symbols-outlined text-primary text-display-lg-mobile" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">star</span>
+        </div>
+        <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-secondary uppercase">SECTOR SECURED</h1>
+        <p data-design-text-token="body-sm" class="text-body-sm text-muted mt-1">Orbital Bulkhead perimeter purged.</p>
+      </header>
+
+      <div class="p-gutter-md grid grid-cols-3 gap-gutter-sm">
+        <div class="p-gutter-sm rounded-sm bg-surface border border-outline text-center">
+          <span data-design-text-token="label-sm" class="block font-label text-label-sm text-muted uppercase">LIVES LEFT</span>
+          <span data-design-text-token="stat-num" class="block font-stat text-stat-num text-secondary tabular-nums mt-1">20/20</span>
+        </div>
+        <div class="p-gutter-sm rounded-sm bg-surface border border-outline text-center">
+          <span data-design-text-token="label-sm" class="block font-label text-label-sm text-muted uppercase">XENOS SLAIN</span>
+          <span data-design-text-token="stat-num" class="block font-stat text-stat-num text-on-surface tabular-nums mt-1">418</span>
+        </div>
+        <div class="p-gutter-sm rounded-sm bg-surface border border-outline text-center">
+          <span data-design-text-token="label-sm" class="block font-label text-label-sm text-muted uppercase">WAVES</span>
+          <span data-design-text-token="stat-num" class="block font-stat text-stat-num text-primary tabular-nums mt-1">15/15</span>
+        </div>
+      </div>
+
+      <footer class="px-gutter-md pb-gutter-md flex items-center gap-gutter-sm">
+        <button type="button" class="flex-1 min-h-[44px] rounded-sm bg-surface-elevated text-on-surface border border-outline font-label text-label-sm uppercase cursor-pointer">
+          <span data-design-text-token="label-sm">SECTORS</span>
+        </button>
+        <button type="button" class="flex-[2] min-h-[44px] rounded-sm bg-primary text-on-primary border border-primary-glow/40 shadow-[inset_0_1px_0_rgba(253,230,138,0.6),0_2px_0_#05080b] hover:bg-primary-glow font-label text-label-lg uppercase cursor-pointer">
+          <span data-design-text-token="label-lg">NEXT SECTOR</span>
+        </button>
+      </footer>
+    </section>
+
+    <!-- 2. System Settings Bunker Modal -->
+    <section aria-label="Settings Bunker Modal" class="rounded-sm bg-surface-panel border border-outline shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_8px_24px_rgba(0,0,0,0.75)] overflow-hidden">
+      <header class="flex items-center justify-between px-gutter-md py-gutter-sm bg-surface-elevated border-b border-outline">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-primary text-headline-md" aria-hidden="true">settings</span>
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md uppercase">SYSTEM SETTINGS</h2>
+        </div>
+        <button type="button" aria-label="Close settings" class="inline-flex items-center justify-center w-7 h-7 rounded-sm bg-surface-panel text-on-surface border border-outline cursor-pointer">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">close</span>
+        </button>
+      </header>
+
+      <div class="p-gutter-md flex flex-col gap-gutter-sm">
+        <!-- Background Music Toggle -->
+        <div class="flex items-center justify-between p-gutter-sm rounded-sm bg-surface border border-outline">
+          <span data-design-text-token="title-sm" class="font-title text-title-sm uppercase">BACKGROUND MUSIC</span>
+          <button type="button" role="switch" aria-checked="true" class="toggle-btn inline-flex items-center gap-1.5 px-gutter-sm py-1 rounded-sm bg-secondary/20 border border-secondary text-secondary font-label text-label-sm uppercase cursor-pointer">
+            <span class="w-2 h-2 rounded-full bg-secondary" aria-hidden="true"></span>
+            <span data-design-text-token="label-sm">ON</span>
+          </button>
+        </div>
+
+        <!-- Sound Effects Toggle -->
+        <div class="flex items-center justify-between p-gutter-sm rounded-sm bg-surface border border-outline">
+          <span data-design-text-token="title-sm" class="font-title text-title-sm uppercase">SOUND EFFECTS</span>
+          <button type="button" role="switch" aria-checked="true" class="toggle-btn inline-flex items-center gap-1.5 px-gutter-sm py-1 rounded-sm bg-secondary/20 border border-secondary text-secondary font-label text-label-sm uppercase cursor-pointer">
+            <span class="w-2 h-2 rounded-full bg-secondary" aria-hidden="true"></span>
+            <span data-design-text-token="label-sm">ON</span>
+          </button>
+        </div>
+
+        <!-- Language (EN/UK) -->
+        <div class="flex items-center justify-between p-gutter-sm rounded-sm bg-surface border border-outline">
+          <span data-design-text-token="title-sm" class="font-title text-title-sm uppercase">LANGUAGE</span>
+          <div class="flex items-center gap-1 p-0.5 rounded-sm bg-surface-recessed border border-outline">
+            <button type="button" class="px-gutter-sm py-1 rounded-sm bg-primary text-on-primary font-label text-label-sm uppercase cursor-pointer">
+              <span data-design-text-token="label-sm">EN</span>
+            </button>
+            <button type="button" class="px-gutter-sm py-1 rounded-sm text-muted font-label text-label-sm uppercase cursor-pointer">
+              <span data-design-text-token="label-sm">UK</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Danger Button: RESET CAMPAIGN PROGRESS -->
+        <button type="button" class="w-full mt-gutter-xs min-h-[44px] px-gutter-md py-2 rounded-sm bg-danger text-on-danger border border-danger/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_2px_0_#05080b] hover:brightness-110 font-label text-label-sm uppercase cursor-pointer">
+          <span data-design-text-token="label-sm">RESET CAMPAIGN PROGRESS</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 3. Pause & Defeat Compact Modals -->
+    <div class="grid grid-cols-1 gap-gutter-md">
+      <!-- Pause Modal -->
+      <section aria-label="Pause Modal" class="rounded-sm bg-surface-panel border border-outline shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] overflow-hidden">
+        <header class="px-gutter-md py-gutter-sm bg-surface-elevated border-b border-outline flex items-center justify-between">
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md uppercase">MISSION PAUSED</h2>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-muted tabular-nums">WAVE 6/15</span>
+        </header>
+        <div class="p-gutter-md grid grid-cols-3 gap-gutter-sm">
+          <button type="button" class="min-h-[40px] rounded-sm bg-secondary text-on-secondary font-label text-label-sm uppercase cursor-pointer">
+            <span data-design-text-token="label-sm">RESUME</span>
+          </button>
+          <button type="button" class="min-h-[40px] rounded-sm bg-surface-elevated text-on-surface border border-outline font-label text-label-sm uppercase cursor-pointer">
+            <span data-design-text-token="label-sm">RESTART</span>
+          </button>
+          <button type="button" class="min-h-[40px] rounded-sm bg-surface-recessed text-muted border border-outline font-label text-label-sm uppercase cursor-pointer">
+            <span data-design-text-token="label-sm">ABORT</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Defeat Modal -->
+      <section role="alertdialog" aria-label="Defeat Modal" class="rounded-sm bg-surface-panel border border-danger shadow-[inset_0_1px_0_rgba(239,68,68,0.25)] overflow-hidden">
+        <header class="px-gutter-md py-gutter-sm bg-danger-surface border-b border-danger flex items-center justify-between">
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-danger-surface uppercase">HULL BREACH</h2>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-danger-surface tabular-nums">WAVE 11/15</span>
+        </header>
+        <div class="p-gutter-md flex items-center justify-between gap-gutter-sm">
+          <p data-design-text-token="body-sm" class="text-body-sm text-muted">Perimeter overrun. 0 lives left.</p>
+          <button type="button" class="shrink-0 px-gutter-md py-2 rounded-sm bg-danger text-on-danger font-label text-label-sm uppercase cursor-pointer">
+            <span data-design-text-token="label-sm">RETRY SECTOR</span>
+          </button>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    document.querySelectorAll('.toggle-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const isOn = btn.getAttribute('aria-checked') === 'true';
+        btn.setAttribute('aria-checked', String(!isOn));
+        const label = btn.querySelector('[data-design-text-token]');
+        const dot = btn.querySelector('span:first-child');
+        if (isOn) {
+          btn.className = 'toggle-btn inline-flex items-center gap-1.5 px-gutter-sm py-1 rounded-sm bg-surface-recessed border border-outline text-muted font-label text-label-sm uppercase cursor-pointer';
+          dot.className = 'w-2 h-2 rounded-full bg-muted';
+          label.textContent = 'OFF';
+        } else {
+          btn.className = 'toggle-btn inline-flex items-center gap-1.5 px-gutter-sm py-1 rounded-sm bg-secondary/20 border border-secondary text-secondary font-label text-label-sm uppercase cursor-pointer';
+          dot.className = 'w-2 h-2 rounded-full bg-secondary';
+          label.textContent = 'ON';
+        }
+      });
+    });
+  </script>
+</body>
+</html>

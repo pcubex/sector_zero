@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Card — SECTOR ZERO — Tactical Defense UI</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../tailwind.config.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Mono:wght@700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-background text-on-background p-8 max-w-5xl mx-auto font-body">
+
+  <header class="mb-12 border-b border-outline pb-6">
+    <h1 class="font-headline text-headline-lg uppercase tracking-widest mb-2">Card</h1>
+    <p class="text-body-md text-muted">
+      Riveted gunmetal steel containers with 1px machined borders and inset top specular highlights for sectors, codex entries, and fusion recipes.
+    </p>
+  </header>
+
+  <section class="mb-12">
+    <h2 class="font-headline text-headline-md uppercase mb-2">elevated</h2>
+    <p class="text-body-sm text-muted mb-6">
+      Standard gunmetal display panel for stats, codex entries, and inspector readouts.
+    </p>
+    <div class="flex flex-wrap items-center gap-4">
+      <!-- COMPONENT: card-elevated -->
+      <article
+        data-component-id="card-elevated"
+        data-component-type="card"
+        data-component-variant="elevated"
+        class="w-full max-w-sm p-gutter-md rounded-sm bg-surface-panel text-on-surface-panel border border-outline shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_2px_0_#05080b]"
+      >
+        <header class="flex items-center justify-between gap-2 mb-2">
+          <h3 data-design-text-token="title-sm" class="font-title text-title-sm uppercase">FLAK STORM (MK.2)</h3>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm px-2 py-0.5 rounded-sm bg-badge-air text-on-badge-air uppercase">AIR</span>
+        </header>
+        <div>
+          <p data-design-text-token="body-sm" class="text-body-sm text-muted tabular-nums">34 DMG · 2.15/s · 160 RNG</p>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="mb-12">
+    <h2 class="font-headline text-headline-md uppercase mb-2">action</h2>
+    <p class="text-body-sm text-muted mb-6">
+      Tactical panel with an explicit action footer for Sector deployment and Tech Fusion execution.
+    </p>
+    <div class="flex flex-wrap items-center gap-4">
+      <!-- COMPONENT: card-action -->
+      <article
+        data-component-id="card-action"
+        data-component-type="card"
+        data-component-variant="action"
+        class="w-full max-w-sm p-gutter-md rounded-sm bg-surface-panel text-on-surface-panel border border-outline shadow-[inset_0_1px_0_rgba(255,255,255,0.1),0_2px_0_#05080b] flex flex-col gap-3"
+      >
+        <header class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <span class="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-biome-mars text-on-primary font-label text-label-lg" data-design-text-token="label-lg">01</span>
+            <div>
+              <h3 data-design-text-token="title-sm" class="font-title text-title-sm uppercase">REDLINE OUTPOST</h3>
+              <p data-design-text-token="body-sm" class="text-body-sm text-muted tabular-nums">12 WAVES · BOSS: SIEGE BEHEMOTH</p>
+            </div>
+          </div>
+        </header>
+        <footer class="flex items-center justify-between gap-2 pt-2 border-t border-outline">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-primary">★★★</span>
+          <button type="button" class="px-3 py-1.5 rounded-sm bg-primary text-on-primary font-label text-label-sm uppercase cursor-pointer">
+            <span data-design-text-token="label-sm">DEPLOY ›</span>
+          </button>
+        </footer>
+      </article>
+    </div>
+  </section>
+
+  <section class="mb-12">
+    <h2 class="font-headline text-headline-md uppercase mb-2">interactive</h2>
+    <p class="text-body-sm text-muted mb-6">
+      Whole-card tap target for list selections.
+    </p>
+    <div class="flex flex-wrap items-center gap-4">
+      <!-- COMPONENT: card-interactive-2 -->
+      <div
+        role="button"
+        tabindex="0"
+        data-component-id="card-interactive-2"
+        data-component-type="card"
+        data-component-variant="interactive"
+        class="w-full max-w-sm p-gutter-md rounded-sm bg-surface-panel text-on-surface-panel border border-outline shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] hover:bg-surface-elevated active:translate-y-px transition-transform duration-state-change ease-state-change cursor-pointer"
+      >
+        <header class="mb-1">
+          <h3 data-design-text-token="title-sm" class="font-title text-title-sm uppercase">ION CANNON</h3>
+        </header>
+        <div>
+          <p data-design-text-token="body-sm" class="text-body-sm text-muted">✓ Laser + ✓ Plasma · +25g refund</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</body>
+</html>

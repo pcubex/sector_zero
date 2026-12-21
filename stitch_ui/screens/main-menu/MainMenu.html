@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Main Menu — SECTOR ZERO</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../../tailwind.config.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Mono:wght@700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    .caution-stripes {
+      background-image: repeating-linear-gradient(-45deg, #f59e0b 0px, #f59e0b 6px, #090d11 6px, #090d11 12px);
+    }
+    .steel-panel-grad {
+      background: linear-gradient(180deg, #1e293b 0%, #182029 45%, #121820 100%);
+    }
+    .hull-grid-bg {
+      background-image:
+        linear-gradient(to right, rgba(51, 65, 85, 0.16) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(51, 65, 85, 0.16) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+  </style>
+</head>
+<body class="bg-background text-on-background font-body antialiased">
+  <div class="min-h-screen w-full max-w-[390px] mx-auto bg-surface hull-grid-bg border-x border-outline flex flex-col justify-between relative">
+
+    <!-- Top Caution Trim -->
+    <div class="h-1.5 w-full caution-stripes border-b border-outline"></div>
+
+    <!-- Top Bar -->
+    <header class="flex items-center justify-between px-page-margin py-gutter-md bg-surface-panel border-b border-outline shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+      <div class="inline-flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded-sm bg-surface-recessed border border-outline">
+        <span class="material-symbols-outlined text-primary text-headline-md" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">star</span>
+        <span data-design-text-token="stat-num" class="font-stat text-stat-num text-on-surface tabular-nums">12/30</span>
+      </div>
+
+      <div class="flex items-center gap-gutter-xs p-0.5 rounded-sm bg-surface-recessed border border-outline" role="group" aria-label="Language toggle">
+        <button type="button" data-lang="en" class="px-gutter-sm py-1 rounded-sm bg-primary text-on-primary font-label text-label-sm uppercase cursor-pointer">
+          <span data-design-text-token="label-sm">EN</span>
+        </button>
+        <button type="button" data-lang="uk" class="px-gutter-sm py-1 rounded-sm text-muted hover:text-on-surface font-label text-label-sm uppercase cursor-pointer">
+          <span data-design-text-token="label-sm">UK</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Center Hero Emblem & Title -->
+    <main class="flex-1 flex flex-col justify-between px-page-margin py-gutter-lg gap-gutter-lg">
+      <section class="relative flex flex-col items-center text-center p-gutter-lg rounded-sm steel-panel-grad border border-outline shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_4px_0_#05080b]">
+        <!-- Corner Rivets -->
+        <span class="absolute top-2 left-2 w-1.5 h-1.5 rounded-full bg-outline-highlight" aria-hidden="true"></span>
+        <span class="absolute top-2 right-2 w-1.5 h-1.5 rounded-full bg-outline-highlight" aria-hidden="true"></span>
+        <span class="absolute bottom-2 left-2 w-1.5 h-1.5 rounded-full bg-outline-highlight" aria-hidden="true"></span>
+        <span class="absolute bottom-2 right-2 w-1.5 h-1.5 rounded-full bg-outline-highlight" aria-hidden="true"></span>
+
+        <!-- Octagonal Turret Emblem SVG -->
+        <div class="mb-gutter-md relative">
+          <svg width="88" height="88" viewBox="0 0 88 88" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="SECTOR ZERO Turret Emblem">
+            <polygon points="26,4 62,4 84,26 84,62 62,84 26,84 4,62 4,26" fill="#090d11" stroke="#475569" stroke-width="2.5"/>
+            <polygon points="28,9 60,9 79,28 79,60 60,79 28,79 9,60 9,28" fill="#182029" stroke="#334155" stroke-width="1.5"/>
+            <!-- Crosshairs -->
+            <line x1="44" y1="14" x2="44" y2="24" stroke="#f59e0b" stroke-width="2"/>
+            <line x1="44" y1="64" x2="44" y2="74" stroke="#f59e0b" stroke-width="2"/>
+            <line x1="14" y1="44" x2="24" y2="44" stroke="#f59e0b" stroke-width="2"/>
+            <line x1="64" y1="44" x2="74" y2="44" stroke="#f59e0b" stroke-width="2"/>
+            <!-- Twin Turret Barrels -->
+            <rect x="36" y="18" width="5" height="22" rx="1" fill="#94a3b8"/>
+            <rect x="47" y="18" width="5" height="22" rx="1" fill="#94a3b8"/>
+            <rect x="35" y="16" width="7" height="4" rx="1" fill="#f59e0b"/>
+            <rect x="46" y="16" width="7" height="4" rx="1" fill="#f59e0b"/>
+            <!-- Turret Housing -->
+            <polygon points="32,36 56,36 62,46 56,58 32,58 26,46" fill="#1e293b" stroke="#f59e0b" stroke-width="2"/>
+            <circle cx="44" cy="47" r="6" fill="#090d11" stroke="#334155" stroke-width="1.5"/>
+            <circle cx="44" cy="47" r="3" fill="#22c55e"/>
+          </svg>
+        </div>
+
+        <!-- Version Pill -->
+        <div class="inline-flex items-center gap-gutter-sm px-gutter-md py-1 mb-gutter-sm rounded-sm bg-surface-recessed border border-outline">
+          <span class="w-2 h-2 rounded-full bg-secondary shadow-[0_0_6px_rgba(34,197,94,0.85)]" aria-hidden="true"></span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-muted uppercase">TACTICAL DEFENSE · v2.0</span>
+        </div>
+
+        <h1 data-design-text-token="display-lg-mobile" class="font-display text-display-lg-mobile text-on-surface uppercase mb-gutter-xs">SECTOR ZERO</h1>
+        <p data-design-text-token="body-sm" class="text-body-sm text-muted max-w-[280px] text-pretty">Fortify 10 colonial sectors against ground &amp; aerial Xenos swarms.</p>
+      </section>
+
+      <!-- Stacked Industrial Command Buttons -->
+      <nav class="flex flex-col gap-gutter-sm" aria-label="Primary menu">
+        <!-- Green Continue Mission -->
+        <!-- COMPONENT: button-secondary -->
+        <button
+          data-component-id="button-secondary"
+          data-component-type="button"
+          data-component-variant="secondary"
+          type="button"
+          class="w-full flex items-center justify-between gap-2 min-h-[48px] px-gutter-lg py-2.5 rounded-sm bg-secondary text-on-secondary border border-secondary/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.4),0_2px_0_#05080b] hover:brightness-110 active:translate-y-px transition-transform duration-state-change ease-state-change uppercase font-label text-label-lg cursor-pointer"
+        >
+          <span class="flex items-center gap-gutter-sm">
+            <span class="material-symbols-outlined text-headline-md" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">play_arrow</span>
+            <span data-design-text-token="label-lg" class="tabular-nums">CONTINUE MISSION (SECTOR 03 · WAVE 7)</span>
+          </span>
+        </button>
+
+        <!-- Primary Amber Play Campaign -->
+        <!-- COMPONENT: button-primary -->
+        <button
+          data-component-id="button-primary"
+          data-component-type="button"
+          data-component-variant="primary"
+          type="button"
+          class="w-full flex items-center justify-center gap-2 min-h-[48px] px-gutter-lg py-2.5 rounded-sm bg-primary text-on-primary border border-primary-glow/40 shadow-[inset_0_1px_0_rgba(253,230,138,0.6),0_2px_0_#05080b] hover:bg-primary-glow active:translate-y-px transition-transform duration-state-change ease-state-change uppercase font-label text-label-lg cursor-pointer"
+        >
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">gps_fixed</span>
+          <span data-design-text-token="label-lg">PLAY CAMPAIGN</span>
+        </button>
+
+        <!-- Steel Sectors (10) -->
+        <!-- COMPONENT: button-steel -->
+        <button
+          data-component-id="button-steel"
+          data-component-type="button"
+          data-component-variant="secondary"
+          type="button"
+          class="w-full flex items-center justify-between gap-2 min-h-[44px] px-gutter-lg py-2.5 rounded-sm bg-surface-panel text-on-surface-panel border border-outline shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_2px_0_#05080b] hover:bg-surface-elevated active:translate-y-px transition-transform duration-state-change ease-state-change uppercase font-label text-label-lg cursor-pointer"
+        >
+          <span class="flex items-center gap-gutter-sm">
+            <span class="material-symbols-outlined text-headline-md text-primary" aria-hidden="true">map</span>
+            <span data-design-text-token="label-lg">SECTORS (10)</span>
+          </span>
+          <span class="material-symbols-outlined text-headline-md text-muted" aria-hidden="true">chevron_right</span>
+        </button>
+
+        <!-- 2-Column Row: CODEX / ARMORY + SETTINGS -->
+        <div class="grid grid-cols-2 gap-gutter-sm">
+          <!-- COMPONENT: button-with-icon -->
+          <button
+            data-component-id="button-with-icon"
+            data-component-type="button"
+            data-component-variant="with-icon"
+            type="button"
+            class="flex items-center justify-center gap-1.5 min-h-[44px] px-gutter-md py-2.5 rounded-sm bg-surface-panel text-on-surface-panel border border-outline shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_2px_0_#05080b] hover:bg-surface-elevated active:translate-y-px transition-transform duration-state-change ease-state-change uppercase font-label text-label-sm cursor-pointer"
+          >
+            <span class="material-symbols-outlined text-headline-md text-tertiary" aria-hidden="true">menu_book</span>
+            <span data-design-text-token="label-sm">CODEX / ARMORY</span>
+          </button>
+
+          <!-- COMPONENT: button-steel -->
+          <button
+            data-component-id="button-steel"
+            data-component-type="button"
+            data-component-variant="secondary"
+            type="button"
+            class="flex items-center justify-center gap-1.5 min-h-[44px] px-gutter-md py-2.5 rounded-sm bg-surface-panel text-on-surface-panel border border-outline shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_2px_0_#05080b] hover:bg-surface-elevated active:translate-y-px transition-transform duration-state-change ease-state-change uppercase font-label text-label-sm cursor-pointer"
+          >
+            <span class="material-symbols-outlined text-headline-md text-muted" aria-hidden="true">settings</span>
+            <span data-design-text-token="label-sm">SETTINGS</span>
+          </button>
+        </div>
+
+        <!-- Dark Rust-Accented Endless Breach -->
+        <!-- COMPONENT: button-rust -->
+        <button
+          data-component-id="button-rust"
+          data-component-type="button"
+          data-component-variant="secondary"
+          type="button"
+          class="w-full flex items-center justify-between gap-2 min-h-[48px] px-gutter-lg py-2.5 rounded-sm bg-rust-surface text-on-rust-surface border border-rust-outline shadow-[inset_0_1px_0_rgba(254,215,170,0.15),0_2px_0_#05080b] hover:brightness-110 active:translate-y-px transition-transform duration-state-change ease-state-change uppercase font-label text-label-lg cursor-pointer"
+        >
+          <span class="flex items-center gap-gutter-sm">
+            <span class="material-symbols-outlined text-headline-md text-danger" aria-hidden="true">local_fire_department</span>
+            <span data-design-text-token="label-lg">ENDLESS BREACH</span>
+          </span>
+          <span data-design-text-token="label-sm" class="px-gutter-sm py-0.5 rounded-sm bg-background/70 border border-rust-outline font-label text-label-sm text-on-rust-surface tabular-nums">BEST WAVE 14</span>
+        </button>
+      </nav>
+    </main>
+
+    <!-- Bottom Status Footer -->
+    <footer class="px-page-margin py-gutter-sm bg-surface-panel border-t border-outline flex items-center justify-between">
+      <div class="flex items-center gap-gutter-sm">
+        <span class="w-2 h-2 rounded-full bg-secondary shadow-[0_0_6px_rgba(34,197,94,0.8)]" aria-hidden="true"></span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-muted uppercase">OFFLINE PWA · AUTO-SAVE ENABLED</span>
+      </div>
+      <span data-design-text-token="label-sm" class="font-label text-label-sm text-muted uppercase tabular-nums">CMD-04</span>
+    </footer>
+  </div>
+
+  <script>
+    document.querySelectorAll('[data-lang]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-lang]').forEach((b) => {
+          b.className = 'px-gutter-sm py-1 rounded-sm text-muted hover:text-on-surface font-label text-label-sm uppercase cursor-pointer';
+        });
+        btn.className = 'px-gutter-sm py-1 rounded-sm bg-primary text-on-primary font-label text-label-sm uppercase cursor-pointer';
+      });
+    });
+  </script>
+</body>
+</html>
