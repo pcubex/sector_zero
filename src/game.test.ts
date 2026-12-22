@@ -36,7 +36,7 @@ import {
   reconstructPath,
 } from './game/pathfinding.ts';
 
-test('All 5 Campaign Sectors and Endless mode initialize with valid BFS paths around obstacles', () => {
+test('All 10 Campaign Sectors and Endless mode initialize with valid BFS paths around obstacles', () => {
   for (const id of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
     const grid = createGridForSector(id);
     const dist = computeDistanceField(grid);

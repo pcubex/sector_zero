@@ -1,8 +1,5 @@
 {
   "name": "Sector Zero",
   "description": "Tactical sci-fi tower defense campaign: deploy drop-pod turrets, shape armored barricades, fuse tech modules, and repel xenos swarms.",
-  "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
+  "requestFramePermissions": []
 }
