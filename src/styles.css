@@ -2041,4 +2041,28 @@ body {
   padding: 0 8px;
 }
 
+/* Telegram CloudStorage sync LED states */
+.menu-footer.sync-syncing::before {
+  background: var(--accent-amber);
+  box-shadow: 0 0 6px rgba(245, 158, 11, 0.85);
+}
+
+.menu-footer.sync-offline::before {
+  background: var(--text-muted);
+  box-shadow: none;
+  animation: none;
+}
+
+.toggle-btn.syncing {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: var(--accent-amber);
+  color: #fde68a;
+}
+
+.toggle-btn.syncing:not(#btn-settings-lang)::before {
+  background: var(--accent-amber);
+  box-shadow: 0 0 6px rgba(245, 158, 11, 0.85);
+}
+
+
 

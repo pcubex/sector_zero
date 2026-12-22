@@ -16,14 +16,25 @@ import {
   type Tower,
 } from './game/types.ts';
 import {
+  CLOUD_VALUE_LIMIT,
+  createProgressStore,
+  deserializeMissionEnvelope,
   loadCampaignData,
   loadSavedMission,
+  mergeCampaignData,
+  reconcileSavedMission,
   resetAllProgress,
   saveCampaignStar,
   saveEndlessBest,
+  serializeMissionForCloud,
   writeSavedMission,
   type StorageLike,
 } from './game/storage.ts';
+import {
+  isCloudStorageSupported,
+  type CloudStorageLike,
+  type TelegramWebApp,
+} from './game/telegram.ts';
 import {
   applyFusion,
   buildWaveQueue,
@@ -393,4 +404,340 @@ test('storage module handles campaign stars, endless best, mission priority, leg
   resetAllProgress(legacyMem);
   assert.equal(legacyMem.getItem(CAMPAIGN_KEY), null);
   assert.equal(legacyMem.getItem(MISSION_SAVE_KEY), null);
+});
+
+function createMemStorage(): StorageLike & { data: Map<string, string> } {
+  const data = new Map<string, string>();
+  return {
+    data,
+    getItem: (k) => data.get(k) ?? null,
+    setItem: (k, v) => {
+      data.set(k, v);
+    },
+    removeItem: (k) => {
+      data.delete(k);
+    },
+  };
+}
+
+function createMockCloud(initial: Record<string, string> = {}): CloudStorageLike & {
+  data: Map<string, string>;
+  failReads: boolean;
+  failWrites: boolean;
+  writeCount: number;
+} {
+  const data = new Map<string, string>(Object.entries(initial));
+  const cloud = {
+    data,
+    failReads: false,
+    failWrites: false,
+    writeCount: 0,
+    async getItems(keys: string[]): Promise<Record<string, string>> {
+      if (cloud.failReads) throw new Error('cloud read offline');
+      const out: Record<string, string> = {};
+      for (const k of keys) out[k] = data.get(k) ?? '';
+      return out;
+    },
+    async setItem(key: string, value: string): Promise<boolean> {
+      if (cloud.failWrites) throw new Error('cloud write offline');
+      cloud.writeCount += 1;
+      data.set(key, value);
+      return true;
+    },
+    async removeItems(keys: string[]): Promise<boolean> {
+      if (cloud.failWrites) throw new Error('cloud remove offline');
+      for (const k of keys) data.delete(k);
+      return true;
+    },
+  };
+  return cloud;
+}
+
+test('isCloudStorageSupported gates plain browser, old Telegram versions, and valid 6.9+ WebApp', () => {
+  const baseCs = {
+    setItem: () => {},
+    getItem: () => {},
+    getItems: () => {},
+    removeItem: () => {},
+  };
+  const plainBrowser: TelegramWebApp = {
+    initData: '',
+    platform: 'unknown',
+    ready: () => {},
+    expand: () => {},
+    CloudStorage: baseCs,
+  };
+  assert.equal(isCloudStorageSupported(null), false);
+  assert.equal(isCloudStorageSupported(plainBrowser), false);
+
+  const oldTelegram: TelegramWebApp = {
+    initData: 'user=123',
+    platform: 'ios',
+    isVersionAtLeast: () => false,
+    ready: () => {},
+    expand: () => {},
+    CloudStorage: baseCs,
+  };
+  assert.equal(isCloudStorageSupported(oldTelegram), false);
+
+  const validTelegram: TelegramWebApp = {
+    initData: 'user=123',
+    platform: 'android',
+    isVersionAtLeast: (v) => v === '6.9',
+    ready: () => {},
+    expand: () => {},
+    CloudStorage: baseCs,
+  };
+  assert.equal(isCloudStorageSupported(validTelegram), true);
+});
+
+test('compact v2 mission codec round-trips, supports v1 and tombstones, and fits 80 towers in 4096 chars', () => {
+  const grid = createGridForSector(4);
+  grid[5][2] = CELL_TOWER;
+  grid[6][2] = CELL_WALL;
+  const mission: SavedMission = {
+    sectorId: 4,
+    phase: 'BUILD_READY',
+    wave: 7,
+    lives: 19,
+    gold: 210,
+    kills: 55,
+    speed: 2,
+    grid,
+    towers: [
+      { c: 2, r: 5, type: 'ion_beam', level: 3, isTemp: false, priority: 'strong' },
+      { c: 3, r: 5, type: 'frost_shard', level: 2, isTemp: true, priority: 'close' },
+    ],
+    draftQueue: ['plasma', 'cryo', 'mortar', 'gatling', 'laser'],
+    draftIndex: 5,
+    updatedAt: 1700000005000,
+  };
+
+  const encoded = serializeMissionForCloud(mission);
+  assert.ok(encoded.length < 400, `Expected compact mission < 400 chars, got ${encoded.length}`);
+  const decoded = deserializeMissionEnvelope(encoded);
+  assert.equal(decoded.clearedAt, 0);
+  assert.deepEqual(decoded.mission, mission);
+
+  // Tombstone
+  const tomb = deserializeMissionEnvelope(JSON.stringify({ clearedAt: 1700000010000 }));
+  assert.equal(tomb.mission, null);
+  assert.equal(tomb.clearedAt, 1700000010000);
+
+  // Legacy v1 fallback
+  const v1 = deserializeMissionEnvelope(JSON.stringify(mission));
+  assert.equal(v1.clearedAt, 0);
+  assert.deepEqual(v1.mission, mission);
+
+  // Invalid / empty string
+  assert.deepEqual(deserializeMissionEnvelope(''), { mission: null, clearedAt: 0 });
+  assert.deepEqual(deserializeMissionEnvelope('{bad'), { mission: null, clearedAt: 0 });
+
+  // 80-tower worst-case stress test with longest tower ID & priority
+  const heavyTowers = Array.from({ length: 80 }, (_, i) => ({
+    c: i % COLS,
+    r: Math.floor(i / COLS),
+    type: 'orbital_strike' as const,
+    level: 5,
+    isTemp: false,
+    priority: 'strong' as const,
+  }));
+  const heavyEncoded = serializeMissionForCloud({ ...mission, towers: heavyTowers });
+  assert.ok(
+    heavyEncoded.length <= CLOUD_VALUE_LIMIT,
+    `80-tower mission exceeded ${CLOUD_VALUE_LIMIT} chars: ${heavyEncoded.length}`
+  );
+});
+
+test('mergeCampaignData handles migration, union-max, and cloud/local resetAt tombstones', () => {
+  // Empty cloud pushes existing local progress
+  const m1 = mergeCampaignData({ stars: { 1: 2 }, endlessBest: 5, updatedAt: 100 }, null);
+  assert.equal(m1.pushToCloud, true);
+  assert.equal(m1.writeToLocal, false);
+
+  // Empty local adopts cloud progress
+  const m2 = mergeCampaignData(
+    { stars: {}, endlessBest: 1 },
+    { stars: { 1: 3, 2: 2 }, endlessBest: 8, updatedAt: 200 }
+  );
+  assert.equal(m2.writeToLocal, true);
+  assert.equal(m2.pushToCloud, false);
+  assert.deepEqual(m2.merged.stars, { 1: 3, 2: 2 });
+  assert.equal(m2.merged.endlessBest, 8);
+
+  // Union-max across two devices
+  const m3 = mergeCampaignData(
+    { stars: { 1: 3, 2: 1 }, endlessBest: 6, updatedAt: 300 },
+    { stars: { 1: 2, 3: 3 }, endlessBest: 9, updatedAt: 250 }
+  );
+  assert.equal(m3.writeToLocal, true);
+  assert.equal(m3.pushToCloud, true);
+  assert.deepEqual(m3.merged.stars, { 1: 3, 2: 1, 3: 3 });
+  assert.equal(m3.merged.endlessBest, 9);
+
+  // Cloud resetAt newer than local updates clears stale local progress
+  const m4 = mergeCampaignData(
+    { stars: { 1: 3 }, endlessBest: 10, updatedAt: 500 },
+    { stars: {}, endlessBest: 1, resetAt: 600, updatedAt: 600 }
+  );
+  assert.equal(m4.writeToLocal, true);
+  assert.equal(m4.pushToCloud, false);
+  assert.deepEqual(m4.merged.stars, {});
+  assert.equal(m4.merged.endlessBest, 1);
+  assert.equal(m4.merged.resetAt, 600);
+
+  // Local resetAt newer than cloud updates clears stale cloud progress
+  const m5 = mergeCampaignData(
+    { stars: {}, endlessBest: 1 },
+    { stars: { 1: 3, 2: 3 }, endlessBest: 12, updatedAt: 500 },
+    700
+  );
+  assert.equal(m5.writeToLocal, false);
+  assert.equal(m5.pushToCloud, true);
+  assert.deepEqual(m5.merged.stars, {});
+  assert.equal(m5.merged.endlessBest, 1);
+  assert.equal(m5.merged.resetAt, 700);
+
+  // Equal resetAt on local meta and cloud still clears stale pre-reset local stars
+  const m6 = mergeCampaignData(
+    { stars: { 1: 3 }, endlessBest: 99, updatedAt: 650 },
+    { stars: {}, endlessBest: 1, resetAt: 700, updatedAt: 700 },
+    700
+  );
+  assert.equal(m6.writeToLocal, true);
+  assert.equal(m6.pushToCloud, false);
+  assert.deepEqual(m6.merged.stars, {});
+  assert.equal(m6.merged.endlessBest, 1);
+  assert.equal(m6.merged.resetAt, 700);
+});
+
+test('reconcileSavedMission handles timestamps, tiebreaks, and cloud/local tombstones', () => {
+  const mk = (wave: number, kills: number, updatedAt: number): SavedMission => ({
+    sectorId: 2,
+    phase: 'BUILD_READY',
+    wave,
+    lives: 18,
+    gold: 90,
+    kills,
+    speed: 1,
+    grid: createGridForSector(2),
+    towers: [],
+    draftQueue: ['plasma', 'cryo', 'mortar', 'gatling', 'laser'],
+    draftIndex: 5,
+    updatedAt,
+  });
+
+  // Newer cloud wins
+  const r1 = reconcileSavedMission(mk(2, 10, 100), 0, mk(3, 20, 200), 0);
+  assert.equal(r1.writeToLocal, true);
+  assert.equal(r1.winner?.wave, 3);
+
+  // Equal timestamp breaks ties by wave then kills
+  const r2 = reconcileSavedMission(mk(4, 30, 200), 0, mk(4, 15, 200), 0);
+  assert.equal(r2.pushToCloud, true);
+  assert.equal(r2.winner?.kills, 30);
+
+  // Newer cloud tombstone clears stale local mission
+  const r3 = reconcileSavedMission(mk(5, 40, 300), 0, null, 400);
+  assert.equal(r3.clearLocal, true);
+  assert.equal(r3.winner, null);
+
+  // Newer local tombstone clears stale cloud mission
+  const r4 = reconcileSavedMission(null, 500, mk(5, 40, 300), 0);
+  assert.equal(r4.clearCloud, true);
+  assert.equal(r4.winner, null);
+});
+
+test('createProgressStore syncs, guards mid-sync mutations, cancels debounced pushes on clear, resets, and falls back offline', async () => {
+  let clock = 1000;
+  const mem = createMemStorage();
+  const cloudMission: SavedMission = {
+    sectorId: 2,
+    phase: 'BUILD_READY',
+    wave: 4,
+    lives: 17,
+    gold: 110,
+    kills: 28,
+    speed: 1,
+    grid: createGridForSector(2),
+    towers: [{ c: 3, r: 4, type: 'laser', level: 2, isTemp: false, priority: 'strong' }],
+    draftQueue: ['plasma', 'cryo', 'mortar', 'gatling', 'laser'],
+    draftIndex: 5,
+    updatedAt: 900,
+  };
+  const cloud = createMockCloud({
+    [CAMPAIGN_KEY]: JSON.stringify({ stars: { 1: 3, 2: 2 }, endlessBest: 11, updatedAt: 900 }),
+    [MISSION_SAVE_KEY]: serializeMissionForCloud(cloudMission),
+  });
+  const statuses: string[] = [];
+  const store = createProgressStore({
+    storage: mem,
+    cloud,
+    debounceMs: 25,
+    now: () => ++clock,
+    onStatusChange: (s) => statuses.push(s),
+  });
+
+  // Boot sync pulls cloud campaign + mission into empty local storage
+  const sync1 = await store.syncFromCloud();
+  assert.deepEqual(sync1, { campaignChanged: true, missionChanged: true });
+  assert.equal(store.status, 'synced');
+  assert.deepEqual(store.loadCampaign().stars, { 1: 3, 2: 2 });
+  assert.equal(store.loadCampaign().endlessBest, 11);
+  assert.equal(store.loadMission()?.wave, 4);
+  assert.equal(store.loadMission()?.towers[0].priority, 'strong');
+
+  // Debounced saveMission is cancelled when clearMission runs before debounce fires
+  const writesBefore = cloud.writeCount;
+  store.saveMission({ ...cloudMission, wave: 5 });
+  store.clearMission();
+  await new Promise((r) => setTimeout(r, 40));
+  await store.flushPending();
+  assert.equal(store.loadMission(), null);
+  assert.equal(cloud.writeCount, writesBefore + 1);
+  assert.equal(deserializeMissionEnvelope(cloud.data.get(MISSION_SAVE_KEY)).mission, null);
+  assert.ok(deserializeMissionEnvelope(cloud.data.get(MISSION_SAVE_KEY)).clearedAt > 0);
+
+  // Mid-sync local mutation epoch guard prevents stale cloud mission from overwriting new local mission
+  let releaseRead!: (v: Record<string, string>) => void;
+  const delayedCloud: CloudStorageLike = {
+    getItems: () =>
+      new Promise<Record<string, string>>((resolve) => {
+        releaseRead = resolve;
+      }),
+    setItem: (k, v) => cloud.setItem(k, v),
+    removeItems: (ks) => cloud.removeItems(ks),
+  };
+  const guardedStore = createProgressStore({
+    storage: createMemStorage(),
+    cloud: delayedCloud,
+    debounceMs: 10,
+    now: () => ++clock,
+  });
+  const pendingSync = guardedStore.syncFromCloud();
+  guardedStore.saveMission({ ...cloudMission, sectorId: 6, wave: 2 });
+  releaseRead({
+    [CAMPAIGN_KEY]: '',
+    [MISSION_SAVE_KEY]: serializeMissionForCloud(cloudMission),
+  });
+  const sync2 = await pendingSync;
+  assert.equal(sync2.missionChanged, false);
+  assert.equal(guardedStore.loadMission()?.sectorId, 6);
+  await guardedStore.flushPending();
+
+  // resetAll tombstones both campaign and mission in cloud
+  store.resetAll();
+  await store.flushPending();
+  assert.deepEqual(store.loadCampaign().stars, {});
+  assert.equal(store.loadCampaign().endlessBest, 1);
+  const cloudReset = JSON.parse(cloud.data.get(CAMPAIGN_KEY) ?? '{}');
+  assert.ok(cloudReset.resetAt > 0);
+  assert.equal(deserializeMissionEnvelope(cloud.data.get(MISSION_SAVE_KEY)).mission, null);
+
+  // Offline error switches status gracefully without throwing
+  cloud.failReads = true;
+  const offlineRes = await store.syncFromCloud();
+  assert.deepEqual(offlineRes, { campaignChanged: false, missionChanged: false });
+  assert.equal(store.status, 'offline');
+  assert.ok(statuses.includes('synced'));
 });

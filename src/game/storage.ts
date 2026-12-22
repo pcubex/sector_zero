@@ -1,17 +1,51 @@
+import type { CloudStorageLike } from './telegram.ts';
 import {
   CAMPAIGN_KEY,
+  COLS,
   LEGACY_CAMPAIGN_KEY,
   LEGACY_MISSION_SAVE_KEY,
   MISSION_SAVE_KEY,
   ROWS,
+  SYNC_META_KEY,
+  type BaseElement,
   type CampaignData,
+  type CellValue,
+  type GamePhase,
   type SavedMission,
+  type SavedTower,
+  type TargetPriority,
+  type TowerId,
 } from './types.ts';
+
+export const CLOUD_VALUE_LIMIT = 4096;
 
 export interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
   removeItem(key: string): void;
+}
+
+export type CloudSyncState = 'local' | 'syncing' | 'synced' | 'offline';
+
+interface SyncMeta {
+  missionClearedAt?: number;
+  resetAt?: number;
+}
+
+interface CompactMissionV2 {
+  v: 2;
+  s: number;
+  p: GamePhase;
+  w: number;
+  l: number;
+  g: number;
+  k: number;
+  sp: 1 | 2;
+  gr: string;
+  t: Array<[number, number, TowerId, number, 0 | 1, TargetPriority]>;
+  dq: BaseElement[];
+  di: number;
+  u: number;
 }
 
 function resolveStorage(storage?: StorageLike): StorageLike | null {
@@ -20,6 +54,66 @@ function resolveStorage(storage?: StorageLike): StorageLike | null {
     return typeof localStorage !== 'undefined' ? localStorage : null;
   } catch (_err) {
     return null;
+  }
+}
+
+function sanitizeCampaignObject(parsed: Partial<CampaignData>): CampaignData {
+  const result: CampaignData = {
+    stars: parsed.stars && typeof parsed.stars === 'object' ? { ...parsed.stars } : {},
+    endlessBest: Number.isFinite(parsed.endlessBest) ? Math.max(1, parsed.endlessBest as number) : 1,
+  };
+  if (typeof parsed.updatedAt === 'number' && Number.isFinite(parsed.updatedAt)) {
+    result.updatedAt = parsed.updatedAt;
+  }
+  if (typeof parsed.resetAt === 'number' && Number.isFinite(parsed.resetAt)) {
+    result.resetAt = parsed.resetAt;
+  }
+  return result;
+}
+
+function parseCampaignJson(raw: string | null | undefined): CampaignData | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<CampaignData>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return sanitizeCampaignObject(parsed);
+  } catch (_err) {
+    return null;
+  }
+}
+
+function readSyncMeta(storage?: StorageLike): SyncMeta {
+  const store = resolveStorage(storage);
+  if (!store) return {};
+  try {
+    const raw = store.getItem(SYNC_META_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as SyncMeta;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const meta: SyncMeta = {};
+    if (typeof parsed.missionClearedAt === 'number' && Number.isFinite(parsed.missionClearedAt)) {
+      meta.missionClearedAt = parsed.missionClearedAt;
+    }
+    if (typeof parsed.resetAt === 'number' && Number.isFinite(parsed.resetAt)) {
+      meta.resetAt = parsed.resetAt;
+    }
+    return meta;
+  } catch (_err) {
+    return {};
+  }
+}
+
+function writeSyncMeta(meta: SyncMeta, storage?: StorageLike): void {
+  const store = resolveStorage(storage);
+  if (!store) return;
+  try {
+    if (meta.missionClearedAt === undefined && meta.resetAt === undefined) {
+      store.removeItem(SYNC_META_KEY);
+    } else {
+      store.setItem(SYNC_META_KEY, JSON.stringify(meta));
+    }
+  } catch (_err) {
+    // Ignore
   }
 }
 
@@ -35,12 +129,7 @@ export function loadCampaignData(storage?: StorageLike): CampaignData {
         store.removeItem(LEGACY_CAMPAIGN_KEY);
       }
     }
-    if (!raw) return { stars: {}, endlessBest: 1 };
-    const parsed = JSON.parse(raw) as Partial<CampaignData>;
-    return {
-      stars: parsed.stars || {},
-      endlessBest: Number.isFinite(parsed.endlessBest) ? (parsed.endlessBest as number) : 1,
-    };
+    return parseCampaignJson(raw) ?? { stars: {}, endlessBest: 1 };
   } catch (_err) {
     return { stars: {}, endlessBest: 1 };
   }
@@ -59,6 +148,8 @@ export function saveCampaignStar(
     const prev = data.stars[sectorId] || 0;
     if (starsEarned > prev) {
       data.stars[sectorId] = starsEarned;
+      data.updatedAt = Date.now();
+      delete data.resetAt;
       store.setItem(CAMPAIGN_KEY, JSON.stringify(data));
     }
   } catch (_err) {
@@ -73,6 +164,8 @@ export function saveEndlessBest(wave: number, storage?: StorageLike): void {
     const data = loadCampaignData(store);
     if (wave > data.endlessBest) {
       data.endlessBest = wave;
+      data.updatedAt = Date.now();
+      delete data.resetAt;
       store.setItem(CAMPAIGN_KEY, JSON.stringify(data));
     }
   } catch (_err) {
@@ -106,7 +199,11 @@ export function writeSavedMission(payload: SavedMission, storage?: StorageLike):
   const store = resolveStorage(storage);
   if (!store) return;
   try {
-    store.setItem(MISSION_SAVE_KEY, JSON.stringify(payload));
+    const stamped: SavedMission = {
+      ...payload,
+      updatedAt: payload.updatedAt ?? Date.now(),
+    };
+    store.setItem(MISSION_SAVE_KEY, JSON.stringify(stamped));
   } catch (_err) {
     // Ignore
   }
@@ -134,4 +231,642 @@ export function resetAllProgress(storage?: StorageLike): void {
   } catch (_err) {
     // Ignore
   }
+}
+
+// ------------------------------------------------------------------
+// Compact Cloud Codec (Telegram CloudStorage 4096-byte value limit)
+// ------------------------------------------------------------------
+export function serializeMissionForCloud(mission: SavedMission): string {
+  let flatGrid = '';
+  for (let r = 0; r < mission.grid.length; r++) {
+    const row = mission.grid[r];
+    for (let c = 0; c < row.length; c++) {
+      flatGrid += String(row[c]);
+    }
+  }
+  const compact: CompactMissionV2 = {
+    v: 2,
+    s: mission.sectorId,
+    p: mission.phase,
+    w: mission.wave,
+    l: mission.lives,
+    g: mission.gold,
+    k: mission.kills,
+    sp: mission.speed === 2 ? 2 : 1,
+    gr: flatGrid,
+    t: mission.towers.map((tw) => [
+      tw.c,
+      tw.r,
+      tw.type,
+      tw.level,
+      tw.isTemp ? 1 : 0,
+      tw.priority ?? 'first',
+    ]),
+    dq: mission.draftQueue,
+    di: mission.draftIndex,
+    u: mission.updatedAt ?? Date.now(),
+  };
+  return JSON.stringify(compact);
+}
+
+export function deserializeMissionEnvelope(
+  raw: string | null | undefined
+): { mission: SavedMission | null; clearedAt: number } {
+  if (!raw) return { mission: null, clearedAt: 0 };
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return { mission: null, clearedAt: 0 };
+
+    // Tombstone written when mission was cleared or progress was reset
+    if (
+      typeof parsed.clearedAt === 'number' &&
+      Number.isFinite(parsed.clearedAt) &&
+      parsed.clearedAt > 0 &&
+      !('grid' in parsed) &&
+      !('gr' in parsed)
+    ) {
+      return { mission: null, clearedAt: parsed.clearedAt };
+    }
+
+    // Compact v2 format
+    if (parsed.v === 2) {
+      const gr = parsed.gr;
+      if (typeof gr !== 'string' || gr.length !== ROWS * COLS || !/^[0-4]+$/.test(gr)) {
+        return { mission: null, clearedAt: 0 };
+      }
+      const lives = typeof parsed.l === 'number' ? parsed.l : 0;
+      if (lives <= 0) return { mission: null, clearedAt: 0 };
+
+      const grid: CellValue[][] = [];
+      for (let r = 0; r < ROWS; r++) {
+        const row: CellValue[] = [];
+        for (let c = 0; c < COLS; c++) {
+          row.push(Number(gr[r * COLS + c]) as CellValue);
+        }
+        grid.push(row);
+      }
+
+      const rawTowers = Array.isArray(parsed.t) ? parsed.t : [];
+      const towers: SavedTower[] = rawTowers
+        .filter((entry): entry is [number, number, TowerId, number, number, TargetPriority?] =>
+          Array.isArray(entry) && entry.length >= 5
+        )
+        .map((entry) => ({
+          c: entry[0],
+          r: entry[1],
+          type: entry[2],
+          level: entry[3],
+          isTemp: entry[4] === 1,
+          priority: entry[5] ?? 'first',
+        }));
+
+      const mission: SavedMission = {
+        sectorId: typeof parsed.s === 'number' ? parsed.s : 1,
+        phase: (parsed.p as GamePhase) || 'BUILD_DRAFT',
+        wave: typeof parsed.w === 'number' ? parsed.w : 1,
+        lives,
+        gold: typeof parsed.g === 'number' ? parsed.g : 0,
+        kills: typeof parsed.k === 'number' ? parsed.k : 0,
+        speed: parsed.sp === 2 ? 2 : 1,
+        grid,
+        towers,
+        draftQueue: Array.isArray(parsed.dq) ? (parsed.dq as BaseElement[]) : [],
+        draftIndex: typeof parsed.di === 'number' ? parsed.di : 0,
+        updatedAt: typeof parsed.u === 'number' && Number.isFinite(parsed.u) ? parsed.u : 0,
+      };
+      return { mission, clearedAt: 0 };
+    }
+
+    // Standard v1 SavedMission fallback
+    const legacy = parsed as unknown as SavedMission;
+    if (Array.isArray(legacy.grid) && legacy.grid.length === ROWS && legacy.lives > 0) {
+      return { mission: legacy, clearedAt: 0 };
+    }
+    return { mission: null, clearedAt: 0 };
+  } catch (_err) {
+    return { mission: null, clearedAt: 0 };
+  }
+}
+
+// ------------------------------------------------------------------
+// Pure Reconciliation Helpers
+// ------------------------------------------------------------------
+function starsEqual(a: Record<number, number>, b: Record<number, number>): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const k of keys) {
+    const id = Number(k);
+    if ((a[id] || 0) !== (b[id] || 0)) return false;
+  }
+  return true;
+}
+
+export function mergeCampaignData(
+  local: CampaignData,
+  cloud: CampaignData | null,
+  localMetaResetAt = 0
+): { merged: CampaignData; pushToCloud: boolean; writeToLocal: boolean } {
+  const localResetAt = Math.max(local.resetAt ?? 0, localMetaResetAt);
+  const cloudResetAt = cloud?.resetAt ?? 0;
+  const localUpdated = local.updatedAt ?? 0;
+  const cloudUpdated = cloud?.updatedAt ?? 0;
+
+  // Case 1: cloud is empty
+  if (cloud === null) {
+    const hasLocalProgress = Object.keys(local.stars).length > 0 || local.endlessBest > 1;
+    return {
+      merged: local,
+      pushToCloud: hasLocalProgress || localResetAt > 0,
+      writeToLocal: false,
+    };
+  }
+
+  // Cases 2 & 3: reconcile against the latest reset timestamp on either side
+  const effectiveResetAt = Math.max(localResetAt, cloudResetAt);
+  if (effectiveResetAt > 0) {
+    const localHasNewer = localUpdated > effectiveResetAt;
+    const cloudHasNewer = cloudUpdated > effectiveResetAt;
+    if (!localHasNewer && !cloudHasNewer) {
+      const localHasData = Object.keys(local.stars).length > 0 || (local.endlessBest || 1) > 1;
+      const cloudHasData = Object.keys(cloud.stars).length > 0 || (cloud.endlessBest || 1) > 1;
+      return {
+        merged: {
+          stars: {},
+          endlessBest: 1,
+          resetAt: effectiveResetAt,
+          updatedAt: effectiveResetAt,
+        },
+        pushToCloud: cloudHasData || cloudResetAt < effectiveResetAt,
+        writeToLocal: localHasData || localResetAt < effectiveResetAt,
+      };
+    }
+    if (localHasNewer && !cloudHasNewer) {
+      return {
+        merged: {
+          stars: { ...local.stars },
+          endlessBest: local.endlessBest || 1,
+          updatedAt: localUpdated,
+        },
+        pushToCloud: true,
+        writeToLocal: false,
+      };
+    }
+    if (cloudHasNewer && !localHasNewer) {
+      return {
+        merged: {
+          stars: { ...cloud.stars },
+          endlessBest: cloud.endlessBest || 1,
+          updatedAt: cloudUpdated,
+        },
+        pushToCloud: false,
+        writeToLocal: true,
+      };
+    }
+  }
+
+  // Case 4: union-max merge across devices
+  const mergedStars: Record<number, number> = {};
+  const allIds = new Set([...Object.keys(local.stars), ...Object.keys(cloud.stars)]);
+  for (const k of allIds) {
+    const id = Number(k);
+    const best = Math.max(local.stars[id] || 0, cloud.stars[id] || 0);
+    if (best > 0) mergedStars[id] = best;
+  }
+  const mergedBest = Math.max(local.endlessBest || 1, cloud.endlessBest || 1);
+  const mergedUpdated = Math.max(localUpdated, cloudUpdated) || Date.now();
+  const merged: CampaignData = {
+    stars: mergedStars,
+    endlessBest: mergedBest,
+    updatedAt: mergedUpdated,
+  };
+
+  const writeToLocal =
+    !starsEqual(mergedStars, local.stars) ||
+    mergedBest !== (local.endlessBest || 1) ||
+    (Boolean(local.resetAt) && (Object.keys(mergedStars).length > 0 || mergedBest > 1));
+  const pushToCloud =
+    !starsEqual(mergedStars, cloud.stars) ||
+    mergedBest !== (cloud.endlessBest || 1) ||
+    (Boolean(cloud.resetAt) && (Object.keys(mergedStars).length > 0 || mergedBest > 1));
+
+  return { merged, pushToCloud, writeToLocal };
+}
+
+export function reconcileSavedMission(
+  local: SavedMission | null,
+  localClearedAt: number,
+  cloud: SavedMission | null,
+  cloudClearedAt: number
+): {
+  winner: SavedMission | null;
+  writeToLocal: boolean;
+  clearLocal: boolean;
+  pushToCloud: boolean;
+  clearCloud: boolean;
+} {
+  const localTs = local?.updatedAt ?? 0;
+  const cloudTs = cloud?.updatedAt ?? 0;
+
+  if (local && cloud) {
+    if (localTs > cloudTs) {
+      return {
+        winner: local,
+        writeToLocal: false,
+        clearLocal: false,
+        pushToCloud: true,
+        clearCloud: false,
+      };
+    }
+    if (cloudTs > localTs) {
+      return {
+        winner: cloud,
+        writeToLocal: true,
+        clearLocal: false,
+        pushToCloud: false,
+        clearCloud: false,
+      };
+    }
+    if (local.wave > cloud.wave || (local.wave === cloud.wave && local.kills > cloud.kills)) {
+      return {
+        winner: local,
+        writeToLocal: false,
+        clearLocal: false,
+        pushToCloud: true,
+        clearCloud: false,
+      };
+    }
+    if (cloud.wave > local.wave || (cloud.wave === local.wave && cloud.kills > local.kills)) {
+      return {
+        winner: cloud,
+        writeToLocal: true,
+        clearLocal: false,
+        pushToCloud: false,
+        clearCloud: false,
+      };
+    }
+    return {
+      winner: cloud,
+      writeToLocal: false,
+      clearLocal: false,
+      pushToCloud: false,
+      clearCloud: false,
+    };
+  }
+
+  if (!local && cloud) {
+    if (localClearedAt > 0 && localClearedAt >= cloudTs) {
+      return {
+        winner: null,
+        writeToLocal: false,
+        clearLocal: false,
+        pushToCloud: false,
+        clearCloud: true,
+      };
+    }
+    return {
+      winner: cloud,
+      writeToLocal: true,
+      clearLocal: false,
+      pushToCloud: false,
+      clearCloud: false,
+    };
+  }
+
+  if (local && !cloud) {
+    if (cloudClearedAt > 0 && cloudClearedAt >= localTs) {
+      return {
+        winner: null,
+        writeToLocal: false,
+        clearLocal: true,
+        pushToCloud: false,
+        clearCloud: false,
+      };
+    }
+    return {
+      winner: local,
+      writeToLocal: false,
+      clearLocal: false,
+      pushToCloud: true,
+      clearCloud: false,
+    };
+  }
+
+  return {
+    winner: null,
+    writeToLocal: false,
+    clearLocal: false,
+    pushToCloud: false,
+    clearCloud: false,
+  };
+}
+
+// ------------------------------------------------------------------
+// Progress Store (localStorage-first + serialized Telegram CloudStorage sync)
+// ------------------------------------------------------------------
+export interface ProgressStoreOptions {
+  storage?: StorageLike;
+  cloud?: CloudStorageLike | null;
+  debounceMs?: number;
+  now?: () => number;
+  onStatusChange?: (status: CloudSyncState) => void;
+}
+
+export interface ProgressStore {
+  readonly hasCloud: boolean;
+  readonly status: CloudSyncState;
+  loadCampaign(): CampaignData;
+  saveStar(sectorId: number, starsEarned: number): void;
+  saveEndlessBest(wave: number): void;
+  loadMission(): SavedMission | null;
+  saveMission(payload: SavedMission): void;
+  clearMission(): void;
+  resetAll(): void;
+  flushPending(): Promise<void>;
+  syncFromCloud(): Promise<{ campaignChanged: boolean; missionChanged: boolean }>;
+}
+
+export function createProgressStore(options: ProgressStoreOptions = {}): ProgressStore {
+  const storage = options.storage;
+  const cloud = options.cloud ?? null;
+  const debounceMs = options.debounceMs ?? 300;
+  const now = options.now ?? (() => Date.now());
+  const onStatusChange = options.onStatusChange;
+
+  let status: CloudSyncState = cloud ? 'syncing' : 'local';
+  let campaignEpoch = 0;
+  let missionEpoch = 0;
+  let campaignChain: Promise<void> = Promise.resolve();
+  let missionChain: Promise<void> = Promise.resolve();
+  let missionTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingMissionEncoded: string | null = null;
+
+  const setStatus = (next: CloudSyncState): void => {
+    if (status === next) return;
+    status = next;
+    onStatusChange?.(status);
+  };
+
+  const enqueueCampaign = (value: string): void => {
+    if (!cloud) return;
+    if (value.length > CLOUD_VALUE_LIMIT) return;
+    campaignChain = campaignChain.then(async () => {
+      try {
+        await cloud.setItem(CAMPAIGN_KEY, value);
+        setStatus('synced');
+      } catch (_err) {
+        setStatus('offline');
+      }
+    });
+  };
+
+  const enqueueMission = (value: string): void => {
+    if (!cloud) return;
+    if (value.length > CLOUD_VALUE_LIMIT) return;
+    missionChain = missionChain.then(async () => {
+      try {
+        await cloud.setItem(MISSION_SAVE_KEY, value);
+        setStatus('synced');
+      } catch (_err) {
+        setStatus('offline');
+      }
+    });
+  };
+
+  const cancelPendingMissionTimer = (): void => {
+    if (missionTimer !== null) {
+      clearTimeout(missionTimer);
+      missionTimer = null;
+    }
+    pendingMissionEncoded = null;
+  };
+
+  const scheduleMissionPush = (encoded: string): void => {
+    if (!cloud) return;
+    if (encoded.length > CLOUD_VALUE_LIMIT) return;
+    pendingMissionEncoded = encoded;
+    if (missionTimer !== null) {
+      clearTimeout(missionTimer);
+    }
+    missionTimer = setTimeout(() => {
+      missionTimer = null;
+      const value = pendingMissionEncoded;
+      pendingMissionEncoded = null;
+      if (value !== null) {
+        enqueueMission(value);
+      }
+    }, debounceMs);
+  };
+
+  const writeLocalCampaign = (data: CampaignData): void => {
+    const store = resolveStorage(storage);
+    if (!store) return;
+    try {
+      store.setItem(CAMPAIGN_KEY, JSON.stringify(data));
+    } catch (_err) {
+      // Ignore
+    }
+  };
+
+  return {
+    get hasCloud(): boolean {
+      return cloud !== null;
+    },
+    get status(): CloudSyncState {
+      return status;
+    },
+
+    loadCampaign(): CampaignData {
+      return loadCampaignData(storage);
+    },
+
+    saveStar(sectorId: number, starsEarned: number): void {
+      if (!sectorId || sectorId <= 0) return;
+      const data = loadCampaignData(storage);
+      const prev = data.stars[sectorId] || 0;
+      if (starsEarned > prev) {
+        data.stars[sectorId] = starsEarned;
+        data.updatedAt = now();
+        delete data.resetAt;
+        writeLocalCampaign(data);
+        const meta = readSyncMeta(storage);
+        if (meta.resetAt !== undefined) {
+          delete meta.resetAt;
+          writeSyncMeta(meta, storage);
+        }
+        campaignEpoch += 1;
+        enqueueCampaign(JSON.stringify(data));
+      }
+    },
+
+    saveEndlessBest(wave: number): void {
+      const data = loadCampaignData(storage);
+      if (wave > data.endlessBest) {
+        data.endlessBest = wave;
+        data.updatedAt = now();
+        delete data.resetAt;
+        writeLocalCampaign(data);
+        const meta = readSyncMeta(storage);
+        if (meta.resetAt !== undefined) {
+          delete meta.resetAt;
+          writeSyncMeta(meta, storage);
+        }
+        campaignEpoch += 1;
+        enqueueCampaign(JSON.stringify(data));
+      }
+    },
+
+    loadMission(): SavedMission | null {
+      return loadSavedMission(storage);
+    },
+
+    saveMission(payload: SavedMission): void {
+      const stamped: SavedMission = {
+        ...payload,
+        updatedAt: payload.updatedAt ?? now(),
+      };
+      writeSavedMission(stamped, storage);
+      const meta = readSyncMeta(storage);
+      if (meta.missionClearedAt !== undefined) {
+        delete meta.missionClearedAt;
+        writeSyncMeta(meta, storage);
+      }
+      missionEpoch += 1;
+      scheduleMissionPush(serializeMissionForCloud(stamped));
+    },
+
+    clearMission(): void {
+      cancelPendingMissionTimer();
+      clearSavedMission(storage);
+      const clearedAt = now();
+      const meta = readSyncMeta(storage);
+      meta.missionClearedAt = clearedAt;
+      writeSyncMeta(meta, storage);
+      missionEpoch += 1;
+      enqueueMission(JSON.stringify({ clearedAt }));
+    },
+
+    resetAll(): void {
+      cancelPendingMissionTimer();
+      resetAllProgress(storage);
+      const ts = now();
+      writeSyncMeta({ resetAt: ts, missionClearedAt: ts }, storage);
+      campaignEpoch += 1;
+      missionEpoch += 1;
+      const cleanCampaign: CampaignData = {
+        stars: {},
+        endlessBest: 1,
+        resetAt: ts,
+        updatedAt: ts,
+      };
+      enqueueCampaign(JSON.stringify(cleanCampaign));
+      enqueueMission(JSON.stringify({ clearedAt: ts }));
+    },
+
+    async flushPending(): Promise<void> {
+      if (missionTimer !== null) {
+        clearTimeout(missionTimer);
+        missionTimer = null;
+      }
+      if (pendingMissionEncoded !== null) {
+        const value = pendingMissionEncoded;
+        pendingMissionEncoded = null;
+        enqueueMission(value);
+      }
+      await Promise.allSettled([campaignChain, missionChain]);
+    },
+
+    async syncFromCloud(): Promise<{ campaignChanged: boolean; missionChanged: boolean }> {
+      if (!cloud) {
+        return { campaignChanged: false, missionChanged: false };
+      }
+      setStatus('syncing');
+      const startCampaignEpoch = campaignEpoch;
+      const startMissionEpoch = missionEpoch;
+      let campaignChanged = false;
+      let missionChanged = false;
+
+      try {
+        const values = await cloud.getItems([CAMPAIGN_KEY, MISSION_SAVE_KEY]);
+        const cloudCampaign = parseCampaignJson(values[CAMPAIGN_KEY]);
+        const { mission: cloudMission, clearedAt: cloudClearedAt } = deserializeMissionEnvelope(
+          values[MISSION_SAVE_KEY]
+        );
+
+        // Reconcile campaign data
+        const localCampaign = loadCampaignData(storage);
+        const localMeta = readSyncMeta(storage);
+        const campaignMerge = mergeCampaignData(
+          localCampaign,
+          cloudCampaign,
+          localMeta.resetAt ?? 0
+        );
+        if (campaignEpoch === startCampaignEpoch) {
+          if (campaignMerge.writeToLocal) {
+            writeLocalCampaign(campaignMerge.merged);
+            if (campaignMerge.merged.resetAt) {
+              writeSyncMeta(
+                { ...localMeta, resetAt: campaignMerge.merged.resetAt },
+                storage
+              );
+            } else if (localMeta.resetAt !== undefined) {
+              const nextMeta = { ...localMeta };
+              delete nextMeta.resetAt;
+              writeSyncMeta(nextMeta, storage);
+            }
+            campaignChanged = true;
+          }
+          if (campaignMerge.pushToCloud) {
+            enqueueCampaign(JSON.stringify(campaignMerge.merged));
+          }
+        } else {
+          // Local campaign changed during fetch: merge monotonically without clobbering newer local reset
+          if (campaignMerge.writeToLocal && !localMeta.resetAt) {
+            writeLocalCampaign(campaignMerge.merged);
+            campaignChanged = true;
+          }
+          if (campaignMerge.pushToCloud) {
+            enqueueCampaign(JSON.stringify(campaignMerge.merged));
+          }
+        }
+
+        // Reconcile active mission only if no local mission mutation occurred while fetching
+        if (missionEpoch === startMissionEpoch) {
+          const localMission = loadSavedMission(storage);
+          const freshMeta = readSyncMeta(storage);
+          const missionRes = reconcileSavedMission(
+            localMission,
+            freshMeta.missionClearedAt ?? 0,
+            cloudMission,
+            cloudClearedAt
+          );
+          if (missionRes.writeToLocal && missionRes.winner) {
+            writeSavedMission(missionRes.winner, storage);
+            if (freshMeta.missionClearedAt !== undefined) {
+              const nextMeta = { ...freshMeta };
+              delete nextMeta.missionClearedAt;
+              writeSyncMeta(nextMeta, storage);
+            }
+            missionChanged = true;
+          } else if (missionRes.clearLocal) {
+            clearSavedMission(storage);
+            writeSyncMeta({ ...freshMeta, missionClearedAt: cloudClearedAt }, storage);
+            missionChanged = true;
+          }
+          if (missionRes.pushToCloud && missionRes.winner) {
+            enqueueMission(serializeMissionForCloud(missionRes.winner));
+          } else if (missionRes.clearCloud) {
+            enqueueMission(JSON.stringify({ clearedAt: freshMeta.missionClearedAt ?? now() }));
+          }
+        }
+
+        await Promise.allSettled([campaignChain, missionChain]);
+        if (status === 'syncing') {
+          setStatus('synced');
+        }
+        return { campaignChanged, missionChanged };
+      } catch (_err) {
+        setStatus('offline');
+        return { campaignChanged: false, missionChanged: false };
+      }
+    },
+  };
 }

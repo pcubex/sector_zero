@@ -30,6 +30,7 @@ import {
   type TKey,
 } from './i18n.ts';
 import { getTowerSvg } from './renderer.ts';
+import type { CloudSyncState } from './storage.ts';
 import {
   BASE_ELEMENTS,
   CELL_EMPTY,
@@ -96,6 +97,7 @@ export interface GameDOM {
   btnMenuSettings: HTMLButtonElement;
   btnMenuEndless: HTMLButtonElement;
   menuEndlessBest: HTMLElement;
+  menuFooter: HTMLElement;
 
   sectorScreen: HTMLElement;
   btnSectorsBack: HTMLButtonElement;
@@ -116,6 +118,8 @@ export interface GameDOM {
   btnToggleBgm: HTMLButtonElement;
   btnToggleSfx: HTMLButtonElement;
   btnSettingsLang: HTMLButtonElement;
+  settingsCloudSub: HTMLElement;
+  btnCloudSync: HTMLButtonElement;
   btnResetProgress: HTMLButtonElement;
   resetStatus: HTMLElement;
 
@@ -204,6 +208,7 @@ export function queryGameDOM(): GameDOM {
     btnMenuSettings: byId<HTMLButtonElement>('btn-menu-settings'),
     btnMenuEndless: byId<HTMLButtonElement>('btn-menu-endless'),
     menuEndlessBest: byId('menu-endless-best'),
+    menuFooter: byId('menu-footer'),
 
     sectorScreen: byId('sector-screen'),
     btnSectorsBack: byId<HTMLButtonElement>('btn-sectors-back'),
@@ -224,6 +229,8 @@ export function queryGameDOM(): GameDOM {
     btnToggleBgm: byId<HTMLButtonElement>('btn-toggle-bgm'),
     btnToggleSfx: byId<HTMLButtonElement>('btn-toggle-sfx'),
     btnSettingsLang: byId<HTMLButtonElement>('btn-settings-lang'),
+    settingsCloudSub: byId('settings-cloud-sub'),
+    btnCloudSync: byId<HTMLButtonElement>('btn-cloud-sync'),
     btnResetProgress: byId<HTMLButtonElement>('btn-reset-progress'),
     resetStatus: byId('reset-status'),
 
@@ -425,6 +432,42 @@ export function updateSettingsUI(
   dom.btnToggleSfx.textContent = sfxMuted ? t('settings.off') : t('settings.on');
   dom.btnToggleSfx.classList.toggle('on', !sfxMuted);
   dom.btnSettingsLang.textContent = t('lang.name');
+}
+
+export function updateCloudSyncUI(
+  dom: GameDOM,
+  status: CloudSyncState,
+  hasCloud: boolean
+): void {
+  dom.menuFooter.classList.remove('sync-syncing', 'sync-offline');
+  dom.btnCloudSync.classList.remove('on', 'syncing');
+
+  if (!hasCloud || status === 'local') {
+    dom.menuFooter.textContent = t('menu.footer');
+    dom.settingsCloudSub.textContent = t('settings.cloudLocalSub');
+    dom.btnCloudSync.textContent = t('settings.cloudLocalBtn');
+    dom.btnCloudSync.disabled = true;
+    return;
+  }
+
+  dom.btnCloudSync.disabled = status === 'syncing';
+  if (status === 'syncing') {
+    dom.menuFooter.classList.add('sync-syncing');
+    dom.menuFooter.textContent = t('cloud.footer.syncing');
+    dom.settingsCloudSub.textContent = t('settings.cloudSyncingSub');
+    dom.btnCloudSync.classList.add('syncing');
+    dom.btnCloudSync.textContent = t('settings.cloudSyncingBtn');
+  } else if (status === 'synced') {
+    dom.menuFooter.textContent = t('cloud.footer.synced');
+    dom.settingsCloudSub.textContent = t('settings.cloudSyncedSub');
+    dom.btnCloudSync.classList.add('on');
+    dom.btnCloudSync.textContent = t('settings.cloudSyncedBtn');
+  } else {
+    dom.menuFooter.classList.add('sync-offline');
+    dom.menuFooter.textContent = t('cloud.footer.offline');
+    dom.settingsCloudSub.textContent = t('settings.cloudOfflineSub');
+    dom.btnCloudSync.textContent = t('settings.cloudRetryBtn');
+  }
 }
 
 export function applyScreenVisibility(

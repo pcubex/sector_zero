@@ -23,15 +23,7 @@ import { initLang, onLangChange, t as tr, toggleLang, towerShort } from './i18n.
 import { checkPlacement, computeDistanceField, getEnemyExitDistance, reconstructPath } from './pathfinding.ts';
 import { createCanvasLayout, renderCanvas, resizeCanvas, screenToGrid } from './renderer.ts';
 import { createAudioController } from './audio.ts';
-import {
-  clearSavedMission,
-  loadCampaignData,
-  loadSavedMission,
-  resetAllProgress,
-  saveCampaignStar,
-  saveEndlessBest,
-  writeSavedMission,
-} from './storage.ts';
+import { createProgressStore, type CloudSyncState } from './storage.ts';
 import { createTelegramBridge } from './telegram.ts';
 import {
   BASE_ELEMENTS,
@@ -72,6 +64,7 @@ import {
   renderMenuScreen,
   renderRecipesDrawer,
   renderSectorScreen,
+  updateCloudSyncUI,
   updateGameOverModalUI,
   updateHUD,
   updateSettingsUI,
@@ -95,6 +88,8 @@ declare global {
         pathLength: number;
         towerCount: number;
         enemyCount: number;
+        syncStatus: CloudSyncState;
+        hasCloud: boolean;
       };
     };
   }
@@ -112,10 +107,15 @@ function rollDraftQueue(): BaseElement[] {
 // Game Boot & Engine Loop
 // ------------------------------------------------------------------
 export function bootGame(): void {
-  const { haptic } = createTelegramBridge();
+  const telegram = createTelegramBridge();
+  const { haptic } = telegram;
   initLang();
   const audio = createAudioController();
   const dom: GameDOM = queryGameDOM();
+  const progress = createProgressStore({
+    cloud: telegram.cloudStorage,
+    onStatusChange: (status) => updateCloudSyncUI(dom, status, progress.hasCloud),
+  });
   const layout = createCanvasLayout();
 
   // Pooled particles & floating text
@@ -222,13 +222,23 @@ export function bootGame(): void {
     updateHUD(dom, state);
   }
 
+  function runCloudSync(): void {
+    if (!progress.hasCloud) return;
+    void progress.syncFromCloud().then(({ campaignChanged, missionChanged }) => {
+      if (campaignChanged || missionChanged) {
+        renderMenuScreen(dom, progress.loadCampaign(), progress.loadMission());
+        renderSectorScreen(dom, progress.loadCampaign(), progress.loadMission());
+      }
+    });
+  }
+
   function setScreen(nextScreen: GameScreen): void {
     state.screen = nextScreen;
     applyScreenVisibility(dom, nextScreen);
     if (nextScreen === 'title') {
-      renderMenuScreen(dom, loadCampaignData(), loadSavedMission());
+      renderMenuScreen(dom, progress.loadCampaign(), progress.loadMission());
     } else if (nextScreen === 'sectors') {
-      renderSectorScreen(dom, loadCampaignData(), loadSavedMission());
+      renderSectorScreen(dom, progress.loadCampaign(), progress.loadMission());
     }
   }
 
@@ -266,11 +276,11 @@ export function bootGame(): void {
       draftQueue: state.draftQueue,
       draftIndex: state.draftIndex,
     };
-    writeSavedMission(payload);
+    progress.saveMission(payload);
   }
 
   function startSector(sectorId: number): void {
-    clearSavedMission();
+    progress.clearMission();
     const sec = getSectorConfig(sectorId);
     state.sectorId = sec.id;
     state.phase = 'BUILD_DRAFT';
@@ -899,10 +909,10 @@ export function bootGame(): void {
   }
 
   function triggerVictory(): void {
-    clearSavedMission();
+    progress.clearMission();
     const sec = getSectorConfig(state.sectorId);
     const stars = calculateStars(state.lives, MAX_LIVES);
-    saveCampaignStar(sec.id, stars);
+    progress.saveStar(sec.id, stars);
     updateVictoryModalUI(dom, sec, stars, state.lives, state.kills);
     haptic('success');
     audio.sfxVictory();
@@ -910,10 +920,10 @@ export function bootGame(): void {
   }
 
   function triggerGameOver(): void {
-    clearSavedMission();
+    progress.clearMission();
     const sec = getSectorConfig(state.sectorId);
-    if (sec.id === 0) saveEndlessBest(state.wave);
-    const campaign = loadCampaignData();
+    if (sec.id === 0) progress.saveEndlessBest(state.wave);
+    const campaign = progress.loadCampaign();
     audio.sfxDefeat();
     updateGameOverModalUI(dom, state.wave, state.kills, campaign.endlessBest);
     setScreen('gameover');
@@ -1167,7 +1177,7 @@ export function bootGame(): void {
       }
       const bonus = 15 + state.wave * 3;
       state.gold += bonus;
-      if (sec.id === 0) saveEndlessBest(state.wave);
+      if (sec.id === 0) progress.saveEndlessBest(state.wave);
       state.wave += 1;
       state.phase = 'BUILD_DRAFT';
       state.draftQueue = rollDraftQueue();
@@ -1301,6 +1311,7 @@ export function bootGame(): void {
     dom.btnResetProgress.classList.remove('confirm');
     dom.resetStatus.textContent = '';
     updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted);
+    updateCloudSyncUI(dom, progress.status, progress.hasCloud);
     dom.settingsModal.classList.add('visible');
     haptic('light');
   };
@@ -1312,7 +1323,7 @@ export function bootGame(): void {
   dom.btnMenuContinue.addEventListener('click', () => {
     audio.unlock();
     haptic('medium');
-    const saved = loadSavedMission();
+    const saved = progress.loadMission();
     if (saved) resumeSavedMission(saved);
     else startSector(1);
   });
@@ -1390,6 +1401,12 @@ export function bootGame(): void {
     haptic('light');
   });
 
+  dom.btnCloudSync.addEventListener('click', () => {
+    if (!progress.hasCloud) return;
+    haptic('light');
+    runCloudSync();
+  });
+
   dom.btnResetProgress.addEventListener('click', () => {
     if (!resetConfirmPending) {
       resetConfirmPending = true;
@@ -1398,13 +1415,13 @@ export function bootGame(): void {
       haptic('warning');
       return;
     }
-    resetAllProgress();
+    progress.resetAll();
     resetConfirmPending = false;
     dom.btnResetProgress.textContent = tr('settings.reset');
     dom.btnResetProgress.classList.remove('confirm');
     dom.resetStatus.textContent = tr('settings.resetDone');
-    renderMenuScreen(dom, loadCampaignData(), loadSavedMission());
-    renderSectorScreen(dom, loadCampaignData(), loadSavedMission());
+    renderMenuScreen(dom, progress.loadCampaign(), progress.loadMission());
+    renderSectorScreen(dom, progress.loadCampaign(), progress.loadMission());
     haptic('success');
   });
 
@@ -1427,7 +1444,7 @@ export function bootGame(): void {
   dom.btnResumeMission.addEventListener('click', () => {
     audio.unlock();
     haptic('medium');
-    const saved = loadSavedMission();
+    const saved = progress.loadMission();
     if (saved) resumeSavedMission(saved);
     else startSector(1);
   });
@@ -1506,7 +1523,7 @@ export function bootGame(): void {
       if (document.activeElement instanceof HTMLButtonElement) return;
       e.preventDefault();
       audio.unlock();
-      const saved = loadSavedMission();
+      const saved = progress.loadMission();
       if (saved) resumeSavedMission(saved);
       else startSector(1);
       return;
@@ -1577,9 +1594,10 @@ export function bootGame(): void {
   refreshPath();
   handleResize();
   updateSoundToggleUI(dom, audio.muted);
-  renderMenuScreen(dom, loadCampaignData(), loadSavedMission());
-  renderSectorScreen(dom, loadCampaignData(), loadSavedMission());
+  renderMenuScreen(dom, progress.loadCampaign(), progress.loadMission());
+  renderSectorScreen(dom, progress.loadCampaign(), progress.loadMission());
   updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted);
+  updateCloudSyncUI(dom, progress.status, progress.hasCloud);
   updateUI();
 
   // Language switcher (sector screen)
@@ -1594,12 +1612,22 @@ export function bootGame(): void {
   });
   onLangChange(() => {
     syncLangButton();
-    renderMenuScreen(dom, loadCampaignData(), loadSavedMission());
-    renderSectorScreen(dom, loadCampaignData(), loadSavedMission());
+    renderMenuScreen(dom, progress.loadCampaign(), progress.loadMission());
+    renderSectorScreen(dom, progress.loadCampaign(), progress.loadMission());
     renderCodexModal(dom, activeCodexTab);
     updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted);
+    updateCloudSyncUI(dom, progress.status, progress.hasCloud);
     renderRecipesDrawer(dom, state);
     updateUI();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      void progress.flushPending();
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    void progress.flushPending();
   });
 
   const params = new URLSearchParams(window.location.search);
@@ -1608,13 +1636,15 @@ export function bootGame(): void {
     if (secParam >= 1 && secParam <= SECTORS.length) {
       startSector(secParam);
     } else {
-      const saved = loadSavedMission();
+      const saved = progress.loadMission();
       if (saved) resumeSavedMission(saved);
       else startSector(1);
     }
   } else {
     setScreen('title');
   }
+
+  runCloudSync();
 
   window.__SECTOR_ZERO__ = {
     getState: () => ({
@@ -1628,6 +1658,8 @@ export function bootGame(): void {
       pathLength: state.currentPath.length,
       towerCount: state.towers.length,
       enemyCount: state.enemies.length,
+      syncStatus: progress.status,
+      hasCloud: progress.hasCloud,
     }),
   };
 

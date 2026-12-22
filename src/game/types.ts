@@ -22,6 +22,7 @@ export const LEGACY_CAMPAIGN_KEY = 'iron_bastion_campaign_v1';
 export const MUTE_KEY = 'sector_zero_muted_v1';
 export const BGM_MUTE_KEY = 'sector_zero_bgm_muted_v1';
 export const SFX_MUTE_KEY = 'sector_zero_sfx_muted_v1';
+export const SYNC_META_KEY = 'sector_zero_sync_meta_v1';
 
 export type CellValue =
   | typeof CELL_EMPTY
@@ -312,11 +313,14 @@ export interface SavedMission {
   towers: SavedTower[];
   draftQueue: BaseElement[];
   draftIndex: number;
+  updatedAt?: number;
 }
 
 export interface CampaignData {
   stars: Record<number, number>;
   endlessBest: number;
+  updatedAt?: number;
+  resetAt?: number;
 }
 
 export interface CanvasLayout {

@@ -190,7 +190,7 @@
         </div>
 
         <div class="menu-hero">
-          <div class="menu-badge" data-i18n="menu.badge">TACTICAL DEFENSE · v2.3</div>
+          <div class="menu-badge" data-i18n="menu.badge">TACTICAL DEFENSE · v2.4</div>
           <div class="menu-emblem">
             <svg width="84" height="84" viewBox="0 0 88 88" fill="none" aria-hidden="true">
               <polygon points="26,4 62,4 84,26 84,62 62,84 26,84 4,62 4,26" fill="#090d11" stroke="#475569" stroke-width="2.5" />
@@ -237,7 +237,7 @@
           </button>
         </div>
 
-        <div class="menu-footer" data-i18n="menu.footer">OFFLINE PWA · AUTO-SAVE ENABLED</div>
+        <div id="menu-footer" class="menu-footer" data-i18n="menu.footer">OFFLINE PWA · AUTO-SAVE ENABLED</div>
       </section>
 
       <!-- Sector / Level Select Screen -->
@@ -322,6 +322,13 @@
                 <div class="settings-label" data-i18n="settings.lang">INTERFACE LANGUAGE</div>
               </div>
               <button id="btn-settings-lang" type="button" class="toggle-btn">EN</button>
+            </div>
+            <div class="settings-row">
+              <div>
+                <div class="settings-label" data-i18n="settings.cloud">CLOUD PROGRESS</div>
+                <div id="settings-cloud-sub" class="settings-sub" data-i18n="settings.cloudLocalSub">Saved locally on this device</div>
+              </div>
+              <button id="btn-cloud-sync" type="button" class="toggle-btn" disabled>LOCAL</button>
             </div>
             <div class="settings-divider"></div>
             <button id="btn-reset-progress" type="button" class="modal-btn-danger" data-i18n="settings.reset">
