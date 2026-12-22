@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CELL_OBSTACLE,
   CELL_TOWER,
   CELL_WALL,
+  COLS,
   EXIT,
+  ROWS,
   SPAWN,
   type Tower,
 } from './game/types.ts';
@@ -29,6 +32,7 @@ import { TOWER_DEFS } from './game/config.ts';
 import {
   checkPlacement,
   computeDistanceField,
+  getEnemyExitDistance,
   reconstructPath,
 } from './game/pathfinding.ts';
 
@@ -132,6 +136,8 @@ test('Elite enemies debut on their unlock wave and carry their abilities', () =>
   }
   const armored = buildWaveQueue(5, 5).find((e) => e.kind === 'armored')!;
   assert.ok((armored.armor ?? 0) > 0);
+  const burrower = buildWaveQueue(8, 5).find((e) => e.kind === 'burrower')!;
+  assert.ok((burrower.armor ?? 0) > 0);
   const splitter = buildWaveQueue(9, 5).find((e) => e.kind === 'splitter')!;
   assert.equal(splitter.splits, 3);
   assert.ok((splitter.splitHp ?? 0) > 0);
@@ -176,12 +182,20 @@ test('Ukrainian localisation covers towers, sectors, placeholders and plurals', 
   assert.equal(w(22), '22 хвилі');
   assert.equal(t('cta.send', { n: 7 }), 'ЗАПУСТИТИ ХВИЛЮ 7');
   assert.equal(t('btn.salvage', { n: 3 }), 'Розібрати 3кр');
+  assert.equal(t('btn.sell', { n: 15 }), 'Продати +15кр');
+  assert.equal(t('unit.rng'), 'ДАЛЬН');
+  assert.equal(t('unit.spd'), 'ШВ');
+  assert.equal(t('unit.sec'), 'с');
   assert.equal(translateReason('Would trap active Xenos'), 'Це замурує ксеносів на полі');
 
   setLang('en');
   assert.equal(tn('sector.waves', 1), '1 Wave');
   assert.equal(tn('sector.waves', 9), '9 Waves');
   assert.equal(t('btn.salvage', { n: 3 }), 'Salvage 3g');
+  assert.equal(t('btn.sell', { n: 15 }), 'Sell +15g');
+  assert.equal(t('unit.rng'), 'RNG');
+  assert.equal(t('unit.spd'), 'SPD');
+  assert.equal(t('unit.sec'), 's');
   assert.equal(translateReason('Would trap active Xenos'), 'Would trap active Xenos');
 });
 
@@ -258,13 +272,39 @@ test('Wave mutators cycle deterministically on every 3rd wave', () => {
   assert.equal(getWaveMutator(12).id, 'armored_convoy');
 });
 
-test('Power nodes exist on all sectors and match isPowerNode', () => {
-  for (let s = 0; s <= 5; s++) {
+test('Power nodes exist on all sectors 0-10 without colliding with obstacles, spawn, or exit', () => {
+  for (let s = 0; s <= 10; s++) {
+    const grid = createGridForSector(s);
     const nodes = getPowerNodes(s);
-    assert.ok(nodes.length >= 2);
+    assert.ok(nodes.length >= 2, `Sector ${s} should have at least 2 power nodes`);
     for (const n of nodes) {
+      assert.ok(n.c >= 0 && n.c < COLS && n.r >= 0 && n.r < ROWS, `Node (${n.c},${n.r}) in bounds for sector ${s}`);
       assert.equal(isPowerNode(s, n.c, n.r), true);
+      assert.ok(!(n.c === SPAWN.c && n.r === SPAWN.r), `Node (${n.c},${n.r}) must not be on SPAWN in sector ${s}`);
+      assert.ok(!(n.c === EXIT.c && n.r === EXIT.r), `Node (${n.c},${n.r}) must not be on EXIT in sector ${s}`);
+      assert.notEqual(
+        grid[n.r][n.c],
+        CELL_OBSTACLE,
+        `Node (${n.c},${n.r}) must not collide with obstacle in sector ${s}`
+      );
     }
     assert.equal(isPowerNode(s, 0, 0), false);
   }
+});
+
+test('getEnemyExitDistance returns finite Euclidean distance for flyers and BFS distance for ground units', () => {
+  const grid = createGridForSector(3); // Cryo Trench has ice obstacles at (3,5..9) and (6,5..9)
+  grid[5][2] = CELL_WALL;
+  const dist = computeDistanceField(grid);
+
+  const flyerOverObstacle = getEnemyExitDistance({ x: 3.5, y: 6.5, flying: true }, dist);
+  assert.ok(Number.isFinite(flyerOverObstacle));
+  assert.ok(Math.abs(flyerOverObstacle - Math.hypot(EXIT.c + 0.5 - 3.5, EXIT.r + 0.5 - 6.5)) < 1e-6);
+
+  const groundOpen = getEnemyExitDistance({ x: SPAWN.c + 0.5, y: SPAWN.r + 0.5, flying: false }, dist);
+  assert.equal(groundOpen, dist[SPAWN.r][SPAWN.c]);
+
+  const groundFallback = getEnemyExitDistance({ x: 3.5, y: 6.5, flying: false }, dist);
+  assert.ok(Number.isFinite(groundFallback));
+  assert.ok(groundFallback > COLS * ROWS);
 });

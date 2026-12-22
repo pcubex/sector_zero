@@ -53,7 +53,7 @@ const en = {
 
   // ---- main menu
   'menu.aria': 'Main Menu',
-  'menu.badge': 'TACTICAL DEFENSE · v2.0',
+  'menu.badge': 'TACTICAL DEFENSE · v2.2',
   'menu.tagline': 'Fortify 10 colonial sectors against ground & aerial Xenos swarms.',
   'menu.play': 'PLAY CAMPAIGN',
   'menu.continue': 'CONTINUE MISSION',
@@ -153,6 +153,9 @@ const en = {
   'mut.armored_convoy': 'Mutator: Armored Convoy (+20% HP, +25% gold)',
   'mut.ion_storm': 'Mutator: Ion Storm (+15% fire rate)',
   'mut.overclock_rush': 'Mutator: Overclock Rush (+15% speed, +35% gold)',
+  'mut.armored_convoy.short': 'Armored (+20% HP)',
+  'mut.ion_storm.short': 'Ion Storm (+15% SPD)',
+  'mut.overclock_rush.short': 'Overclock (+15% SPD)',
   'wall.title': 'Armored Barricade',
   'wall.sub': 'Hazard-plated obstacle · Funnels ground Xenos',
   'terrain.title': 'Natural Sector Terrain',
@@ -176,6 +179,9 @@ const en = {
   'map.exit': 'GATE',
   'unit.gold': 'g',
   'unit.dmg': 'DMG',
+  'unit.rng': 'RNG',
+  'unit.spd': 'SPD',
+  'unit.sec': 's',
 
   // ---- placement errors (matched by their English source text)
   'reason.bounds': 'Out of sector bounds',
@@ -332,7 +338,7 @@ const uk: Record<TKey, string> & Record<string, string> = {
   'lang.tip': 'Мова',
 
   'menu.aria': 'Головне меню',
-  'menu.badge': 'ТАКТИЧНА ОБОРОНА · v2.0',
+  'menu.badge': 'ТАКТИЧНА ОБОРОНА · v2.2',
   'menu.tagline': 'Укріплюй 10 колоніальних секторів від наземних і повітряних роїв ксеносів.',
   'menu.play': 'ГРАТИ КАМПАНІЮ',
   'menu.continue': 'ПРОДОВЖИТИ МІСІЮ',
@@ -417,7 +423,7 @@ const uk: Record<TKey, string> & Record<string, string> = {
   'btn.upgrade': 'Покращити {n}{g}',
   'btn.maxMk': 'МАКС. Мк',
   'btn.salvage': 'Розібрати {n}{g}',
-  'btn.sell': 'Розібрати +{n}{g}',
+  'btn.sell': 'Продати +{n}{g}',
   'prio.first': 'Перший',
   'prio.strong': 'Сильний',
   'prio.close': 'Ближчий',
@@ -428,6 +434,9 @@ const uk: Record<TKey, string> & Record<string, string> = {
   'mut.armored_convoy': 'Мутатор: Броньований конвой (+20% HP, +25% кр)',
   'mut.ion_storm': 'Мутатор: Іонна буря (+15% швидкострільності)',
   'mut.overclock_rush': 'Мутатор: Форсаж (+15% швидкість, +35% кр)',
+  'mut.armored_convoy.short': 'Бронеконвой (+20% HP)',
+  'mut.ion_storm.short': 'Іонна буря (+15% ШВ)',
+  'mut.overclock_rush.short': 'Форсаж (+15% ШВ)',
   'wall.title': 'Броньована барикада',
   'wall.sub': 'Укріплена перешкода · Спрямовує наземних ксеносів',
   'terrain.title': 'Природний рельєф',
@@ -450,6 +459,9 @@ const uk: Record<TKey, string> & Record<string, string> = {
   'map.exit': 'ШЛЮЗ',
   'unit.gold': 'кр',
   'unit.dmg': 'УРН',
+  'unit.rng': 'ДАЛЬН',
+  'unit.spd': 'ШВ',
+  'unit.sec': 'с',
 
   'reason.bounds': 'За межами сектора',
   'reason.critical': 'Не можна блокувати вулик або гермошлюз',

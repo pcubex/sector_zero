@@ -297,6 +297,7 @@ export interface SavedTower {
   type: TowerId;
   level: number;
   isTemp: boolean;
+  priority?: TargetPriority;
 }
 
 export interface SavedMission {

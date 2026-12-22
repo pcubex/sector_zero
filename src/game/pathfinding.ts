@@ -136,3 +136,15 @@ export function checkPlacement(
   }
   return { valid: true, reason: '', dist, path };
 }
+
+export function getEnemyExitDistance(
+  enemy: { x: number; y: number; flying?: boolean },
+  distField: number[][] | null
+): number {
+  const euclid = Math.hypot(EXIT.c + 0.5 - enemy.x, EXIT.r + 0.5 - enemy.y);
+  if (enemy.flying) return euclid;
+  const ec = Math.max(0, Math.min(COLS - 1, Math.floor(enemy.x)));
+  const er = Math.max(0, Math.min(ROWS - 1, Math.floor(enemy.y)));
+  const bfsDist = distField?.[er]?.[ec];
+  return Number.isFinite(bfsDist) ? (bfsDist as number) : euclid + COLS * ROWS;
+}

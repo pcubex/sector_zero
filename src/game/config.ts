@@ -537,9 +537,14 @@ const SECTOR_POWER_NODES: Record<number, readonly { c: number; r: number }[]> = 
   0: [{ c: 2, r: 4 }, { c: 5, r: 7 }],
   1: [{ c: 2, r: 5 }, { c: 5, r: 5 }],
   2: [{ c: 3, r: 3 }, { c: 4, r: 7 }],
-  3: [{ c: 1, r: 5 }, { c: 6, r: 5 }],
+  3: [{ c: 1, r: 5 }, { c: 8, r: 5 }],
   4: [{ c: 2, r: 3 }, { c: 5, r: 7 }],
   5: [{ c: 3, r: 4 }, { c: 4, r: 6 }],
+  6: [{ c: 5, r: 4 }, { c: 5, r: 8 }],
+  7: [{ c: 3, r: 7 }, { c: 6, r: 7 }],
+  8: [{ c: 2, r: 6 }, { c: 7, r: 8 }],
+  9: [{ c: 3, r: 5 }, { c: 6, r: 9 }],
+  10: [{ c: 4, r: 5 }, { c: 5, r: 9 }],
 };
 
 export function getPowerNodes(sectorId: number): readonly { c: number; r: number }[] {
@@ -699,6 +704,7 @@ export function makeEnemySpec(kind: EnemyKind, wave: number, hpScale: number): E
     flying: !!base.flying,
   };
   if (kind === 'armored') spec.armor = 4 + Math.floor(wave / 3);
+  if (kind === 'burrower') spec.armor = 3 + Math.floor(wave / 4);
   if (kind === 'juggernaut') spec.armor = 8 + Math.floor(wave / 2);
   if (kind === 'regen') spec.regen = 0.05;
   if (kind === 'medic') spec.heal = 0.06;

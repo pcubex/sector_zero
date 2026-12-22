@@ -9,6 +9,7 @@ import {
   EMP_COOLDOWN_SEC,
   EMP_FREEZE_SEC,
   POWER_NODE_RATE_MUL,
+  TARGET_PRIORITIES,
   getAdjacencyBuffs,
   getTowerSellValue,
   getTowerStats,
@@ -19,7 +20,7 @@ import {
 } from './config.ts';
 import { SECTORS, createGridForSector, getSectorConfig } from './levels.ts';
 import { initLang, onLangChange, t as tr, toggleLang, towerShort } from './i18n.ts';
-import { checkPlacement, computeDistanceField, reconstructPath } from './pathfinding.ts';
+import { checkPlacement, computeDistanceField, getEnemyExitDistance, reconstructPath } from './pathfinding.ts';
 import { createCanvasLayout, renderCanvas, resizeCanvas, screenToGrid } from './renderer.ts';
 import {
   BASE_ELEMENTS,
@@ -619,6 +620,7 @@ export function bootGame(): void {
           type: t.type,
           level: t.level,
           isTemp: !!t.isTemp,
+          priority: t.priority ?? 'first',
         })),
         draftQueue: state.draftQueue,
         draftIndex: state.draftIndex,
@@ -651,7 +653,8 @@ export function bootGame(): void {
     state.spawnTimer = 0;
     state.projectiles = [];
     state.effects = [];
-    state.drawerOpen = false;
+    state.empCooldown = 0;
+    closeDrawer();
     for (let i = 0; i < MAX_PARTICLES; i++) particlePool[i].active = false;
     for (let i = 0; i < MAX_FLOATING_TEXT; i++) floatPool[i].active = false;
     refreshPath();
@@ -676,6 +679,7 @@ export function bootGame(): void {
       level: t.level || 1,
       isTemp: !!t.isTemp,
       cooldown: 0,
+      priority: t.priority && TARGET_PRIORITIES.includes(t.priority) ? t.priority : 'first',
       angle: -Math.PI / 2,
       targetAngle: -Math.PI / 2,
       recoil: 0,
@@ -695,7 +699,8 @@ export function bootGame(): void {
     state.spawnTimer = 0;
     state.projectiles = [];
     state.effects = [];
-    state.drawerOpen = false;
+    state.empCooldown = 0;
+    closeDrawer();
     refreshPath();
     setScreen('playing');
     updateUI();
@@ -847,8 +852,17 @@ export function bootGame(): void {
   function handleEmpPulse(): void {
     if (state.phase !== 'WAVE_COMBAT') return;
     if ((state.empCooldown ?? 0) > 0) return;
-    if (state.enemies.length === 0) return;
+    if (!state.enemies.some((e) => !e.dead)) return;
     state.empCooldown = EMP_COOLDOWN_SEC;
+    state.effects.push({
+      type: 'ring',
+      x: COLS / 2,
+      y: ROWS / 2,
+      maxRadius: Math.hypot(COLS / 2, ROWS / 2),
+      color: '#38bdf8',
+      life: 0.45,
+      maxLife: 0.45,
+    });
     for (let i = 0; i < state.enemies.length; i++) {
       const e = state.enemies[i];
       if (e.dead) continue;
@@ -1081,13 +1095,15 @@ export function bootGame(): void {
   }
 
   function enemyExitDist(enemy: Enemy): number {
-    const ec = Math.max(0, Math.min(COLS - 1, Math.floor(enemy.x)));
-    const er = Math.max(0, Math.min(ROWS - 1, Math.floor(enemy.y)));
-    return state.distField && state.distField[er] ? state.distField[er][ec] : Infinity;
+    return getEnemyExitDistance(enemy, state.distField);
   }
 
-  function fireTower(tower: Tower, targetsInRange: Enemy[]): void {
-    const stats = getTowerStats(tower.type, tower.level);
+  function fireTower(tower: Tower, targetsInRange: Enemy[], dmgMul = 1): void {
+    const baseStats = getTowerStats(tower.type, tower.level);
+    const stats: TowerStats =
+      dmgMul > 1
+        ? { ...baseStats, damage: Math.round(baseStats.damage * dmgMul) }
+        : baseStats;
     const primary = targetsInRange[0];
     const tx = tower.c + 0.5;
     const ty = tower.r + 0.5;
@@ -1397,12 +1413,15 @@ export function bootGame(): void {
     }
 
     if ((state.empCooldown ?? 0) > 0) {
+      const prevEmpSec = Math.ceil(state.empCooldown ?? 0);
       state.empCooldown = Math.max(0, (state.empCooldown ?? 0) - simDt);
+      if (Math.ceil(state.empCooldown) !== prevEmpSec) {
+        updateUI();
+      }
     }
     for (let i = 0; i < state.towers.length; i++) {
       const t = state.towers[i];
       if (t.isTemp) continue;
-    state.empCooldown = Math.max(0, state.empCooldown ?? 0);
       if ((t.recoil ?? 0) > 0) t.recoil = Math.max(0, (t.recoil ?? 0) - simDt * 5.5);
       if ((t.muzzleFlash ?? 0) > 0) t.muzzleFlash = Math.max(0, (t.muzzleFlash ?? 0) - simDt);
       if ((t.fireAnimTimer ?? 0) > 0) t.fireAnimTimer = Math.max(0, (t.fireAnimTimer ?? 0) - simDt);
@@ -1449,7 +1468,7 @@ export function bootGame(): void {
           const buffs = getAdjacencyBuffs(t, state.towers);
           const mut = getWaveMutator(state.wave);
           const nodeMul = isPowerNode(state.sectorId, t.c, t.r) ? POWER_NODE_RATE_MUL : 1;
-          fireTower(t, inRange);
+          fireTower(t, inRange, buffs.dmgMul);
           t.cooldown = 1 / (stats.fireRate * buffs.rateMul * mut.towerRateMul * nodeMul);
         }
       }
@@ -1516,10 +1535,7 @@ export function bootGame(): void {
       state.draftQueue = rollDraftQueue();
       state.draftIndex = 0;
       state.projectiles = [];
-      if ((state.empCooldown ?? 0) > 0) {
-      state.empCooldown = Math.max(0, (state.empCooldown ?? 0) - simDt);
-    }
-    for (let i = 0; i < state.towers.length; i++) {
+      for (let i = 0; i < state.towers.length; i++) {
         state.towers[i].fireAnimTimer = 0;
         state.towers[i].muzzleFlash = 0;
         state.towers[i].recoil = 0;
@@ -1537,6 +1553,7 @@ export function bootGame(): void {
   // ------------------------------------------------------------------
   const handleResize = (): void => {
     resizeCanvas(dom.canvasWrap, dom.canvas, dom.ctx, layout);
+    renderCanvas(dom.ctx, layout, state, particlePool, floatPool, dom.fontSans);
   };
   if (typeof ResizeObserver !== 'undefined') {
     const ro = new ResizeObserver(handleResize);
@@ -1575,6 +1592,7 @@ export function bootGame(): void {
 
   dom.btnMenu.addEventListener('click', () => {
     if (state.screen === 'playing') {
+      if (state.drawerOpen) closeDrawer();
       saveMissionState();
       setScreen('paused');
       haptic('light');
@@ -1763,11 +1781,13 @@ export function bootGame(): void {
     const card = e.target instanceof Element ? e.target.closest('[data-sector]') : null;
     if (!card) return;
     const id = parseInt(card.getAttribute('data-sector') || '1', 10);
+    audio.unlock();
     haptic('medium');
     startSector(id);
   });
 
   dom.btnResumeMission.addEventListener('click', () => {
+    audio.unlock();
     haptic('medium');
     const saved = loadSavedMission();
     if (saved) resumeSavedMission(saved);
@@ -1775,6 +1795,7 @@ export function bootGame(): void {
   });
 
   dom.btnEndlessMode.addEventListener('click', () => {
+    audio.unlock();
     haptic('medium');
     startSector(0);
   });
@@ -1821,14 +1842,38 @@ export function bootGame(): void {
   });
 
   window.addEventListener('keydown', (e) => {
+    const codexOpen = dom.codexModal.classList.contains('visible');
+    const settingsOpen = dom.settingsModal.classList.contains('visible');
+    if (e.key === 'Escape') {
+      if (codexOpen) {
+        closeCodex();
+        return;
+      }
+      if (settingsOpen) {
+        closeSettings();
+        return;
+      }
+      if (state.drawerOpen) {
+        closeDrawer();
+      } else if (state.screen === 'playing') {
+        setScreen('paused');
+      } else if (state.screen === 'paused') {
+        setScreen('playing');
+      }
+      return;
+    }
+    if (codexOpen || settingsOpen) return;
+
     if (state.screen === 'title' && (e.key === 'Enter' || e.key === ' ')) {
+      if (document.activeElement instanceof HTMLButtonElement) return;
       e.preventDefault();
+      audio.unlock();
       const saved = loadSavedMission();
       if (saved) resumeSavedMission(saved);
       else startSector(1);
       return;
     }
-    if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') {
+    if (e.key === 'p' || e.key === 'P') {
       if (state.drawerOpen) {
         closeDrawer();
       } else if (state.screen === 'playing') {

@@ -27,6 +27,7 @@ import {
   towerRole,
   towerShort,
   translateReason,
+  type TKey,
 } from './i18n.ts';
 import { getTowerSvg } from './renderer.ts';
 import {
@@ -69,6 +70,7 @@ export interface GameDOM {
   inspectorIcon: HTMLElement;
   inspectorTitle: HTMLElement;
   inspectorSub: HTMLElement;
+  inspectorActions: HTMLElement;
   btnInspectorAction: HTMLButtonElement;
   btnInspectorPrio: HTMLButtonElement;
   btnInspectorSell: HTMLButtonElement;
@@ -175,6 +177,7 @@ export function queryGameDOM(): GameDOM {
     inspectorIcon: byId('inspector-icon'),
     inspectorTitle: byId('inspector-title'),
     inspectorSub: byId('inspector-sub'),
+    inspectorActions: byId('inspector-actions'),
     btnInspectorAction: byId<HTMLButtonElement>('btn-inspector-action'),
     btnInspectorPrio: byId<HTMLButtonElement>('btn-inspector-prio'),
     btnInspectorSell: byId<HTMLButtonElement>('btn-inspector-sell'),
@@ -365,7 +368,7 @@ export function renderCodexModal(dom: GameDOM, tab: CodexTab): void {
           ${getTowerSvg(id, 32)}
           <div class="codex-item-meta">
             <div class="codex-item-title">${towerName(id)} ${targetBadgeHtml(def.targets)}</div>
-            <div class="codex-item-sub">${def.damage} ${t('unit.dmg')} · ${def.fireRate}/s · RNG ${def.range}</div>
+            <div class="codex-item-sub">${def.damage} ${t('unit.dmg')} · ${def.fireRate}/${t('unit.sec')} · ${t('unit.rng')} ${def.range}</div>
             <div class="codex-item-desc">${towerRole(id)}</div>
           </div>
         </div>
@@ -380,7 +383,7 @@ export function renderCodexModal(dom: GameDOM, tab: CodexTab): void {
           ${getTowerSvg(id, 32)}
           <div class="codex-item-meta">
             <div class="codex-item-title">${towerName(id)} ${targetBadgeHtml(def.targets)}</div>
-            <div class="codex-item-sub">${towerShort(a)} + ${towerShort(b)} · ${def.damage} ${t('unit.dmg')} · ${def.fireRate}/s</div>
+            <div class="codex-item-sub">${towerShort(a)} + ${towerShort(b)} · ${def.damage} ${t('unit.dmg')} · ${def.fireRate}/${t('unit.sec')}</div>
             <div class="codex-item-desc">${towerRole(id)}</div>
           </div>
         </div>
@@ -399,7 +402,7 @@ export function renderCodexModal(dom: GameDOM, tab: CodexTab): void {
           <div class="codex-swatch" style="background:${ENEMY_COLORS[kind]};">${isFly ? '▲' : '●'}</div>
           <div class="codex-item-meta">
             <div class="codex-item-title">${enemyName(kind)} ${modeBadge}</div>
-            <div class="codex-item-sub">HP ${st.hp} · SPD ${st.speed} · +${st.reward}${t('unit.gold')}${unlockTag}</div>
+            <div class="codex-item-sub">HP ${st.hp} · ${t('unit.spd')} ${st.speed} · +${st.reward}${t('unit.gold')}${unlockTag}</div>
             <div class="codex-item-desc">${enemyDesc(kind)}</div>
           </div>
         </div>
@@ -574,6 +577,7 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
   dom.phaseSub.classList.remove('phase-air-warn');
   const nextIsAir = isAirWave(state.wave, state.sectorId);
 
+  dom.phaseSub.title = '';
   if (state.phase === 'BUILD_DRAFT') {
     const nextEl = state.draftQueue[state.draftIndex] || 'plasma';
     dom.phaseText.textContent = t('phase.drop', { i: state.draftIndex + 1, n: PODS_PER_DRAFT });
@@ -583,14 +587,22 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
     dom.phaseSub.textContent = t('phase.selectSub', { n: PODS_PER_DRAFT - 1 });
   } else if (state.phase === 'BUILD_READY') {
     dom.phaseText.textContent = t('phase.ready', { code: sec.code, n: state.wave });
-    if (nextIsAir) {
+    const mut = getWaveMutator(state.wave);
+    if (nextIsAir && mut.id !== 'none') {
+      dom.phaseSub.textContent = `▲ ${t('phase.airWarn')} · ${t(`mut.${mut.id}.short` as TKey)}`;
+      dom.phaseSub.title = t(`mut.${mut.id}` as TKey);
+      dom.phaseSub.classList.add('phase-air-warn');
+    } else if (nextIsAir) {
       dom.phaseSub.textContent = `▲ ${t('phase.airWarn')}`;
       dom.phaseSub.classList.add('phase-air-warn');
     } else {
       const steps = Math.max(0, state.currentPath.length - 1);
-      const mut = getWaveMutator(state.wave);
-      dom.phaseSub.textContent =
-        mut.id !== 'none' ? t(`mut.${mut.id}`) : tn('phase.route', steps);
+      if (mut.id !== 'none') {
+        dom.phaseSub.textContent = t(`mut.${mut.id}` as TKey);
+        dom.phaseSub.title = t(`mut.${mut.id}` as TKey);
+      } else {
+        dom.phaseSub.textContent = tn('phase.route', steps);
+      }
     }
   } else if (state.phase === 'WAVE_COMBAT') {
     const alive = state.enemies.filter((e) => !e.dead).length + state.spawnQueue.length;
@@ -613,6 +625,7 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
     dom.btnRecipes.classList.remove('has-fusions');
   }
 
+  dom.inspectorActions.style.display = 'none';
   dom.btnInspectorAction.style.display = 'none';
   dom.btnInspectorAction.className = 'inspector-action-btn';
   dom.btnInspectorPrio.style.display = 'none';
@@ -656,6 +669,7 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
       dom.btnPrimaryCta.classList.add('cta-keep');
       dom.btnPrimaryCta.textContent = t('cta.deploy', { name: towerShort(selTower.type).toUpperCase() });
     } else if (!selTower.isTemp) {
+      dom.inspectorActions.style.display = 'flex';
       if (stats.nextUpgradeCost !== null) {
         dom.btnInspectorAction.style.display = 'inline-flex';
         dom.btnInspectorAction.textContent = t('btn.upgrade', { n: stats.nextUpgradeCost });
@@ -673,12 +687,12 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
         dom.btnInspectorSell.textContent = t('btn.sell', { n: getTowerSellValue(selTower) });
       }
       dom.btnInspectorPrio.style.display = 'inline-flex';
-      dom.btnInspectorPrio.textContent = t(`prio.${selTower.priority ?? 'first'}`);
+      dom.btnInspectorPrio.textContent = t(`prio.${selTower.priority ?? 'first'}` as TKey);
       const adj = getAdjacencyBuffs(selTower, state.towers);
       const buffParts: string[] = [];
-      if (adj.dmgMul > 1) buffParts.push(`+${Math.round((adj.dmgMul - 1) * 100)}% DMG`);
-      if (adj.rateMul > 1) buffParts.push(`+${Math.round((adj.rateMul - 1) * 100)}% SPD`);
-      if (isPowerNode(state.sectorId, selTower.c, selTower.r)) buffParts.push('⚡ +20% SPD');
+      if (adj.dmgMul > 1) buffParts.push(`+${Math.round((adj.dmgMul - 1) * 100)}% ${t('unit.dmg')}`);
+      if (adj.rateMul > 1) buffParts.push(`+${Math.round((adj.rateMul - 1) * 100)}% ${t('unit.spd')}`);
+      if (isPowerNode(state.sectorId, selTower.c, selTower.r)) buffParts.push(`⚡ +20% ${t('unit.spd')}`);
       if (buffParts.length > 0) {
         dom.inspectorSub.textContent += ` · ${buffParts.join(' · ')}`;
       }
@@ -691,6 +705,7 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
     dom.inspectorTitle.textContent = t('wall.title');
     dom.inspectorSub.textContent = t('wall.sub');
     if (state.phase !== 'WAVE_COMBAT') {
+      dom.inspectorActions.style.display = 'flex';
       dom.btnInspectorAction.style.display = 'inline-flex';
       dom.btnInspectorAction.textContent = t('btn.salvage', { n: WALL_REMOVE_COST });
       dom.btnInspectorAction.disabled = state.gold < WALL_REMOVE_COST;
