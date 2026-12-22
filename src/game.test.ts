@@ -1,15 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CAMPAIGN_KEY,
   CELL_OBSTACLE,
   CELL_TOWER,
   CELL_WALL,
   COLS,
   EXIT,
+  LEGACY_CAMPAIGN_KEY,
+  LEGACY_MISSION_SAVE_KEY,
+  MISSION_SAVE_KEY,
   ROWS,
   SPAWN,
+  type SavedMission,
   type Tower,
 } from './game/types.ts';
+import {
+  loadCampaignData,
+  loadSavedMission,
+  resetAllProgress,
+  saveCampaignStar,
+  saveEndlessBest,
+  writeSavedMission,
+  type StorageLike,
+} from './game/storage.ts';
 import {
   applyFusion,
   buildWaveQueue,
@@ -307,4 +321,76 @@ test('getEnemyExitDistance returns finite Euclidean distance for flyers and BFS 
   const groundFallback = getEnemyExitDistance({ x: 3.5, y: 6.5, flying: false }, dist);
   assert.ok(Number.isFinite(groundFallback));
   assert.ok(groundFallback > COLS * ROWS);
+});
+
+test('storage module handles campaign stars, endless best, mission priority, legacy migration, and reset', () => {
+  const createMemStorage = (): StorageLike & { data: Map<string, string> } => {
+    const data = new Map<string, string>();
+    return {
+      data,
+      getItem: (k) => data.get(k) ?? null,
+      setItem: (k, v) => {
+        data.set(k, v);
+      },
+      removeItem: (k) => {
+        data.delete(k);
+      },
+    };
+  };
+
+  const mem = createMemStorage();
+  assert.deepEqual(loadCampaignData(mem), { stars: {}, endlessBest: 1 });
+
+  // Campaign stars keep maximum and ignore sector 0
+  saveCampaignStar(0, 3, mem);
+  saveCampaignStar(2, 2, mem);
+  saveCampaignStar(2, 1, mem);
+  saveCampaignStar(2, 3, mem);
+  assert.deepEqual(loadCampaignData(mem).stars, { 2: 3 });
+
+  saveEndlessBest(4, mem);
+  saveEndlessBest(2, mem);
+  saveEndlessBest(9, mem);
+  assert.equal(loadCampaignData(mem).endlessBest, 9);
+
+  // Mission save/load preserves tower priority and rejects dead saves
+  const sampleMission: SavedMission = {
+    sectorId: 3,
+    phase: 'BUILD_READY',
+    wave: 5,
+    lives: 18,
+    gold: 75,
+    kills: 40,
+    speed: 2,
+    grid: createGridForSector(3),
+    towers: [{ c: 2, r: 4, type: 'laser', level: 2, isTemp: false, priority: 'strong' }],
+    draftQueue: ['plasma', 'cryo', 'mortar', 'gatling', 'laser'],
+    draftIndex: 5,
+  };
+  writeSavedMission(sampleMission, mem);
+  const loaded = loadSavedMission(mem);
+  assert.ok(loaded);
+  assert.equal(loaded.towers[0].priority, 'strong');
+
+  writeSavedMission({ ...sampleMission, lives: 0 }, mem);
+  assert.equal(loadSavedMission(mem), null);
+
+  // Legacy key migration
+  const legacyMem = createMemStorage();
+  legacyMem.setItem(LEGACY_CAMPAIGN_KEY, JSON.stringify({ stars: { 1: 3 }, endlessBest: 12 }));
+  legacyMem.setItem(LEGACY_MISSION_SAVE_KEY, JSON.stringify(sampleMission));
+  const migratedCampaign = loadCampaignData(legacyMem);
+  assert.deepEqual(migratedCampaign, { stars: { 1: 3 }, endlessBest: 12 });
+  assert.equal(legacyMem.getItem(LEGACY_CAMPAIGN_KEY), null);
+  assert.ok(legacyMem.getItem(CAMPAIGN_KEY));
+
+  const migratedMission = loadSavedMission(legacyMem);
+  assert.ok(migratedMission);
+  assert.equal(migratedMission.sectorId, 3);
+  assert.equal(legacyMem.getItem(LEGACY_MISSION_SAVE_KEY), null);
+  assert.ok(legacyMem.getItem(MISSION_SAVE_KEY));
+
+  resetAllProgress(legacyMem);
+  assert.equal(legacyMem.getItem(CAMPAIGN_KEY), null);
+  assert.equal(legacyMem.getItem(MISSION_SAVE_KEY), null);
 });

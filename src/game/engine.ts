@@ -22,9 +22,19 @@ import { SECTORS, createGridForSector, getSectorConfig } from './levels.ts';
 import { initLang, onLangChange, t as tr, toggleLang, towerShort } from './i18n.ts';
 import { checkPlacement, computeDistanceField, getEnemyExitDistance, reconstructPath } from './pathfinding.ts';
 import { createCanvasLayout, renderCanvas, resizeCanvas, screenToGrid } from './renderer.ts';
+import { createAudioController } from './audio.ts';
+import {
+  clearSavedMission,
+  loadCampaignData,
+  loadSavedMission,
+  resetAllProgress,
+  saveCampaignStar,
+  saveEndlessBest,
+  writeSavedMission,
+} from './storage.ts';
+import { createTelegramBridge } from './telegram.ts';
 import {
   BASE_ELEMENTS,
-  CAMPAIGN_KEY,
   CELL_EMPTY,
   CELL_OBSTACLE,
   CELL_TEMP,
@@ -34,19 +44,12 @@ import {
   EXIT,
   MAX_FLOATING_TEXT,
   MAX_LIVES,
-  LEGACY_CAMPAIGN_KEY,
-  LEGACY_MISSION_SAVE_KEY,
   MAX_PARTICLES,
-  BGM_MUTE_KEY,
-  MISSION_SAVE_KEY,
-  MUTE_KEY,
-  SFX_MUTE_KEY,
   PODS_PER_DRAFT,
   ROWS,
   SPAWN,
   WALL_REMOVE_COST,
   type BaseElement,
-  type CampaignData,
   type Enemy,
   type EnemySpec,
   type FloatingText,
@@ -57,7 +60,6 @@ import {
   type Particle,
   type SavedMission,
   type Tower,
-  type TowerId,
   type TowerStats,
 } from './types.ts';
 import {
@@ -79,24 +81,8 @@ import {
   type GameDOM,
 } from './ui.ts';
 
-interface TelegramHapticFeedback {
-  notificationOccurred(kind: 'error' | 'success' | 'warning'): void;
-  impactOccurred(style: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft'): void;
-}
-
-interface TelegramWebApp {
-  ready(): void;
-  expand(): void;
-  disableVerticalSwipes?: () => void;
-  setHeaderColor?: (color: string) => void;
-  setBackgroundColor?: (color: string) => void;
-  HapticFeedback?: TelegramHapticFeedback;
-}
-
 declare global {
   interface Window {
-    Telegram?: { WebApp?: TelegramWebApp };
-    webkitAudioContext?: typeof AudioContext;
     __SECTOR_ZERO__?: {
       getState: () => {
         screen: GameScreen;
@@ -114,330 +100,6 @@ declare global {
   }
 }
 
-type HapticKind = 'error' | 'success' | 'warning' | 'light' | 'medium' | 'heavy';
-
-// ------------------------------------------------------------------
-// Telegram Mini App Integration & Procedural Web Audio
-// ------------------------------------------------------------------
-function initTelegram(): TelegramWebApp | null {
-  const tg = window.Telegram?.WebApp ?? null;
-  try {
-    if (tg) {
-      tg.ready();
-      tg.expand();
-      if (typeof tg.disableVerticalSwipes === 'function') tg.disableVerticalSwipes();
-      if (typeof tg.setHeaderColor === 'function') tg.setHeaderColor('#0d1116');
-      if (typeof tg.setBackgroundColor === 'function') tg.setBackgroundColor('#0d1116');
-    }
-  } catch (_err) {
-    // Safe fallback outside Telegram
-  }
-  return tg;
-}
-
-function createAudioController() {
-  let bgmMuted = false;
-  let sfxMuted = false;
-  try {
-    const legacy = localStorage.getItem(MUTE_KEY);
-    const savedBgm = localStorage.getItem(BGM_MUTE_KEY);
-    const savedSfx = localStorage.getItem(SFX_MUTE_KEY);
-    bgmMuted = savedBgm !== null ? savedBgm === '1' : legacy === '1';
-    sfxMuted = savedSfx !== null ? savedSfx === '1' : legacy === '1';
-  } catch (_err) {
-    bgmMuted = false;
-    sfxMuted = false;
-  }
-
-  const bgm = new Audio('./assets/audio/sector_bgm.mp3');
-  bgm.loop = true;
-  bgm.volume = 0.22;
-
-  const audioState: { ctx: AudioContext | null; bgmMuted: boolean; sfxMuted: boolean } = {
-    ctx: null,
-    bgmMuted,
-    sfxMuted,
-  };
-
-  const syncBgm = (): void => {
-    if (audioState.bgmMuted) {
-      bgm.pause();
-    } else if (bgm.paused) {
-      bgm.play().catch(() => {});
-    }
-  };
-
-  function ensureCtx(): AudioContext | null {
-    try {
-      if (!audioState.ctx) {
-        const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (!Ctx) return null;
-        audioState.ctx = new Ctx();
-      }
-      if (audioState.ctx.state === 'suspended') {
-        audioState.ctx.resume().catch(() => {});
-      }
-      syncBgm();
-      return audioState.ctx;
-    } catch (_err) {
-      return null;
-    }
-  }
-
-  function playTone(
-    freq: number,
-    dur: number,
-    type: OscillatorType = 'triangle',
-    gainVal = 0.05,
-    slideFreq?: number
-  ): void {
-    if (audioState.sfxMuted) return;
-    const ctx = ensureCtx();
-    if (!ctx) return;
-    try {
-      const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, now);
-      if (slideFreq) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideFreq), now + dur);
-      gain.gain.setValueAtTime(gainVal, now);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + dur + 0.01);
-    } catch (_err) {
-      // Ignore
-    }
-  }
-
-  function persistAudio(): void {
-    try {
-      localStorage.setItem(BGM_MUTE_KEY, audioState.bgmMuted ? '1' : '0');
-      localStorage.setItem(SFX_MUTE_KEY, audioState.sfxMuted ? '1' : '0');
-      localStorage.setItem(MUTE_KEY, audioState.bgmMuted && audioState.sfxMuted ? '1' : '0');
-    } catch (_err) {
-      // Ignore
-    }
-  }
-
-  return {
-    get bgmMuted(): boolean {
-      return audioState.bgmMuted;
-    },
-    get sfxMuted(): boolean {
-      return audioState.sfxMuted;
-    },
-    get muted(): boolean {
-      return audioState.bgmMuted && audioState.sfxMuted;
-    },
-    unlock(): void {
-      ensureCtx();
-    },
-    toggleBgm(): boolean {
-      audioState.bgmMuted = !audioState.bgmMuted;
-      persistAudio();
-      syncBgm();
-      return audioState.bgmMuted;
-    },
-    toggleSfx(): boolean {
-      audioState.sfxMuted = !audioState.sfxMuted;
-      persistAudio();
-      return audioState.sfxMuted;
-    },
-    toggleMute(): boolean {
-      const next = !(audioState.bgmMuted && audioState.sfxMuted);
-      audioState.bgmMuted = next;
-      audioState.sfxMuted = next;
-      persistAudio();
-      syncBgm();
-      return next;
-    },
-    sfxPlace(): void {
-      playTone(250, 0.08, 'square', 0.04, 165);
-    },
-    sfxSalvage(): void {
-      playTone(190, 0.09, 'sawtooth', 0.04, 110);
-      setTimeout(() => playTone(320, 0.06, 'triangle', 0.025, 220), 40);
-    },
-    sfxSell(): void {
-      playTone(587, 0.07, 'triangle', 0.05, 784);
-      setTimeout(() => playTone(880, 0.11, 'sine', 0.055, 1175), 55);
-    },
-    sfxEmp(): void {
-      playTone(680, 0.24, 'sawtooth', 0.07, 90);
-      setTimeout(() => playTone(240, 0.28, 'sine', 0.06, 55), 80);
-    },
-    sfxClick(): void {
-      playTone(520, 0.04, 'triangle', 0.035, 620);
-    },
-    sfxError(): void {
-      playTone(150, 0.14, 'sawtooth', 0.05, 95);
-    },
-    sfxKeep(): void {
-      playTone(420, 0.11, 'triangle', 0.06, 660);
-    },
-    sfxUpgrade(): void {
-      playTone(392, 0.08, 'triangle', 0.05, 523);
-      setTimeout(() => playTone(587, 0.12, 'triangle', 0.055, 784), 60);
-    },
-    sfxFuse(): void {
-      playTone(340, 0.12, 'sawtooth', 0.05, 560);
-      setTimeout(() => playTone(560, 0.16, 'triangle', 0.06, 840), 75);
-      setTimeout(() => playTone(880, 0.14, 'sine', 0.04, 1175), 145);
-    },
-    sfxWaveStart(air: boolean, boss: boolean): void {
-      if (boss) {
-        playTone(110, 0.42, 'sawtooth', 0.065, 82);
-        setTimeout(() => playTone(138, 0.36, 'sawtooth', 0.05, 98), 180);
-      } else if (air) {
-        playTone(540, 0.14, 'sawtooth', 0.045, 760);
-        setTimeout(() => playTone(760, 0.14, 'sawtooth', 0.045, 540), 150);
-        setTimeout(() => playTone(540, 0.16, 'sawtooth', 0.045, 780), 310);
-      } else {
-        playTone(220, 0.14, 'triangle', 0.05, 330);
-        setTimeout(() => playTone(330, 0.16, 'triangle', 0.05, 440), 90);
-      }
-    },
-    sfxEnemyDie(heavy: boolean): void {
-      const base = heavy ? 140 : 280;
-      playTone(base * (0.9 + Math.random() * 0.2), heavy ? 0.12 : 0.06, 'sawtooth', 0.022, 65);
-    },
-    sfxLifeLost(): void {
-      playTone(165, 0.18, 'sawtooth', 0.06, 82);
-    },
-    sfxWaveClear(): void {
-      playTone(440, 0.12, 'triangle', 0.06, 587);
-      setTimeout(() => playTone(587, 0.18, 'triangle', 0.06, 880), 90);
-    },
-    sfxVictory(): void {
-      playTone(392, 0.14, 'triangle', 0.06, 440);
-      setTimeout(() => playTone(523, 0.16, 'triangle', 0.065, 587), 120);
-      setTimeout(() => playTone(659, 0.28, 'triangle', 0.07, 784), 250);
-    },
-    sfxDefeat(): void {
-      playTone(260, 0.22, 'sawtooth', 0.055, 196);
-      setTimeout(() => playTone(196, 0.26, 'sawtooth', 0.055, 130), 190);
-      setTimeout(() => playTone(130, 0.36, 'sawtooth', 0.05, 75), 390);
-    },
-    sfxShot(element: TowerId): void {
-      const base =
-        element === 'laser' || element === 'ion_beam'
-          ? 780
-          : element === 'frost_shard'
-          ? 920
-          : element === 'sam' || element === 'sky_shield'
-          ? 520
-          : element === 'orbital_strike'
-          ? 160
-          : element === 'plasma' || element === 'napalm_siege'
-          ? 280
-          : element === 'gatling' || element === 'tesla_coil' || element === 'railgun'
-          ? 640
-          : element === 'cryo' || element === 'acid_mist'
-          ? 480
-          : 190;
-      const jitter = 0.92 + Math.random() * 0.16;
-      const waveType: OscillatorType =
-        element === 'laser' || element === 'ion_beam' || element === 'frost_shard'
-          ? 'sine'
-          : 'sawtooth';
-      playTone(base * jitter, 0.055, waveType, 0.019, base * 0.52);
-    },
-  };
-}
-
-// ------------------------------------------------------------------
-// Persistence (Campaign Progress + Active Mission Auto-Save)
-// ------------------------------------------------------------------
-function loadCampaignData(): CampaignData {
-  try {
-    let raw = localStorage.getItem(CAMPAIGN_KEY);
-    if (!raw) {
-      raw = localStorage.getItem(LEGACY_CAMPAIGN_KEY);
-      if (raw) {
-        localStorage.setItem(CAMPAIGN_KEY, raw);
-        localStorage.removeItem(LEGACY_CAMPAIGN_KEY);
-      }
-    }
-    if (!raw) return { stars: {}, endlessBest: 1 };
-    const parsed = JSON.parse(raw) as Partial<CampaignData>;
-    return {
-      stars: parsed.stars || {},
-      endlessBest: Number.isFinite(parsed.endlessBest) ? (parsed.endlessBest as number) : 1,
-    };
-  } catch (_err) {
-    return { stars: {}, endlessBest: 1 };
-  }
-}
-
-function saveCampaignStar(sectorId: number, starsEarned: number): void {
-  if (!sectorId || sectorId <= 0) return;
-  try {
-    const data = loadCampaignData();
-    const prev = data.stars[sectorId] || 0;
-    if (starsEarned > prev) {
-      data.stars[sectorId] = starsEarned;
-      localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(data));
-    }
-  } catch (_err) {
-    // Ignore
-  }
-}
-
-function saveEndlessBest(wave: number): void {
-  try {
-    const data = loadCampaignData();
-    if (wave > data.endlessBest) {
-      data.endlessBest = wave;
-      localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(data));
-    }
-  } catch (_err) {
-    // Ignore
-  }
-}
-
-function loadSavedMission(): SavedMission | null {
-  try {
-    let raw = localStorage.getItem(MISSION_SAVE_KEY);
-    if (!raw) {
-      raw = localStorage.getItem(LEGACY_MISSION_SAVE_KEY);
-      if (raw) {
-        localStorage.setItem(MISSION_SAVE_KEY, raw);
-        localStorage.removeItem(LEGACY_MISSION_SAVE_KEY);
-      }
-    }
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as SavedMission;
-    if (!parsed || !Array.isArray(parsed.grid) || parsed.grid.length !== ROWS) return null;
-    if (parsed.lives <= 0) return null;
-    return parsed;
-  } catch (_err) {
-    return null;
-  }
-}
-
-function resetAllProgress(): void {
-  try {
-    localStorage.removeItem(CAMPAIGN_KEY);
-    localStorage.removeItem(LEGACY_CAMPAIGN_KEY);
-    localStorage.removeItem(MISSION_SAVE_KEY);
-    localStorage.removeItem(LEGACY_MISSION_SAVE_KEY);
-  } catch (_err) {
-    // Ignore
-  }
-}
-
-function clearSavedMission(): void {
-  try {
-    localStorage.removeItem(MISSION_SAVE_KEY);
-    localStorage.removeItem(LEGACY_MISSION_SAVE_KEY);
-  } catch (_err) {
-    // Ignore
-  }
-}
-
 function rollDraftQueue(): BaseElement[] {
   const q: BaseElement[] = [];
   for (let i = 0; i < PODS_PER_DRAFT; i++) {
@@ -450,31 +112,11 @@ function rollDraftQueue(): BaseElement[] {
 // Game Boot & Engine Loop
 // ------------------------------------------------------------------
 export function bootGame(): void {
-  const tg = initTelegram();
+  const { haptic } = createTelegramBridge();
   initLang();
   const audio = createAudioController();
   const dom: GameDOM = queryGameDOM();
   const layout = createCanvasLayout();
-
-  function haptic(kind: HapticKind): void {
-    try {
-      const hf = tg?.HapticFeedback;
-      if (!hf) {
-        // PWA / plain browser fallback (Android; iOS Safari ignores vibrate)
-        if (typeof navigator.vibrate === 'function') {
-          navigator.vibrate(kind === 'heavy' || kind === 'error' ? 30 : kind === 'medium' ? 18 : 8);
-        }
-        return;
-      }
-      if (kind === 'error' || kind === 'success' || kind === 'warning') {
-        hf.notificationOccurred(kind);
-      } else {
-        hf.impactOccurred(kind || 'light');
-      }
-    } catch (_err) {
-      // Ignore
-    }
-  }
 
   // Pooled particles & floating text
   const particlePool: Particle[] = [];
@@ -604,31 +246,27 @@ export function bootGame(): void {
   function saveMissionState(): void {
     if (state.screen === 'gameover' || state.screen === 'victory' || state.lives <= 0) return;
     if (state.phase === 'WAVE_COMBAT') return;
-    try {
-      const payload: SavedMission = {
-        sectorId: state.sectorId,
-        phase: state.phase,
-        wave: state.wave,
-        lives: state.lives,
-        gold: state.gold,
-        kills: state.kills,
-        speed: state.speed,
-        grid: state.grid,
-        towers: state.towers.map((t) => ({
-          c: t.c,
-          r: t.r,
-          type: t.type,
-          level: t.level,
-          isTemp: !!t.isTemp,
-          priority: t.priority ?? 'first',
-        })),
-        draftQueue: state.draftQueue,
-        draftIndex: state.draftIndex,
-      };
-      localStorage.setItem(MISSION_SAVE_KEY, JSON.stringify(payload));
-    } catch (_err) {
-      // Ignore
-    }
+    const payload: SavedMission = {
+      sectorId: state.sectorId,
+      phase: state.phase,
+      wave: state.wave,
+      lives: state.lives,
+      gold: state.gold,
+      kills: state.kills,
+      speed: state.speed,
+      grid: state.grid,
+      towers: state.towers.map((t) => ({
+        c: t.c,
+        r: t.r,
+        type: t.type,
+        level: t.level,
+        isTemp: !!t.isTemp,
+        priority: t.priority ?? 'first',
+      })),
+      draftQueue: state.draftQueue,
+      draftIndex: state.draftIndex,
+    };
+    writeSavedMission(payload);
   }
 
   function startSector(sectorId: number): void {
