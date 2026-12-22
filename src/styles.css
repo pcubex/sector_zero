@@ -32,6 +32,23 @@
   --motion-exit: 140ms cubic-bezier(0.3, 0, 1, 1);
   --font-sans: 'Commissioner', 'Rajdhani', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'Fira Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --tg-safe-top: 0px;
+  --tg-content-top: 0px;
+  --tg-safe-bottom: 0px;
+  --tg-content-bottom: 0px;
+  --tg-safe-left: 0px;
+  --tg-safe-right: 0px;
+  --safe-top: calc(
+    max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px), var(--tg-safe-top)) +
+    max(var(--tg-content-safe-area-inset-top, 0px), var(--tg-content-top))
+  );
+  --safe-bottom: calc(
+    max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px), var(--tg-safe-bottom)) +
+    max(var(--tg-content-safe-area-inset-bottom, 0px), var(--tg-content-bottom))
+  );
+  --safe-left: max(env(safe-area-inset-left, 0px), var(--tg-safe-area-inset-left, 0px), var(--tg-safe-left));
+  --safe-right: max(env(safe-area-inset-right, 0px), var(--tg-safe-area-inset-right, 0px), var(--tg-safe-right));
+  --app-height: var(--tg-viewport-stable-height, 100dvh);
 }
 
 *,
@@ -46,7 +63,7 @@ body {
   margin: 0;
   padding: 0;
   width: 100%;
-  height: 100dvh;
+  height: var(--app-height, 100dvh);
   overflow: hidden;
   background-color: var(--bg-outer);
   color: var(--text-primary);
@@ -95,7 +112,7 @@ button:disabled {
 #app-shell {
   width: 100%;
   max-width: 460px;
-  height: 100dvh;
+  height: var(--app-height, 100dvh);
   background-color: var(--bg-app);
   border-left: 1px solid var(--border-subtle);
   border-right: 1px solid var(--border-subtle);
@@ -114,12 +131,13 @@ button:disabled {
 
 /* 1. Top Command Bar */
 #top-bar {
-  height: 48px;
+  min-height: calc(48px + var(--safe-top));
+  height: auto;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 8px 0 12px;
+  padding: var(--safe-top) calc(8px + var(--safe-right)) 0 calc(12px + var(--safe-left));
   background-color: var(--bg-panel);
   border-bottom: 1px solid var(--border-strong);
   gap: 6px;
@@ -379,7 +397,8 @@ button:disabled {
 
 @media (max-width: 380px) {
   #top-bar {
-    padding: 0 6px;
+    padding-left: calc(6px + var(--safe-left));
+    padding-right: calc(6px + var(--safe-right));
     gap: 4px;
   }
 
@@ -2063,6 +2082,61 @@ body {
   background: var(--accent-amber);
   box-shadow: 0 0 6px rgba(245, 158, 11, 0.85);
 }
+
+/* ==================================================================
+   v2.5 Telegram Mini App Fullscreen Safe-Area
+   ================================================================== */
+#phase-banner {
+  padding-left: calc(14px + var(--safe-left));
+  padding-right: calc(14px + var(--safe-right));
+}
+
+#bottom-dock {
+  padding: 8px calc(10px + var(--safe-right)) calc(10px + var(--safe-bottom)) calc(10px + var(--safe-left));
+}
+
+#recipes-drawer {
+  max-height: calc(100% - var(--safe-top) - 12px);
+}
+
+#recipes-list {
+  padding-bottom: calc(16px + var(--safe-bottom));
+}
+
+.sector-header {
+  padding: calc(14px + var(--safe-top)) calc(16px + var(--safe-right)) 12px calc(16px + var(--safe-left));
+}
+
+.sector-footer {
+  padding: 10px calc(14px + var(--safe-right)) calc(12px + var(--safe-bottom)) calc(14px + var(--safe-left));
+}
+
+.modal-overlay {
+  padding: calc(16px + var(--safe-top)) calc(16px + var(--safe-right)) calc(16px + var(--safe-bottom)) calc(16px + var(--safe-left));
+}
+
+.modal-card-wide {
+  max-height: calc(100% - var(--safe-top) - var(--safe-bottom) - 32px);
+}
+
+#menu-screen {
+  padding: calc(12px + var(--safe-top)) calc(18px + var(--safe-right)) calc(14px + var(--safe-bottom)) calc(18px + var(--safe-left));
+}
+
+#menu-screen::before {
+  margin: -12px calc(-18px - var(--safe-right)) 10px calc(-18px - var(--safe-left));
+}
+
+html.tg-fullscreen .menu-hero {
+  padding: 14px 14px 12px;
+  gap: 7px;
+}
+
+html.tg-fullscreen .menu-emblem svg {
+  width: 72px;
+  height: 72px;
+}
+
 
 
 

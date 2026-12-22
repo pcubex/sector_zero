@@ -54,7 +54,7 @@ const en = {
 
   // ---- main menu
   'menu.aria': 'Main Menu',
-  'menu.badge': 'TACTICAL DEFENSE · v2.4',
+  'menu.badge': 'TACTICAL DEFENSE · v2.5',
   'menu.tagline': 'Fortify 10 colonial sectors against ground & aerial Xenos swarms.',
   'menu.play': 'PLAY CAMPAIGN',
   'menu.continue': 'CONTINUE MISSION',
@@ -352,7 +352,7 @@ const uk: Record<TKey, string> & Record<string, string> = {
   'lang.tip': 'Мова',
 
   'menu.aria': 'Головне меню',
-  'menu.badge': 'ТАКТИЧНА ОБОРОНА · v2.4',
+  'menu.badge': 'ТАКТИЧНА ОБОРОНА · v2.5',
   'menu.tagline': 'Укріплюй 10 колоніальних секторів від наземних і повітряних роїв ксеносів.',
   'menu.play': 'ГРАТИ КАМПАНІЮ',
   'menu.continue': 'ПРОДОВЖИТИ МІСІЮ',

@@ -31,6 +31,7 @@ import {
   type StorageLike,
 } from './game/storage.ts';
 import {
+  computeTelegramInsets,
   isCloudStorageSupported,
   type CloudStorageLike,
   type TelegramWebApp,
@@ -740,4 +741,78 @@ test('createProgressStore syncs, guards mid-sync mutations, cancels debounced pu
   assert.deepEqual(offlineRes, { campaignChanged: false, missionChanged: false });
   assert.equal(store.status, 'offline');
   assert.ok(statuses.includes('synced'));
+});
+
+test('computeTelegramInsets handles plain browser, sheet, fullscreen iOS, and fallback clients', () => {
+  const zero = {
+    safeTop: 0,
+    contentTop: 0,
+    safeBottom: 0,
+    contentBottom: 0,
+    safeLeft: 0,
+    safeRight: 0,
+  };
+
+  assert.deepEqual(computeTelegramInsets(null), zero);
+  assert.deepEqual(
+    computeTelegramInsets({
+      initData: '',
+      platform: 'unknown',
+      isFullscreen: true,
+      safeAreaInset: { top: 59, bottom: 34, left: 0, right: 0 },
+      ready: () => {},
+      expand: () => {},
+    }),
+    zero
+  );
+  assert.deepEqual(
+    computeTelegramInsets({
+      initData: 'user=1',
+      platform: 'ios',
+      isFullscreen: false,
+      safeAreaInset: { top: 0, bottom: 0, left: 0, right: 0 },
+      contentSafeAreaInset: { top: 0, bottom: 0, left: 0, right: 0 },
+      ready: () => {},
+      expand: () => {},
+    }),
+    zero
+  );
+  assert.deepEqual(
+    computeTelegramInsets({
+      initData: 'user=1',
+      platform: 'ios',
+      isFullscreen: true,
+      safeAreaInset: { top: 59, bottom: 34, left: 0, right: 0 },
+      contentSafeAreaInset: { top: 46, bottom: 0, left: 0, right: 0 },
+      ready: () => {},
+      expand: () => {},
+    }),
+    {
+      safeTop: 59,
+      contentTop: 46,
+      safeBottom: 34,
+      contentBottom: 0,
+      safeLeft: 0,
+      safeRight: 0,
+    }
+  );
+  // Fallback when fullscreen is true before contentSafeAreaInset is reported
+  assert.deepEqual(
+    computeTelegramInsets({
+      initData: 'user=1',
+      platform: 'ios',
+      isFullscreen: true,
+      safeAreaInset: { top: 47, bottom: 34, left: 0, right: 0 },
+      ready: () => {},
+      expand: () => {},
+    }),
+    {
+      safeTop: 47,
+      contentTop: 46,
+      safeBottom: 34,
+      contentBottom: 0,
+      safeLeft: 0,
+      safeRight: 0,
+    }
+  );
 });

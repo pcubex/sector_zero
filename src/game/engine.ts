@@ -1208,6 +1208,7 @@ export function bootGame(): void {
     ro.observe(dom.canvasWrap);
   }
   window.addEventListener('resize', handleResize);
+  telegram.bindViewport(handleResize);
 
   let lastPointerDown: GridPoint | null = null;
   dom.canvas.addEventListener('pointerdown', (e) => {
