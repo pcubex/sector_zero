@@ -9,20 +9,26 @@ export interface SpriteAsset {
 
 const IMAGE_BASE = './assets/images/';
 
-const TOWER_FILES: Partial<Record<TowerId, string>> = {
+const TOWER_FILES: Record<TowerId, string> = {
   plasma: 'plasma_turret_idle.webp',
   cryo: 'cryo_turret_idle.webp',
   mortar: 'mortar_turret_idle.webp',
   gatling: 'gatling_turret_idle.webp',
+  laser: 'laser_turret_idle.webp',
+  sam: 'sam_turret_idle.webp',
   acid_mist: 'acid_mist_turret_idle.webp',
   napalm_siege: 'napalm_siege_turret_idle.webp',
   tesla_coil: 'tesla_coil_turret_idle.webp',
   railgun: 'railgun_turret_idle.webp',
   gravity_well: 'gravity_well_turret_idle.webp',
   flak_storm: 'flak_storm_turret_idle.webp',
+  ion_beam: 'ion_beam_turret_idle.webp',
+  frost_shard: 'frost_shard_turret_idle.webp',
+  orbital_strike: 'orbital_strike_turret_idle.webp',
+  sky_shield: 'sky_shield_turret_idle.webp',
 };
 
-const ENEMY_FILES: Partial<Record<EnemyKind, string>> = {
+const ENEMY_FILES: Record<EnemyKind, string> = {
   normal: 'xeno_normal_idle.webp',
   swarm: 'xeno_swarm_idle.webp',
   fast: 'xeno_fast_idle.webp',
@@ -31,6 +37,10 @@ const ENEMY_FILES: Partial<Record<EnemyKind, string>> = {
   regen: 'xeno_regen_idle.webp',
   splitter: 'xeno_splitter_idle.webp',
   medic: 'xeno_medic_idle.webp',
+  burrower: 'xeno_burrower_idle.webp',
+  juggernaut: 'xeno_juggernaut_idle.webp',
+  wasp: 'xeno_wasp_idle.webp',
+  drake: 'xeno_drake_idle.webp',
   boss: 'xeno_boss_idle.webp',
 };
 

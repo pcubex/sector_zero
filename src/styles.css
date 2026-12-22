@@ -808,6 +808,8 @@ button:disabled {
   background: #1a212b;
   color: var(--text-primary);
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .lang-btn:active {
@@ -1735,3 +1737,308 @@ body {
   font-size: 11px;
   color: #86efac;
 }
+
+/* ==================================================================
+   v2.3 Design-System Polish (docs/design/screens/)
+   ================================================================== */
+@keyframes led-pulse {
+  0%, 100% { opacity: 1; box-shadow: 0 0 6px rgba(34, 197, 94, 0.85); }
+  50% { opacity: 0.55; box-shadow: 0 0 2px rgba(34, 197, 94, 0.4); }
+}
+
+/* Main Menu caution trim, bolted gunmetal hero, LED dots, rust pill */
+#menu-screen::before {
+  content: '';
+  display: block;
+  flex-shrink: 0;
+  height: 5px;
+  margin: -16px -18px 10px;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #f59e0b 0px,
+    #f59e0b 6px,
+    #090d11 6px,
+    #090d11 12px
+  );
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.menu-hero {
+  position: relative;
+  padding: 18px 16px 16px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background:
+    radial-gradient(circle at 10px 10px, #475569 0, #475569 2.5px, transparent 3px),
+    radial-gradient(circle at calc(100% - 10px) 10px, #475569 0, #475569 2.5px, transparent 3px),
+    radial-gradient(circle at 10px calc(100% - 10px), #475569 0, #475569 2.5px, transparent 3px),
+    radial-gradient(circle at calc(100% - 10px) calc(100% - 10px), #475569 0, #475569 2.5px, transparent 3px),
+    linear-gradient(180deg, #1e293b 0%, #182029 45%, #121820 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 4px 0 #05080b;
+}
+
+.menu-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  border-color: var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.menu-badge::before,
+.menu-footer::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-green);
+  box-shadow: 0 0 6px rgba(34, 197, 94, 0.85);
+  animation: led-pulse 2.2s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+.menu-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+#menu-endless-best {
+  padding: 2px 7px;
+  border-radius: 3px;
+  background: rgba(9, 13, 17, 0.75);
+  border: 1px solid var(--rust-outline);
+  font-size: 10px;
+  color: var(--rust-text);
+}
+
+/* Sector Select active mission highlight + dark rust endless button */
+.sector-card.active-mission {
+  border-color: var(--accent-amber);
+  box-shadow:
+    inset 0 1px 0 rgba(245, 158, 11, 0.3),
+    0 0 14px rgba(245, 158, 11, 0.22);
+}
+
+.btn-endless {
+  background: linear-gradient(180deg, #2b1410 0%, #1b0d0a 100%);
+  border-color: var(--rust-outline);
+  color: var(--rust-text);
+  box-shadow: inset 0 1px 0 rgba(254, 215, 170, 0.14), 0 3px 8px rgba(0, 0, 0, 0.45);
+}
+
+.btn-endless:hover {
+  border-color: #c2410c;
+  background: linear-gradient(180deg, #3b1b15 0%, #24110d 100%);
+  box-shadow: inset 0 1px 0 rgba(254, 215, 170, 0.2), 0 0 14px rgba(234, 88, 12, 0.25);
+}
+
+/* Tactical HUD recessed inspector icon slot + non-truncating buff pills */
+#inspector-icon {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+
+.inspector-sub.has-buffs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.inspector-stats-core {
+  flex-shrink: 0;
+}
+
+.buff-pill {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.5);
+}
+
+.buff-pill.power-node {
+  color: #bae6fd;
+  background: rgba(14, 165, 233, 0.18);
+  border-color: rgba(56, 189, 248, 0.55);
+}
+
+.inspector-role {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Tech Fusion Drawer caution stripe + ready pill + solid amber Codex tab */
+#recipes-drawer::before {
+  content: '';
+  display: block;
+  flex-shrink: 0;
+  height: 4px;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #f59e0b 0px,
+    #f59e0b 6px,
+    #090d11 6px,
+    #090d11 12px
+  );
+}
+
+.drawer-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.drawer-ready-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(245, 158, 11, 0.65);
+  white-space: nowrap;
+}
+
+.codex-tab.active {
+  background: var(--accent-amber);
+  border-color: rgba(253, 230, 138, 0.55);
+  color: #090d11;
+  box-shadow: inset 0 1px 0 rgba(253, 230, 138, 0.55);
+}
+
+/* Victory / Defeat modal accents & Settings LED dots */
+#victory-modal .modal-card,
+#gameover-modal .modal-card {
+  position: relative;
+  overflow: hidden;
+}
+
+#victory-modal .modal-card {
+  border-color: var(--accent-amber);
+  padding-top: 26px;
+}
+
+#victory-modal .modal-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 5px;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #f59e0b 0px,
+    #f59e0b 6px,
+    #090d11 6px,
+    #090d11 12px
+  );
+}
+
+#victory-modal .modal-title {
+  color: var(--accent-green);
+  text-shadow: 0 0 12px rgba(34, 197, 94, 0.35);
+}
+
+#gameover-modal .modal-card {
+  border-color: var(--accent-red);
+  box-shadow:
+    inset 0 1px 0 rgba(239, 68, 68, 0.35),
+    0 18px 48px rgba(0, 0, 0, 0.85);
+}
+
+#gameover-modal .modal-title {
+  color: #fca5a5;
+  text-shadow: 0 0 12px rgba(239, 68, 68, 0.4);
+}
+
+.toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.toggle-btn:not(#btn-settings-lang)::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.toggle-btn.on:not(#btn-settings-lang)::before {
+  background: var(--accent-green);
+  box-shadow: 0 0 6px rgba(34, 197, 94, 0.85);
+}
+
+/* Prevent awkward wrapping on UK Continue/Resume & Phase Banner */
+.menu-btn-continue,
+.btn-resume-mission {
+  gap: 10px;
+  padding: 6px 12px;
+  text-align: left;
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.menu-btn-continue > span:first-child,
+.btn-resume-mission > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-btn-continue > [data-i18n="deploy.tag"],
+.btn-resume-mission > [data-i18n="deploy.tag"] {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+#phase-text {
+  flex-shrink: 0;
+}
+
+.modal-head-row,
+.codex-tabs,
+.codex-body,
+.settings-list {
+  width: 100%;
+}
+
+.codex-tab {
+  padding: 0 8px;
+}
+
+

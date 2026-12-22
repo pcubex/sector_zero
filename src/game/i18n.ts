@@ -27,6 +27,7 @@ const en = {
   'drawer.title': 'TECH FUSION ARMORY',
   'drawer.sub': 'Upgrade a Tier 1 turret; partner converts into a Barricade',
   'drawer.close': 'Close Tech Fusion Drawer',
+  'drawer.ready': '{n} READY',
   'sector.aria': 'Sector Command',
   'brand.sub': 'Colonial Outpost Defense vs. Xenos Swarms',
   'deploy.tag': 'DEPLOY ›',
@@ -53,7 +54,7 @@ const en = {
 
   // ---- main menu
   'menu.aria': 'Main Menu',
-  'menu.badge': 'TACTICAL DEFENSE · v2.2',
+  'menu.badge': 'TACTICAL DEFENSE · v2.3',
   'menu.tagline': 'Fortify 10 colonial sectors against ground & aerial Xenos swarms.',
   'menu.play': 'PLAY CAMPAIGN',
   'menu.continue': 'CONTINUE MISSION',
@@ -313,6 +314,7 @@ const uk: Record<TKey, string> & Record<string, string> = {
   'drawer.title': 'АРСЕНАЛ ЗЛИТТЯ ТЕХНОЛОГІЙ',
   'drawer.sub': 'Покращує турель 1-го рівня; партнер стає барикадою',
   'drawer.close': 'Закрити арсенал',
+  'drawer.ready': '{n} ГОТ.',
   'sector.aria': 'Вибір сектора',
   'brand.sub': 'Оборона колонії від роїв ксеносів',
   'deploy.tag': 'У БІЙ ›',
@@ -338,7 +340,7 @@ const uk: Record<TKey, string> & Record<string, string> = {
   'lang.tip': 'Мова',
 
   'menu.aria': 'Головне меню',
-  'menu.badge': 'ТАКТИЧНА ОБОРОНА · v2.2',
+  'menu.badge': 'ТАКТИЧНА ОБОРОНА · v2.3',
   'menu.tagline': 'Укріплюй 10 колоніальних секторів від наземних і повітряних роїв ксеносів.',
   'menu.play': 'ГРАТИ КАМПАНІЮ',
   'menu.continue': 'ПРОДОВЖИТИ МІСІЮ',

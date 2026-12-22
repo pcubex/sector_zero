@@ -82,6 +82,7 @@ export interface GameDOM {
   drawerBackdrop: HTMLElement;
   recipesDrawer: HTMLElement;
   recipesList: HTMLElement;
+  drawerReadyPill: HTMLElement;
   btnCloseDrawer: HTMLButtonElement;
 
   menuScreen: HTMLElement;
@@ -189,6 +190,7 @@ export function queryGameDOM(): GameDOM {
     drawerBackdrop: byId('drawer-backdrop'),
     recipesDrawer: byId('recipes-drawer'),
     recipesList: byId('recipes-list'),
+    drawerReadyPill: byId('drawer-ready-pill'),
     btnCloseDrawer: byId<HTMLButtonElement>('btn-close-drawer'),
 
     menuScreen: byId('menu-screen'),
@@ -310,8 +312,9 @@ export function renderSectorScreen(
     for (let k = 1; k <= 3; k++) {
       starHtml += `<span class="${k <= st ? 'earned' : ''}">★</span>`;
     }
+    const isActive = saved && saved.sectorId === s.id ? ' active-mission' : '';
     html += `
-      <button type="button" class="sector-card" data-sector="${s.id}">
+      <button type="button" class="sector-card${isActive}" data-sector="${s.id}">
         <div class="sector-left">
           <div class="sector-swatch" style="background-color: ${s.bgColor}; color: ${s.accent};">
             ${s.code}
@@ -466,11 +469,13 @@ function updateIdlePrimaryCta(dom: GameDOM, state: GameState): void {
 export function renderRecipesDrawer(dom: GameDOM, state: GameState): void {
   const hostKey = getSelectedHostKey(state);
   let html = '';
+  let readyCount = 0;
   for (let i = 0; i < FUSION_RECIPES.length; i++) {
     const id = FUSION_RECIPES[i];
     const def = TOWER_DEFS[id];
     const [elA, elB] = def.recipe!;
     const pair = findFusionPair(state.towers, id, hostKey);
+    if (pair) readyCount += 1;
     const hasA = state.towers.some((t) => !t.isTemp && t.type === elA);
     const hasB = state.towers.some((t) => !t.isTemp && t.type === elB);
     const nameA = towerShort(elA);
@@ -504,6 +509,12 @@ export function renderRecipesDrawer(dom: GameDOM, state: GameState): void {
     `;
   }
   dom.recipesList.innerHTML = html;
+  if (readyCount > 0) {
+    dom.drawerReadyPill.style.display = 'inline-flex';
+    dom.drawerReadyPill.textContent = t('drawer.ready', { n: readyCount });
+  } else {
+    dom.drawerReadyPill.style.display = 'none';
+  }
 }
 
 export function openDrawerUI(dom: GameDOM, state: GameState): void {
@@ -598,7 +609,7 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
     } else {
       const steps = Math.max(0, state.currentPath.length - 1);
       if (mut.id !== 'none') {
-        dom.phaseSub.textContent = t(`mut.${mut.id}` as TKey);
+        dom.phaseSub.textContent = t(`mut.${mut.id}.short` as TKey);
         dom.phaseSub.title = t(`mut.${mut.id}` as TKey);
       } else {
         dom.phaseSub.textContent = tn('phase.route', steps);
@@ -630,7 +641,8 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
   dom.btnInspectorAction.className = 'inspector-action-btn';
   dom.btnInspectorPrio.style.display = 'none';
   dom.btnInspectorSell.style.display = 'none';
-  dom.inspectorSub.classList.remove('error-text');
+  dom.inspectorSub.classList.remove('error-text', 'has-buffs');
+  dom.inspectorIcon.style.display = 'none';
   dom.btnPrimaryCta.className = 'btn-primary-cta';
 
   const selTower = state.selectedCell
@@ -644,6 +656,7 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
     const nextEl = state.draftQueue[state.draftIndex] || 'plasma';
     const def = TOWER_DEFS[nextEl];
     dom.inspectorIcon.innerHTML = getTowerSvg(nextEl, 24);
+    dom.inspectorIcon.style.display = 'flex';
     if (state.previewCell.valid && state.previewCell.path) {
       const newSteps = Math.max(0, state.previewCell.path.length - 1);
       dom.inspectorTitle.innerHTML = `${t('insp.dropPreview', { name: towerName(nextEl) })} ${targetBadgeHtml(def.targets)}`;
@@ -660,6 +673,7 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
   } else if (selTower) {
     const stats = getTowerStats(selTower.type, selTower.level);
     dom.inspectorIcon.innerHTML = getTowerSvg(selTower.type, 24);
+    dom.inspectorIcon.style.display = 'flex';
     const tag = selTower.isTemp ? t('tag.pod') : t('tag.mk', { n: stats.level });
     dom.inspectorTitle.innerHTML = `${towerName(selTower.type)} (${tag}) ${targetBadgeHtml(stats.targets)}`;
     dom.inspectorSub.textContent = t('insp.towerStats', { dmg: stats.damage, rate: stats.fireRate, role: towerRole(selTower.type) });
@@ -689,12 +703,19 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
       dom.btnInspectorPrio.style.display = 'inline-flex';
       dom.btnInspectorPrio.textContent = t(`prio.${selTower.priority ?? 'first'}` as TKey);
       const adj = getAdjacencyBuffs(selTower, state.towers);
-      const buffParts: string[] = [];
-      if (adj.dmgMul > 1) buffParts.push(`+${Math.round((adj.dmgMul - 1) * 100)}% ${t('unit.dmg')}`);
-      if (adj.rateMul > 1) buffParts.push(`+${Math.round((adj.rateMul - 1) * 100)}% ${t('unit.spd')}`);
-      if (isPowerNode(state.sectorId, selTower.c, selTower.r)) buffParts.push(`⚡ +20% ${t('unit.spd')}`);
-      if (buffParts.length > 0) {
-        dom.inspectorSub.textContent += ` · ${buffParts.join(' · ')}`;
+      const buffPills: string[] = [];
+      if (adj.dmgMul > 1) {
+        buffPills.push(`<span class="buff-pill">+${Math.round((adj.dmgMul - 1) * 100)}% ${t('unit.dmg')}</span>`);
+      }
+      if (adj.rateMul > 1) {
+        buffPills.push(`<span class="buff-pill">+${Math.round((adj.rateMul - 1) * 100)}% ${t('unit.spd')}</span>`);
+      }
+      if (isPowerNode(state.sectorId, selTower.c, selTower.r)) {
+        buffPills.push(`<span class="buff-pill power-node">⚡ +20% ${t('unit.spd')}</span>`);
+      }
+      if (buffPills.length > 0) {
+        dom.inspectorSub.classList.add('has-buffs');
+        dom.inspectorSub.innerHTML = `<span class="inspector-stats-core">${stats.damage} ${t('unit.dmg')} · ${stats.fireRate}/${t('unit.sec')}</span>${buffPills.join('')}<span class="inspector-role">· ${towerRole(selTower.type)}</span>`;
       }
       updateIdlePrimaryCta(dom, state);
     } else {
@@ -702,6 +723,7 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
     }
   } else if (selCellVal === CELL_WALL) {
     dom.inspectorIcon.innerHTML = getTowerSvg('wall', 24);
+    dom.inspectorIcon.style.display = 'flex';
     dom.inspectorTitle.textContent = t('wall.title');
     dom.inspectorSub.textContent = t('wall.sub');
     if (state.phase !== 'WAVE_COMBAT') {
@@ -723,6 +745,7 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
       const nextEl = state.draftQueue[state.draftIndex] || 'plasma';
       const def = TOWER_DEFS[nextEl];
       dom.inspectorIcon.innerHTML = getTowerSvg(nextEl, 24);
+      dom.inspectorIcon.style.display = 'flex';
       dom.inspectorTitle.innerHTML = `${t('idle.next', { name: towerName(nextEl) })} ${targetBadgeHtml(def.targets)}`;
       dom.inspectorSub.textContent = t('idle.nextSub', { role: towerRole(nextEl) });
     } else if (state.phase === 'KEEP_SELECT') {
