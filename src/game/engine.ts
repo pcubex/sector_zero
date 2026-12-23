@@ -4,6 +4,7 @@ import {
   ENEMY_BASE_STATS,
   buildWaveQueue,
   calculateStars,
+  canAutoStartWave,
   canTargetEnemy,
   EMP_BASE_DMG,
   EMP_COOLDOWN_SEC,
@@ -15,7 +16,10 @@ import {
   getTowerStats,
   getWaveMutator,
   isPowerNode,
+  nextGameSpeed,
   nextTargetPriority,
+  recordTowerDamage,
+  undoLastDraftPod,
   isAirWave,
 } from './config.ts';
 import { SECTORS, createGridForSector, getSectorConfig } from './levels.ts';
@@ -23,9 +27,15 @@ import { initLang, onLangChange, t as tr, toggleLang, towerShort } from './i18n.
 import { checkPlacement, computeDistanceField, getEnemyExitDistance, reconstructPath } from './pathfinding.ts';
 import { createCanvasLayout, renderCanvas, resizeCanvas, screenToGrid } from './renderer.ts';
 import { createAudioController } from './audio.ts';
-import { createProgressStore, type CloudSyncState } from './storage.ts';
+import {
+  createProgressStore,
+  loadAutoWavePref,
+  saveAutoWavePref,
+  type CloudSyncState,
+} from './storage.ts';
 import { createTelegramBridge } from './telegram.ts';
 import {
+  AUTO_WAVE_DELAY_SEC,
   BASE_ELEMENTS,
   CELL_EMPTY,
   CELL_OBSTACLE,
@@ -37,6 +47,7 @@ import {
   MAX_FLOATING_TEXT,
   MAX_LIVES,
   MAX_PARTICLES,
+  MAX_SIM_STEP,
   PODS_PER_DRAFT,
   ROWS,
   SPAWN,
@@ -47,11 +58,13 @@ import {
   type FloatingText,
   type FusionId,
   type GameScreen,
+  type GameSpeed,
   type GameState,
   type GridPoint,
   type Particle,
   type SavedMission,
   type Tower,
+  type TowerId,
   type TowerStats,
 } from './types.ts';
 import {
@@ -74,6 +87,9 @@ import {
   type GameDOM,
 } from './ui.ts';
 
+const TRAIL_TOWER_IDS = new Set<TowerId>(['railgun', 'plasma', 'sam', 'mortar']);
+const MAX_TRAIL_POINTS = 7;
+
 declare global {
   interface Window {
     __SECTOR_ZERO__?: {
@@ -84,8 +100,15 @@ declare global {
         wave: number;
         lives: number;
         gold: number;
+        speed: GameSpeed;
         draftIndex: number;
+        draftUndoCount: number;
         pathLength: number;
+        pathDelta: number;
+        autoWave: boolean;
+        autoWaveTimer: number;
+        fusionsCount: number;
+        totalDamageDealt: number;
         towerCount: number;
         enemyCount: number;
         syncStatus: CloudSyncState;
@@ -194,6 +217,14 @@ export function bootGame(): void {
     currentPath: [],
     draftQueue: [],
     draftIndex: 0,
+    draftStartPathLen: 0,
+    draftStack: [],
+    autoWave: loadAutoWavePref(),
+    autoWaveTimer: 0,
+    autoWaveCancelled: false,
+    fusionsCount: 0,
+    totalDamageDealt: 0,
+    screenShake: null,
     previewCell: null,
     selectedCell: null,
     flashInvalid: null,
@@ -208,6 +239,42 @@ export function bootGame(): void {
 
   let nextEnemyId = 1;
   let pendingSpawns: Enemy[] | null = null;
+
+  function prefersReducedMotion(): boolean {
+    try {
+      return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  function triggerScreenShake(intensity: number, duration: number): void {
+    if (prefersReducedMotion()) return;
+    const prev = state.screenShake;
+    if (!prev || prev.timer <= 0 || intensity >= prev.intensity * (prev.timer / prev.maxTimer)) {
+      state.screenShake = { intensity, timer: duration, maxTimer: duration };
+    }
+  }
+
+  function cancelAutoWaveCountdown(): void {
+    state.autoWaveTimer = 0;
+    state.autoWaveCancelled = true;
+  }
+
+  function toggleAutoWave(): void {
+    state.autoWave = !state.autoWave;
+    saveAutoWavePref(state.autoWave);
+    if (state.autoWave && state.phase === 'BUILD_READY') {
+      state.autoWaveCancelled = false;
+      state.autoWaveTimer = AUTO_WAVE_DELAY_SEC;
+    } else if (!state.autoWave) {
+      cancelAutoWaveCountdown();
+    }
+    updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted, state.autoWave);
+    haptic('light');
+    audio.sfxClick();
+    updateUI();
+  }
 
   function getTowerAt(c: number, r: number): Tower | null {
     return state.towers.find((t) => t.c === c && t.r === r) || null;
@@ -272,9 +339,14 @@ export function bootGame(): void {
         level: t.level,
         isTemp: !!t.isTemp,
         priority: t.priority ?? 'first',
+        totalDamage: Math.round(t.totalDamage ?? 0),
+        kills: t.kills ?? 0,
       })),
       draftQueue: state.draftQueue,
       draftIndex: state.draftIndex,
+      fusionsCount: state.fusionsCount,
+      totalDamageDealt: Math.round(state.totalDamageDealt),
+      draftStartPathLen: state.draftStartPathLen,
     };
     progress.saveMission(payload);
   }
@@ -292,6 +364,12 @@ export function bootGame(): void {
     state.towers = [];
     state.draftQueue = rollDraftQueue();
     state.draftIndex = 0;
+    state.draftStack = [];
+    state.autoWaveTimer = 0;
+    state.autoWaveCancelled = false;
+    state.fusionsCount = 0;
+    state.totalDamageDealt = 0;
+    state.screenShake = null;
     state.previewCell = null;
     state.selectedCell = null;
     state.flashInvalid = null;
@@ -306,6 +384,7 @@ export function bootGame(): void {
     for (let i = 0; i < MAX_PARTICLES; i++) particlePool[i].active = false;
     for (let i = 0; i < MAX_FLOATING_TEXT; i++) floatPool[i].active = false;
     refreshPath();
+    state.draftStartPathLen = Math.max(0, state.currentPath.length - 1);
     saveMissionState();
     setScreen('playing');
     updateUI();
@@ -318,7 +397,7 @@ export function bootGame(): void {
     state.lives = saved.lives || MAX_LIVES;
     state.gold = typeof saved.gold === 'number' ? saved.gold : 55;
     state.kills = saved.kills || 0;
-    state.speed = saved.speed === 2 ? 2 : 1;
+    state.speed = saved.speed === 3 ? 3 : saved.speed === 2 ? 2 : 1;
     state.grid = saved.grid.map((row) => row.slice());
     state.towers = (saved.towers || []).map((t) => ({
       c: t.c,
@@ -327,6 +406,8 @@ export function bootGame(): void {
       level: t.level || 1,
       isTemp: !!t.isTemp,
       cooldown: 0,
+      totalDamage: Math.max(0, Math.round(t.totalDamage ?? 0)),
+      kills: Math.max(0, Math.round(t.kills ?? 0)),
       priority: t.priority && TARGET_PRIORITIES.includes(t.priority) ? t.priority : 'first',
       angle: -Math.PI / 2,
       targetAngle: -Math.PI / 2,
@@ -338,6 +419,13 @@ export function bootGame(): void {
         ? saved.draftQueue.slice()
         : rollDraftQueue();
     state.draftIndex = typeof saved.draftIndex === 'number' ? saved.draftIndex : 0;
+    state.draftStack = state.towers.filter((t) => t.isTemp).map((t) => ({ c: t.c, r: t.r }));
+    state.autoWaveTimer = 0;
+    state.autoWaveCancelled = true;
+    state.fusionsCount = typeof saved.fusionsCount === 'number' ? Math.max(0, Math.round(saved.fusionsCount)) : 0;
+    state.totalDamageDealt =
+      typeof saved.totalDamageDealt === 'number' ? Math.max(0, Math.round(saved.totalDamageDealt)) : 0;
+    state.screenShake = null;
     state.previewCell = null;
     state.selectedCell = null;
     state.flashInvalid = null;
@@ -350,6 +438,10 @@ export function bootGame(): void {
     state.empCooldown = 0;
     closeDrawer();
     refreshPath();
+    state.draftStartPathLen =
+      typeof saved.draftStartPathLen === 'number' && Number.isFinite(saved.draftStartPathLen)
+        ? Math.max(0, Math.round(saved.draftStartPathLen))
+        : Math.max(0, state.currentPath.length - 1);
     setScreen('playing');
     updateUI();
   }
@@ -379,11 +471,14 @@ export function bootGame(): void {
       level: 1,
       isTemp: true,
       cooldown: 0,
+      totalDamage: 0,
+      kills: 0,
       angle: -Math.PI / 2,
       targetAngle: -Math.PI / 2,
       recoil: 0,
       muzzleFlash: 0,
     });
+    state.draftStack.push({ c, r });
     state.previewCell = null;
     state.selectedCell = null;
     state.draftIndex++;
@@ -395,6 +490,23 @@ export function bootGame(): void {
     if (state.draftIndex >= PODS_PER_DRAFT) {
       state.phase = 'KEEP_SELECT';
     }
+    saveMissionState();
+    updateUI();
+  }
+
+  function handleUndoDraftPod(): void {
+    if (state.phase !== 'BUILD_DRAFT' || state.draftStack.length === 0) return;
+    const removed = undoLastDraftPod(state.grid, state.towers, state.draftStack);
+    if (!removed) return;
+    state.draftIndex = Math.max(0, state.draftIndex - 1);
+    state.previewCell = null;
+    if (state.selectedCell && state.selectedCell.c === removed.c && state.selectedCell.r === removed.r) {
+      state.selectedCell = null;
+    }
+    refreshPath();
+    spawnParticles(removed.c + 0.5, removed.r + 0.5, '#94a3b8', 8, 1.8);
+    haptic('light');
+    audio.sfxClick();
     saveMissionState();
     updateUI();
   }
@@ -420,7 +532,10 @@ export function bootGame(): void {
       }
     }
     state.towers = keptList;
+    state.draftStack = [];
     state.phase = 'BUILD_READY';
+    state.autoWaveCancelled = false;
+    state.autoWaveTimer = state.autoWave ? AUTO_WAVE_DELAY_SEC : 0;
     state.selectedCell = { c: chosen.c, r: chosen.r };
     refreshPath();
     spawnParticles(chosen.c + 0.5, chosen.r + 0.5, TOWER_DEFS[chosen.type].color, 16, 3.0);
@@ -437,6 +552,7 @@ export function bootGame(): void {
     const stats = getTowerStats(t.type, t.level);
     if (stats.nextUpgradeCost === null || state.gold < stats.nextUpgradeCost) return;
 
+    if (state.phase === 'BUILD_READY') cancelAutoWaveCountdown();
     state.gold -= stats.nextUpgradeCost;
     t.level += 1;
     spawnParticles(t.c + 0.5, t.r + 0.5, '#22c55e', 14, 2.5);
@@ -453,6 +569,7 @@ export function bootGame(): void {
     if (state.grid[r][c] !== CELL_WALL) return;
     if (state.gold < WALL_REMOVE_COST) return;
 
+    if (state.phase === 'BUILD_READY') cancelAutoWaveCountdown();
     state.gold -= WALL_REMOVE_COST;
     state.grid[r][c] = CELL_EMPTY;
     state.selectedCell = null;
@@ -472,6 +589,7 @@ export function bootGame(): void {
     const tower = state.towers[idx];
     if (tower.isTemp) return;
 
+    if (state.phase === 'BUILD_READY') cancelAutoWaveCountdown();
     const refund = getTowerSellValue(tower);
     state.towers.splice(idx, 1);
     state.grid[r][c] = CELL_EMPTY;
@@ -502,6 +620,7 @@ export function bootGame(): void {
     if ((state.empCooldown ?? 0) > 0) return;
     if (!state.enemies.some((e) => !e.dead)) return;
     state.empCooldown = EMP_COOLDOWN_SEC;
+    triggerScreenShake(3.2, 0.22);
     state.effects.push({
       type: 'ring',
       x: COLS / 2,
@@ -528,6 +647,8 @@ export function bootGame(): void {
     if (state.phase === 'WAVE_COMBAT') return;
     const result = applyFusion(state.grid, state.towers, recipeId, getSelectedHostKey(state));
     if (!result) return;
+    if (state.phase === 'BUILD_READY') cancelAutoWaveCountdown();
+    state.fusionsCount += 1;
     if (result.refundGold > 0) {
       state.gold += result.refundGold;
       spawnFloatingText(
@@ -553,7 +674,7 @@ export function bootGame(): void {
       towerShort(recipeId).toUpperCase(),
       TOWER_DEFS[recipeId].color
     );
-    haptic('success');
+    haptic('medium');
     audio.sfxFuse();
     closeDrawer();
     saveMissionState();
@@ -562,6 +683,8 @@ export function bootGame(): void {
 
   function startWave(): void {
     if (state.phase !== 'BUILD_READY') return;
+    state.autoWaveTimer = 0;
+    state.autoWaveCancelled = false;
     state.phase = 'WAVE_COMBAT';
     state.previewCell = null;
     state.spawnQueue = buildWaveQueue(state.wave, state.sectorId);
@@ -569,7 +692,7 @@ export function bootGame(): void {
     const sec = getSectorConfig(state.sectorId);
     const isBoss = sec.id > 0 ? state.wave === sec.totalWaves : state.wave % 5 === 0;
     const isAir = isAirWave(state.wave, state.sectorId);
-    haptic('medium');
+    haptic(isBoss ? 'warning' : 'medium');
     audio.sfxWaveStart(isAir, isBoss);
     updateUI();
   }
@@ -678,6 +801,9 @@ export function bootGame(): void {
       splits: spec.splits ?? 0,
       splitHp: spec.splitHp ?? 0,
     };
+    if (spec.kind === 'boss') {
+      haptic('warning');
+    }
     if (pendingSpawns) pendingSpawns.push(enemy);
     else state.enemies.push(enemy);
   }
@@ -687,6 +813,9 @@ export function bootGame(): void {
     enemy.dead = true;
     state.gold += enemy.reward;
     state.kills += 1;
+    if (enemy.kind === 'boss') {
+      triggerScreenShake(4.2, 0.3);
+    }
     spawnParticles(enemy.x, enemy.y, particleColor, enemy.kind === 'boss' ? 28 : 10, 2.8);
     audio.sfxEnemyDie(enemy.kind === 'boss' || enemy.kind === 'juggernaut' || enemy.kind === 'drake');
     spawnFloatingText(enemy.x, enemy.y - textYOffset, `+${enemy.reward}${tr('unit.gold')}`, '#fbbf24');
@@ -716,16 +845,23 @@ export function bootGame(): void {
     updateUI();
   }
 
-  function damageEnemy(enemy: Enemy, dmg: number, color?: string): void {
+  function damageEnemy(enemy: Enemy, dmg: number, color?: string, sourceTower?: Tower): void {
     if (enemy.dead) return;
+    const prevHp = Math.max(0, enemy.hp);
     const actual = Math.max(1, Math.round(dmg - enemy.armor));
+    const dealt = Math.min(prevHp, actual);
     enemy.hp -= actual;
     enemy.hitFlash = 0.08;
+    const killed = enemy.hp <= 0;
+    state.totalDamageDealt += dealt;
+    if (sourceTower) {
+      recordTowerDamage(sourceTower, dealt, killed);
+    }
     spawnFloatingText(enemy.x, enemy.y - 0.22, `-${actual}`, enemy.armor > 0 ? '#94a3b8' : color || '#f8fafc');
-    if (enemy.hp <= 0) killEnemy(enemy, '#84cc16', 0.45);
+    if (killed) killEnemy(enemy, '#84cc16', 0.45);
   }
 
-  function applyTowerEffects(towerStats: TowerStats, target: Enemy): void {
+  function applyTowerEffects(towerStats: TowerStats, target: Enemy, sourceTower?: Tower): void {
     if (towerStats.slow > 0) {
       if (towerStats.slow >= target.slowFactor || target.slowTimer <= 0) {
         target.slowFactor = towerStats.slow;
@@ -737,7 +873,10 @@ export function bootGame(): void {
       spawnFloatingText(target.x, target.y - 0.35, tr('float.stun'), '#38bdf8');
     }
     if (towerStats.burn > 0) {
-      target.burnDps = Math.max(target.burnDps, towerStats.burn);
+      if (towerStats.burn >= target.burnDps || target.burnTimer <= 0) {
+        target.burnDps = towerStats.burn;
+        target.burnSource = sourceTower;
+      }
       target.burnTimer = Math.max(target.burnTimer, 3.0);
     }
   }
@@ -780,8 +919,8 @@ export function bootGame(): void {
         maxLife: 0.24,
       });
       for (let i = 0; i < count; i++) {
-        damageEnemy(targetsInRange[i], stats.damage, stats.color);
-        applyTowerEffects(stats, targetsInRange[i]);
+        damageEnemy(targetsInRange[i], stats.damage, stats.color, tower);
+        applyTowerEffects(stats, targetsInRange[i], tower);
       }
       return;
     }
@@ -792,7 +931,7 @@ export function bootGame(): void {
         { x: muzzleX, y: muzzleY },
         { x: primary.x, y: primary.y },
       ];
-      damageEnemy(primary, stats.damage, stats.color);
+      damageEnemy(primary, stats.damage, stats.color, tower);
       let cur = primary;
       let dmg = stats.damage * 0.75;
 
@@ -811,7 +950,7 @@ export function bootGame(): void {
         if (!bestNext) break;
         hitSet.add(bestNext);
         points.push({ x: bestNext.x, y: bestNext.y });
-        damageEnemy(bestNext, dmg, stats.color);
+        damageEnemy(bestNext, dmg, stats.color, tower);
         cur = bestNext;
         dmg *= 0.75;
       }
@@ -839,8 +978,8 @@ export function bootGame(): void {
         const e = state.enemies[j];
         if (e.dead || !canTargetEnemy(stats.targets, e.flying)) continue;
         if (Math.hypot(e.x - primary.x, e.y - primary.y) <= stats.splash) {
-          damageEnemy(e, stats.damage, stats.color);
-          applyTowerEffects(stats, e);
+          damageEnemy(e, stats.damage, stats.color, tower);
+          applyTowerEffects(stats, e, tower);
         }
       }
       return;
@@ -858,13 +997,14 @@ export function bootGame(): void {
         life: tower.type === 'ion_beam' ? 0.22 : 0.16,
         maxLife: tower.type === 'ion_beam' ? 0.22 : 0.16,
       });
-      damageEnemy(primary, stats.damage, stats.color);
-      applyTowerEffects(stats, primary);
+      damageEnemy(primary, stats.damage, stats.color, tower);
+      applyTowerEffects(stats, primary, tower);
       spawnParticles(primary.x, primary.y, stats.color, tower.type === 'ion_beam' ? 10 : 6, 2.2);
       return;
     }
 
     if (tower.type === 'orbital_strike') {
+      triggerScreenShake(3.8, 0.24);
       state.effects.push({
         type: 'ring',
         x: primary.x,
@@ -889,8 +1029,8 @@ export function bootGame(): void {
         const e = state.enemies[j];
         if (e.dead || !canTargetEnemy(stats.targets, e.flying)) continue;
         if (Math.hypot(e.x - primary.x, e.y - primary.y) <= stats.splash) {
-          damageEnemy(e, stats.damage, stats.color);
-          applyTowerEffects(stats, e);
+          damageEnemy(e, stats.damage, stats.color, tower);
+          applyTowerEffects(stats, e, tower);
         }
       }
       spawnParticles(primary.x, primary.y, '#facc15', 14, 3.0);
@@ -905,6 +1045,8 @@ export function bootGame(): void {
       lastY: primary.y,
       speed: stats.projSpeed,
       stats,
+      sourceTower: tower,
+      trail: TRAIL_TOWER_IDS.has(tower.type) ? [{ x: muzzleX, y: muzzleY }] : undefined,
     });
   }
 
@@ -913,7 +1055,7 @@ export function bootGame(): void {
     const sec = getSectorConfig(state.sectorId);
     const stars = calculateStars(state.lives, MAX_LIVES);
     progress.saveStar(sec.id, stars);
-    updateVictoryModalUI(dom, sec, stars, state.lives, state.kills);
+    updateVictoryModalUI(dom, sec, stars, state.lives, state.kills, state);
     haptic('success');
     audio.sfxVictory();
     setScreen('victory');
@@ -925,7 +1067,7 @@ export function bootGame(): void {
     if (sec.id === 0) progress.saveEndlessBest(state.wave);
     const campaign = progress.loadCampaign();
     audio.sfxDefeat();
-    updateGameOverModalUI(dom, state.wave, state.kills, campaign.endlessBest);
+    updateGameOverModalUI(dom, state.wave, state.kills, campaign.endlessBest, state);
     setScreen('gameover');
   }
 
@@ -949,9 +1091,17 @@ export function bootGame(): void {
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - simDt);
 
       if (e.burnTimer > 0) {
+        const prevHp = Math.max(0, e.hp);
+        const burnDmg = e.burnDps * simDt;
+        const dealt = Math.min(prevHp, burnDmg);
         e.burnTimer -= simDt;
-        e.hp -= e.burnDps * simDt;
-        if (e.hp <= 0) {
+        e.hp -= burnDmg;
+        const killed = e.hp <= 0;
+        state.totalDamageDealt += dealt;
+        if (e.burnSource) {
+          recordTowerDamage(e.burnSource, dealt, killed);
+        }
+        if (killed) {
           killEnemy(e, '#f97316', 0.35);
           continue;
         }
@@ -1051,7 +1201,7 @@ export function bootGame(): void {
 
     if (lifeLost) {
       audio.sfxLifeLost();
-      haptic('error');
+      haptic('heavy');
       updateUI();
       if (state.lives <= 0) {
         pendingSpawns = null;
@@ -1134,6 +1284,9 @@ export function bootGame(): void {
       const step = p.speed * simDt;
       if (dist <= step + 0.08) {
         if (p.stats.splash > 0) {
+          if (p.stats.id === 'mortar') {
+            triggerScreenShake(2.4, 0.16);
+          }
           state.effects.push({
             type: 'ring',
             x: p.lastX,
@@ -1147,19 +1300,23 @@ export function bootGame(): void {
             const e = state.enemies[j];
             if (e.dead || !canTargetEnemy(p.stats.targets, e.flying)) continue;
             if (Math.hypot(e.x - p.lastX, e.y - p.lastY) <= p.stats.splash) {
-              damageEnemy(e, p.stats.damage, p.stats.color);
-              applyTowerEffects(p.stats, e);
+              damageEnemy(e, p.stats.damage, p.stats.color, p.sourceTower);
+              applyTowerEffects(p.stats, e, p.sourceTower);
             }
           }
         } else if (p.target && !p.target.dead) {
-          damageEnemy(p.target, p.stats.damage, p.stats.color);
-          applyTowerEffects(p.stats, p.target);
+          damageEnemy(p.target, p.stats.damage, p.stats.color, p.sourceTower);
+          applyTowerEffects(p.stats, p.target, p.sourceTower);
         }
         spawnParticles(p.lastX, p.lastY, p.stats.color, 6, 2.0);
         state.projectiles.splice(i, 1);
       } else if (dist > 0) {
         p.x += (dx / dist) * step;
         p.y += (dy / dist) * step;
+        if (p.trail) {
+          p.trail.push({ x: p.x, y: p.y });
+          if (p.trail.length > MAX_TRAIL_POINTS) p.trail.shift();
+        }
       }
     }
 
@@ -1182,6 +1339,10 @@ export function bootGame(): void {
       state.phase = 'BUILD_DRAFT';
       state.draftQueue = rollDraftQueue();
       state.draftIndex = 0;
+      state.draftStack = [];
+      state.draftStartPathLen = Math.max(0, state.currentPath.length - 1);
+      state.autoWaveTimer = 0;
+      state.autoWaveCancelled = false;
       state.projectiles = [];
       for (let i = 0; i < state.towers.length; i++) {
         state.towers[i].fireAnimTimer = 0;
@@ -1227,9 +1388,18 @@ export function bootGame(): void {
   });
 
   dom.btnSpeed.addEventListener('click', () => {
-    state.speed = state.speed === 1 ? 2 : 1;
+    state.speed = nextGameSpeed(state.speed);
     saveMissionState();
     haptic('light');
+    updateUI();
+  });
+
+  dom.btnUndo.addEventListener('click', handleUndoDraftPod);
+  dom.btnAutoWave.addEventListener('click', toggleAutoWave);
+  dom.btnCancelAutoWave.addEventListener('click', () => {
+    cancelAutoWaveCountdown();
+    haptic('light');
+    audio.sfxClick();
     updateUI();
   });
 
@@ -1311,7 +1481,7 @@ export function bootGame(): void {
     dom.btnResetProgress.textContent = tr('settings.reset');
     dom.btnResetProgress.classList.remove('confirm');
     dom.resetStatus.textContent = '';
-    updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted);
+    updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted, state.autoWave);
     updateCloudSyncUI(dom, progress.status, progress.hasCloud);
     dom.settingsModal.classList.add('visible');
     haptic('light');
@@ -1384,21 +1554,23 @@ export function bootGame(): void {
 
   dom.btnToggleBgm.addEventListener('click', () => {
     audio.toggleBgm();
-    updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted);
+    updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted, state.autoWave);
     updateSoundToggleUI(dom, audio.muted);
     haptic('light');
   });
 
   dom.btnToggleSfx.addEventListener('click', () => {
     audio.toggleSfx();
-    updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted);
+    updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted, state.autoWave);
     updateSoundToggleUI(dom, audio.muted);
     haptic('light');
   });
 
+  dom.btnToggleAutoWave.addEventListener('click', toggleAutoWave);
+
   dom.btnSettingsLang.addEventListener('click', () => {
     toggleLang();
-    updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted);
+    updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted, state.autoWave);
     haptic('light');
   });
 
@@ -1558,8 +1730,42 @@ export function bootGame(): void {
         if (state.flashInvalid.timer <= 0) state.flashInvalid = null;
       }
 
+      if (state.screenShake && state.screenShake.timer > 0) {
+        state.screenShake.timer = Math.max(0, state.screenShake.timer - rawDt);
+        if (state.screenShake.timer <= 0) state.screenShake = null;
+      }
+
+      if (state.autoWaveTimer > 0) {
+        const modalOpen =
+          dom.codexModal.classList.contains('visible') ||
+          dom.settingsModal.classList.contains('visible');
+        if (
+          canAutoStartWave({
+            autoWave: state.autoWave,
+            screen: state.screen,
+            phase: state.phase,
+            drawerOpen: state.drawerOpen,
+            modalOpen,
+            autoWaveCancelled: state.autoWaveCancelled,
+          })
+        ) {
+          const prevTenth = Math.ceil(state.autoWaveTimer * 10);
+          state.autoWaveTimer = Math.max(0, state.autoWaveTimer - rawDt);
+          if (state.autoWaveTimer <= 0) {
+            startWave();
+          } else if (Math.ceil(state.autoWaveTimer * 10) !== prevTenth) {
+            updateUI();
+          }
+        }
+      }
+
       if (state.phase === 'WAVE_COMBAT') {
-        stepSimulation(simDt);
+        let remaining = simDt;
+        while (remaining > 1e-6 && state.phase === 'WAVE_COMBAT' && state.screen === 'playing') {
+          const stepDt = Math.min(remaining, MAX_SIM_STEP);
+          stepSimulation(stepDt);
+          remaining -= stepDt;
+        }
       }
 
       for (let i = state.effects.length - 1; i >= 0; i--) {
@@ -1593,11 +1799,12 @@ export function bootGame(): void {
   // Boot Sequence
   // ------------------------------------------------------------------
   refreshPath();
+  state.draftStartPathLen = Math.max(0, state.currentPath.length - 1);
   handleResize();
   updateSoundToggleUI(dom, audio.muted);
   renderMenuScreen(dom, progress.loadCampaign(), progress.loadMission());
   renderSectorScreen(dom, progress.loadCampaign(), progress.loadMission());
-  updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted);
+  updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted, state.autoWave);
   updateCloudSyncUI(dom, progress.status, progress.hasCloud);
   updateUI();
 
@@ -1616,9 +1823,23 @@ export function bootGame(): void {
     renderMenuScreen(dom, progress.loadCampaign(), progress.loadMission());
     renderSectorScreen(dom, progress.loadCampaign(), progress.loadMission());
     renderCodexModal(dom, activeCodexTab);
-    updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted);
+    updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted, state.autoWave);
     updateCloudSyncUI(dom, progress.status, progress.hasCloud);
     renderRecipesDrawer(dom, state);
+    if (state.screen === 'victory') {
+      const sec = getSectorConfig(state.sectorId);
+      updateVictoryModalUI(
+        dom,
+        sec,
+        calculateStars(state.lives, MAX_LIVES),
+        state.lives,
+        state.kills,
+        state
+      );
+    } else if (state.screen === 'gameover') {
+      const campaign = progress.loadCampaign();
+      updateGameOverModalUI(dom, state.wave, state.kills, campaign.endlessBest, state);
+    }
     updateUI();
   });
 
@@ -1655,8 +1876,15 @@ export function bootGame(): void {
       wave: state.wave,
       lives: state.lives,
       gold: state.gold,
+      speed: state.speed,
       draftIndex: state.draftIndex,
+      draftUndoCount: state.draftStack.length,
       pathLength: state.currentPath.length,
+      pathDelta: Math.max(0, state.currentPath.length - 1) - state.draftStartPathLen,
+      autoWave: state.autoWave,
+      autoWaveTimer: Number(state.autoWaveTimer.toFixed(2)),
+      fusionsCount: state.fusionsCount,
+      totalDamageDealt: Math.round(state.totalDamageDealt),
       towerCount: state.towers.length,
       enemyCount: state.enemies.length,
       syncStatus: progress.status,

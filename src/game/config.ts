@@ -1,5 +1,7 @@
 import { getSectorConfig } from './levels.ts';
 import {
+  CELL_EMPTY,
+  CELL_TEMP,
   CELL_WALL,
   type AvailableFusion,
   type CellValue,
@@ -8,6 +10,10 @@ import {
   type FusionId,
   type FusionPair,
   type FusionResult,
+  type GamePhase,
+  type GameScreen,
+  type GameSpeed,
+  type GridPoint,
   type TargetMode,
   type Tower,
   type TowerDef,
@@ -584,6 +590,77 @@ export function getAdjacencyBuffs(tower: Tower, allTowers: Tower[]): AdjacencyBu
   };
 }
 
+export function nextGameSpeed(speed: GameSpeed): GameSpeed {
+  if (speed === 1) return 2;
+  if (speed === 2) return 3;
+  return 1;
+}
+
+export function canAutoStartWave(input: {
+  autoWave: boolean;
+  screen: GameScreen;
+  phase: GamePhase;
+  drawerOpen: boolean;
+  modalOpen: boolean;
+  autoWaveCancelled: boolean;
+}): boolean {
+  return (
+    input.autoWave &&
+    input.screen === 'playing' &&
+    input.phase === 'BUILD_READY' &&
+    !input.drawerOpen &&
+    !input.modalOpen &&
+    !input.autoWaveCancelled
+  );
+}
+
+export function undoLastDraftPod(
+  grid: CellValue[][],
+  towers: Tower[],
+  draftStack: GridPoint[]
+): GridPoint | null {
+  const last = draftStack.pop();
+  if (!last) return null;
+  for (let i = towers.length - 1; i >= 0; i--) {
+    const tw = towers[i];
+    if (tw.isTemp && tw.c === last.c && tw.r === last.r) {
+      towers.splice(i, 1);
+      break;
+    }
+  }
+  if (grid[last.r]?.[last.c] === CELL_TEMP) {
+    grid[last.r][last.c] = CELL_EMPTY;
+  }
+  return last;
+}
+
+export function recordTowerDamage(tower: Tower, dealt: number, killed: boolean): void {
+  tower.totalDamage = (tower.totalDamage ?? 0) + Math.max(0, dealt);
+  if (killed) {
+    tower.kills = (tower.kills ?? 0) + 1;
+  }
+}
+
+export function getMvpTower(towers: readonly Tower[]): Tower | null {
+  let best: Tower | null = null;
+  for (let i = 0; i < towers.length; i++) {
+    const tw = towers[i];
+    if (tw.isTemp) continue;
+    const dmg = tw.totalDamage ?? 0;
+    const kills = tw.kills ?? 0;
+    if (dmg <= 0 && kills <= 0) continue;
+    if (
+      !best ||
+      dmg > (best.totalDamage ?? 0) ||
+      (dmg === (best.totalDamage ?? 0) && kills > (best.kills ?? 0)) ||
+      (dmg === (best.totalDamage ?? 0) && kills === (best.kills ?? 0) && tw.level > best.level)
+    ) {
+      best = tw;
+    }
+  }
+  return best;
+}
+
 export function applyFusion(
   grid: CellValue[][],
   towers: Tower[],
@@ -594,6 +671,8 @@ export function applyFusion(
   if (!pair) return null;
   const { host, partner } = pair;
   const refundGold = getTowerUpgradeRefund(host) + getTowerUpgradeRefund(partner);
+  host.totalDamage = (host.totalDamage ?? 0) + (partner.totalDamage ?? 0);
+  host.kills = (host.kills ?? 0) + (partner.kills ?? 0);
   host.type = recipeId;
   host.level = 1;
   host.cooldown = 0;

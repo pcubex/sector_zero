@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  AUTO_WAVE_KEY,
   CAMPAIGN_KEY,
+  CELL_EMPTY,
   CELL_OBSTACLE,
+  CELL_TEMP,
   CELL_TOWER,
   CELL_WALL,
   COLS,
@@ -12,6 +15,7 @@ import {
   MISSION_SAVE_KEY,
   ROWS,
   SPAWN,
+  type GridPoint,
   type SavedMission,
   type Tower,
 } from './game/types.ts';
@@ -19,11 +23,13 @@ import {
   CLOUD_VALUE_LIMIT,
   createProgressStore,
   deserializeMissionEnvelope,
+  loadAutoWavePref,
   loadCampaignData,
   loadSavedMission,
   mergeCampaignData,
   reconcileSavedMission,
   resetAllProgress,
+  saveAutoWavePref,
   saveCampaignStar,
   saveEndlessBest,
   serializeMissionForCloud,
@@ -40,20 +46,35 @@ import {
   applyFusion,
   buildWaveQueue,
   calculateStars,
+  canAutoStartWave,
   canTargetEnemy,
   getAdjacencyBuffs,
   getAvailableFusions,
+  getMvpTower,
   getPowerNodes,
   getTowerSellValue,
   getWaveMutator,
   isPowerNode,
+  nextGameSpeed,
   nextTargetPriority,
+  recordTowerDamage,
+  undoLastDraftPod,
   ELITE_SCHEDULE,
   getHpScale,
   isAirWave,
 } from './game/config.ts';
 import { createGridForSector, getSectorConfig } from './game/levels.ts';
-import { getLang, sectorName, setLang, t, tn, towerName, translateReason } from './game/i18n.ts';
+import {
+  getLang,
+  getRawTranslation,
+  getTranslationKeys,
+  sectorName,
+  setLang,
+  t,
+  tn,
+  towerName,
+  translateReason,
+} from './game/i18n.ts';
 import { TOWER_DEFS } from './game/config.ts';
 import {
   checkPlacement,
@@ -112,9 +133,9 @@ test('Tech Fusion transforms Tier 1 host into Tier 2 turret and partner into Bar
   grid[6][6] = CELL_TOWER;
 
   const towers: Tower[] = [
-    { c: 4, r: 4, type: 'plasma', level: 1, isTemp: false, cooldown: 0 },
-    { c: 6, r: 6, type: 'cryo', level: 2, isTemp: false, cooldown: 0 },
-    { c: 2, r: 2, type: 'gatling', level: 1, isTemp: true, cooldown: 0 },
+    { c: 4, r: 4, type: 'plasma', level: 1, isTemp: false, cooldown: 0, totalDamage: 120, kills: 3 },
+    { c: 6, r: 6, type: 'cryo', level: 2, isTemp: false, cooldown: 0, totalDamage: 80, kills: 2 },
+    { c: 2, r: 2, type: 'gatling', level: 1, isTemp: true, cooldown: 0, totalDamage: 0, kills: 0 },
   ];
 
   // Acid Mist = plasma + cryo
@@ -127,6 +148,8 @@ test('Tech Fusion transforms Tier 1 host into Tier 2 turret and partner into Bar
   assert.equal(res.host.c, 6);
   assert.equal(res.host.r, 6);
   assert.equal(res.host.type, 'acid_mist');
+  assert.equal(res.host.totalDamage, 200);
+  assert.equal(res.host.kills, 5);
   assert.equal(res.refundGold, 25);
   assert.equal(grid[4][4], CELL_WALL);
   assert.equal(grid[6][6], CELL_TOWER);
@@ -257,6 +280,8 @@ test('Tower sell refund returns half of base cost plus upgrades', () => {
     level,
     isTemp: false,
     cooldown: 0,
+    totalDamage: 0,
+    kills: 0,
     angle: 0,
     recoil: 0,
   });
@@ -278,10 +303,10 @@ test('Target priority cycling and adjacency buffs work as expected', () => {
   assert.equal(nextTargetPriority('close'), 'last');
   assert.equal(nextTargetPriority('last'), 'first');
 
-  const center: Tower = { c: 3, r: 3, type: 'gatling', level: 1, isTemp: false, cooldown: 0 };
-  const cryoAdj: Tower = { c: 3, r: 4, type: 'cryo', level: 1, isTemp: false, cooldown: 0 };
-  const plasmaAdj: Tower = { c: 4, r: 3, type: 'plasma', level: 1, isTemp: false, cooldown: 0 };
-  const far: Tower = { c: 6, r: 6, type: 'cryo', level: 1, isTemp: false, cooldown: 0 };
+  const center: Tower = { c: 3, r: 3, type: 'gatling', level: 1, isTemp: false, cooldown: 0, totalDamage: 0, kills: 0 };
+  const cryoAdj: Tower = { c: 3, r: 4, type: 'cryo', level: 1, isTemp: false, cooldown: 0, totalDamage: 0, kills: 0 };
+  const plasmaAdj: Tower = { c: 4, r: 3, type: 'plasma', level: 1, isTemp: false, cooldown: 0, totalDamage: 0, kills: 0 };
+  const far: Tower = { c: 6, r: 6, type: 'cryo', level: 1, isTemp: false, cooldown: 0, totalDamage: 0, kills: 0 };
   const buffs = getAdjacencyBuffs(center, [center, cryoAdj, plasmaAdj, far]);
   assert.equal(buffs.cryoNeighbors, 1);
   assert.equal(buffs.hasteNeighbors, 1);
@@ -815,4 +840,177 @@ test('computeTelegramInsets handles plain browser, sheet, fullscreen iOS, and fa
       safeRight: 0,
     }
   );
+});
+
+test('undoLastDraftPod restores cells in LIFO order and reverts BFS path length', () => {
+  const grid = createGridForSector(1);
+  const baseDist = computeDistanceField(grid);
+  const basePath = reconstructPath(baseDist, SPAWN.c, SPAWN.r)!;
+  const baseLen = basePath.length - 1;
+
+  const towers: Tower[] = [];
+  const draftStack: GridPoint[] = [];
+
+  // Place two temp pods directly across the central path to force a detour
+  const pod1: GridPoint = { c: 5, r: 5 };
+  const pod2: GridPoint = { c: 4, r: 5 };
+  grid[pod1.r][pod1.c] = CELL_TEMP;
+  towers.push({ c: pod1.c, r: pod1.r, type: 'plasma', level: 1, isTemp: true, cooldown: 0, totalDamage: 0, kills: 0 });
+  draftStack.push(pod1);
+
+  const after1Len = reconstructPath(computeDistanceField(grid), SPAWN.c, SPAWN.r)!.length - 1;
+  assert.ok(after1Len >= baseLen, 'First detour pod should not shorten the path');
+
+  grid[pod2.r][pod2.c] = CELL_TEMP;
+  towers.push({ c: pod2.c, r: pod2.r, type: 'cryo', level: 1, isTemp: true, cooldown: 0, totalDamage: 0, kills: 0 });
+  draftStack.push(pod2);
+
+  const after2Len = reconstructPath(computeDistanceField(grid), SPAWN.c, SPAWN.r)!.length - 1;
+  assert.ok(after2Len > baseLen, `Expected detour longer than ${baseLen}, got ${after2Len}`);
+
+  // Undo pod2 first (LIFO)
+  const undone2 = undoLastDraftPod(grid, towers, draftStack);
+  assert.deepEqual(undone2, pod2);
+  assert.equal(grid[pod2.r][pod2.c], CELL_EMPTY);
+  assert.equal(towers.length, 1);
+  assert.equal(reconstructPath(computeDistanceField(grid), SPAWN.c, SPAWN.r)!.length - 1, after1Len);
+
+  // Undo pod1 next
+  const undone1 = undoLastDraftPod(grid, towers, draftStack);
+  assert.deepEqual(undone1, pod1);
+  assert.equal(grid[pod1.r][pod1.c], CELL_EMPTY);
+  assert.equal(towers.length, 0);
+  assert.equal(reconstructPath(computeDistanceField(grid), SPAWN.c, SPAWN.r)!.length - 1, baseLen);
+
+  // Empty stack undo returns null
+  assert.equal(undoLastDraftPod(grid, towers, draftStack), null);
+});
+
+test('speed cycles 1x -> 2x -> 3x -> 1x and Auto-Wave preference/gating work correctly', () => {
+  assert.equal(nextGameSpeed(1), 2);
+  assert.equal(nextGameSpeed(2), 3);
+  assert.equal(nextGameSpeed(3), 1);
+
+  const mem = createMemStorage();
+  assert.equal(loadAutoWavePref(mem), false);
+  saveAutoWavePref(true, mem);
+  assert.equal(mem.getItem(AUTO_WAVE_KEY), '1');
+  assert.equal(loadAutoWavePref(mem), true);
+  saveAutoWavePref(false, mem);
+  assert.equal(loadAutoWavePref(mem), false);
+
+  const base = {
+    autoWave: true,
+    screen: 'playing' as const,
+    phase: 'BUILD_READY' as const,
+    drawerOpen: false,
+    modalOpen: false,
+    autoWaveCancelled: false,
+  };
+  assert.equal(canAutoStartWave(base), true);
+  assert.equal(canAutoStartWave({ ...base, autoWave: false }), false);
+  assert.equal(canAutoStartWave({ ...base, screen: 'paused' }), false);
+  assert.equal(canAutoStartWave({ ...base, phase: 'BUILD_DRAFT' }), false);
+  assert.equal(canAutoStartWave({ ...base, phase: 'WAVE_COMBAT' }), false);
+  assert.equal(canAutoStartWave({ ...base, drawerOpen: true }), false);
+  assert.equal(canAutoStartWave({ ...base, modalOpen: true }), false);
+  assert.equal(canAutoStartWave({ ...base, autoWaveCancelled: true }), false);
+});
+
+test('tower telemetry accumulates, transfers on fusion, selects MVP, and serializes in compact v2', () => {
+  const host: Tower = { c: 2, r: 2, type: 'plasma', level: 2, isTemp: false, cooldown: 0, totalDamage: 0, kills: 0 };
+  const partner: Tower = { c: 3, r: 2, type: 'cryo', level: 1, isTemp: false, cooldown: 0, totalDamage: 0, kills: 0 };
+  const temp: Tower = { c: 4, r: 2, type: 'laser', level: 1, isTemp: true, cooldown: 0, totalDamage: 9999, kills: 99 };
+
+  recordTowerDamage(host, 150, true);
+  recordTowerDamage(host, 95, false);
+  recordTowerDamage(partner, 80, true);
+  assert.equal(host.totalDamage, 245);
+  assert.equal(host.kills, 1);
+  assert.equal(partner.totalDamage, 80);
+  assert.equal(partner.kills, 1);
+
+  assert.equal(getMvpTower([temp]), null);
+  assert.equal(getMvpTower([host, partner, temp]), host);
+
+  const grid = createGridForSector(1);
+  grid[host.r][host.c] = CELL_TOWER;
+  grid[partner.r][partner.c] = CELL_TOWER;
+  const towers = [host, partner, temp];
+  const fused = applyFusion(grid, towers, 'acid_mist', `${host.c},${host.r}`);
+  assert.ok(fused);
+  assert.equal(fused.host.totalDamage, 325);
+  assert.equal(fused.host.kills, 2);
+
+  // Serialization preserves speed: 3, per-tower telemetry, and run summary fields
+  const mission: SavedMission = {
+    sectorId: 2,
+    phase: 'BUILD_READY',
+    wave: 8,
+    lives: 16,
+    gold: 140,
+    kills: 70,
+    speed: 3,
+    grid,
+    towers: [
+      { c: 2, r: 2, type: 'acid_mist', level: 2, isTemp: false, priority: 'strong', totalDamage: 12500, kills: 42 },
+      { c: 3, r: 4, type: 'sam', level: 1, isTemp: false, priority: 'first' },
+    ],
+    draftQueue: ['plasma', 'cryo', 'mortar', 'gatling', 'laser'],
+    draftIndex: 5,
+    updatedAt: 1700000099000,
+    fusionsCount: 3,
+    totalDamageDealt: 18400,
+    draftStartPathLen: 26,
+  };
+  const encoded = serializeMissionForCloud(mission);
+  assert.ok(encoded.length <= CLOUD_VALUE_LIMIT);
+  const decoded = deserializeMissionEnvelope(encoded);
+  assert.equal(decoded.mission?.speed, 3);
+  assert.equal(decoded.mission?.fusionsCount, 3);
+  assert.equal(decoded.mission?.totalDamageDealt, 18400);
+  assert.equal(decoded.mission?.draftStartPathLen, 26);
+  assert.equal(decoded.mission?.towers[0].totalDamage, 12500);
+  assert.equal(decoded.mission?.towers[0].kills, 42);
+  assert.equal(decoded.mission?.towers[1].totalDamage, undefined);
+
+  // 80-tower stress test WITH realistic damage & kills must still fit within Telegram CloudStorage limit
+  const heavyStatsTowers = Array.from({ length: 80 }, (_, i) => ({
+    c: i % COLS,
+    r: Math.floor(i / COLS),
+    type: 'orbital_strike' as const,
+    level: 3,
+    isTemp: false,
+    priority: 'strong' as const,
+    totalDamage: 12500,
+    kills: 42,
+  }));
+  const heavyStatsEncoded = serializeMissionForCloud({ ...mission, towers: heavyStatsTowers });
+  assert.ok(
+    heavyStatsEncoded.length <= CLOUD_VALUE_LIMIT,
+    `80-tower mission with stats exceeded ${CLOUD_VALUE_LIMIT}: ${heavyStatsEncoded.length}`
+  );
+});
+
+test('all EN and UK i18n keys exist, are non-empty, and share matching placeholders', () => {
+  const enKeys = new Set(getTranslationKeys('en'));
+  const ukKeys = new Set(getTranslationKeys('uk'));
+
+  const missingInUk = [...enKeys].filter((k) => !ukKeys.has(k));
+  assert.deepEqual(missingInUk, [], `Keys missing in uk: ${missingInUk.join(', ')}`);
+
+  const extractPlaceholders = (s: string): string[] =>
+    [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+
+  for (const key of enKeys) {
+    const enVal = getRawTranslation('en', key);
+    const ukVal = getRawTranslation('uk', key);
+    assert.ok(enVal && enVal.trim().length > 0, `Empty EN string for ${key}`);
+    assert.ok(ukVal && ukVal.trim().length > 0, `Empty UK string for ${key}`);
+    assert.deepEqual(
+      extractPlaceholders(ukVal),
+      extractPlaceholders(enVal),
+      `Placeholder mismatch for key "${key}": en="${enVal}", uk="${ukVal}"`
+    );
+  }
 });

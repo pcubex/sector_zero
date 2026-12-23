@@ -7,6 +7,7 @@ import {
   findFusionPair,
   getAdjacencyBuffs,
   getAvailableFusions,
+  getMvpTower,
   getTowerSellValue,
   getTowerStats,
   getTowerUpgradeRefund,
@@ -61,7 +62,9 @@ export interface GameDOM {
   btnMenu: HTMLButtonElement;
 
   phaseText: HTMLElement;
+  pathLenBadge: HTMLElement;
   phaseSub: HTMLElement;
+  btnAutoWave: HTMLButtonElement;
 
   canvasWrap: HTMLElement;
   canvas: HTMLCanvasElement;
@@ -71,6 +74,7 @@ export interface GameDOM {
   inspectorIcon: HTMLElement;
   inspectorTitle: HTMLElement;
   inspectorSub: HTMLElement;
+  inspectorTelemetry: HTMLElement;
   inspectorActions: HTMLElement;
   btnInspectorAction: HTMLButtonElement;
   btnInspectorPrio: HTMLButtonElement;
@@ -78,7 +82,9 @@ export interface GameDOM {
 
   btnRecipes: HTMLButtonElement;
   fuseBadge: HTMLElement;
+  btnUndo: HTMLButtonElement;
   btnPrimaryCta: HTMLButtonElement;
+  btnCancelAutoWave: HTMLButtonElement;
 
   drawerBackdrop: HTMLElement;
   recipesDrawer: HTMLElement;
@@ -117,6 +123,7 @@ export interface GameDOM {
   btnCloseSettings: HTMLButtonElement;
   btnToggleBgm: HTMLButtonElement;
   btnToggleSfx: HTMLButtonElement;
+  btnToggleAutoWave: HTMLButtonElement;
   btnSettingsLang: HTMLButtonElement;
   settingsCloudSub: HTMLElement;
   btnCloudSync: HTMLButtonElement;
@@ -135,6 +142,12 @@ export interface GameDOM {
   vicLives: HTMLElement;
   vicKills: HTMLElement;
   vicWaves: HTMLElement;
+  vicMvpIcon: HTMLElement;
+  vicMvpName: HTMLElement;
+  vicMvpStats: HTMLElement;
+  vicMaze: HTMLElement;
+  vicFusions: HTMLElement;
+  vicDamage: HTMLElement;
   btnVictoryNext: HTMLButtonElement;
   btnVictorySectors: HTMLButtonElement;
 
@@ -142,6 +155,12 @@ export interface GameDOM {
   goWave: HTMLElement;
   goKills: HTMLElement;
   goBest: HTMLElement;
+  goMvpIcon: HTMLElement;
+  goMvpName: HTMLElement;
+  goMvpStats: HTMLElement;
+  goMaze: HTMLElement;
+  goFusions: HTMLElement;
+  goDamage: HTMLElement;
   btnGameOverRetry: HTMLButtonElement;
   btnGameOverSectors: HTMLButtonElement;
 }
@@ -172,7 +191,9 @@ export function queryGameDOM(): GameDOM {
     btnMenu: byId<HTMLButtonElement>('btn-menu'),
 
     phaseText: byId('phase-text'),
+    pathLenBadge: byId('path-len-badge'),
     phaseSub: byId('phase-sub'),
+    btnAutoWave: byId<HTMLButtonElement>('btn-autowave'),
 
     canvasWrap: byId('canvas-wrap'),
     canvas,
@@ -182,6 +203,7 @@ export function queryGameDOM(): GameDOM {
     inspectorIcon: byId('inspector-icon'),
     inspectorTitle: byId('inspector-title'),
     inspectorSub: byId('inspector-sub'),
+    inspectorTelemetry: byId('inspector-telemetry'),
     inspectorActions: byId('inspector-actions'),
     btnInspectorAction: byId<HTMLButtonElement>('btn-inspector-action'),
     btnInspectorPrio: byId<HTMLButtonElement>('btn-inspector-prio'),
@@ -189,7 +211,9 @@ export function queryGameDOM(): GameDOM {
 
     btnRecipes: byId<HTMLButtonElement>('btn-recipes'),
     fuseBadge: byId('fuse-count-badge'),
+    btnUndo: byId<HTMLButtonElement>('btn-undo'),
     btnPrimaryCta: byId<HTMLButtonElement>('btn-primary-cta'),
+    btnCancelAutoWave: byId<HTMLButtonElement>('btn-cancel-autowave'),
 
     drawerBackdrop: byId('drawer-backdrop'),
     recipesDrawer: byId('recipes-drawer'),
@@ -228,6 +252,7 @@ export function queryGameDOM(): GameDOM {
     btnCloseSettings: byId<HTMLButtonElement>('btn-close-settings'),
     btnToggleBgm: byId<HTMLButtonElement>('btn-toggle-bgm'),
     btnToggleSfx: byId<HTMLButtonElement>('btn-toggle-sfx'),
+    btnToggleAutoWave: byId<HTMLButtonElement>('btn-toggle-autowave'),
     btnSettingsLang: byId<HTMLButtonElement>('btn-settings-lang'),
     settingsCloudSub: byId('settings-cloud-sub'),
     btnCloudSync: byId<HTMLButtonElement>('btn-cloud-sync'),
@@ -246,6 +271,12 @@ export function queryGameDOM(): GameDOM {
     vicLives: byId('vic-lives'),
     vicKills: byId('vic-kills'),
     vicWaves: byId('vic-waves'),
+    vicMvpIcon: byId('vic-mvp-icon'),
+    vicMvpName: byId('vic-mvp-name'),
+    vicMvpStats: byId('vic-mvp-stats'),
+    vicMaze: byId('vic-maze'),
+    vicFusions: byId('vic-fusions'),
+    vicDamage: byId('vic-damage'),
     btnVictoryNext: byId<HTMLButtonElement>('btn-victory-next'),
     btnVictorySectors: byId<HTMLButtonElement>('btn-victory-sectors'),
 
@@ -253,6 +284,12 @@ export function queryGameDOM(): GameDOM {
     goWave: byId('go-wave'),
     goKills: byId('go-kills'),
     goBest: byId('go-best'),
+    goMvpIcon: byId('go-mvp-icon'),
+    goMvpName: byId('go-mvp-name'),
+    goMvpStats: byId('go-mvp-stats'),
+    goMaze: byId('go-maze'),
+    goFusions: byId('go-fusions'),
+    goDamage: byId('go-damage'),
     btnGameOverRetry: byId<HTMLButtonElement>('btn-gameover-retry'),
     btnGameOverSectors: byId<HTMLButtonElement>('btn-gameover-sectors'),
   };
@@ -425,12 +462,15 @@ export function renderCodexModal(dom: GameDOM, tab: CodexTab): void {
 export function updateSettingsUI(
   dom: GameDOM,
   bgmMuted: boolean,
-  sfxMuted: boolean
+  sfxMuted: boolean,
+  autoWave: boolean
 ): void {
   dom.btnToggleBgm.textContent = bgmMuted ? t('settings.off') : t('settings.on');
   dom.btnToggleBgm.classList.toggle('on', !bgmMuted);
   dom.btnToggleSfx.textContent = sfxMuted ? t('settings.off') : t('settings.on');
   dom.btnToggleSfx.classList.toggle('on', !sfxMuted);
+  dom.btnToggleAutoWave.textContent = autoWave ? t('settings.on') : t('settings.off');
+  dom.btnToggleAutoWave.classList.toggle('on', autoWave);
   dom.btnSettingsLang.textContent = t('lang.name');
 }
 
@@ -495,7 +535,15 @@ function updateIdlePrimaryCta(dom: GameDOM, state: GameState): void {
   } else if (state.phase === 'BUILD_READY') {
     dom.btnPrimaryCta.disabled = false;
     dom.btnPrimaryCta.classList.add('cta-wave');
-    dom.btnPrimaryCta.textContent = t('cta.send', { n: state.wave });
+    if (state.autoWaveTimer > 0 && !state.autoWaveCancelled) {
+      dom.btnPrimaryCta.classList.add('cta-auto');
+      dom.btnPrimaryCta.textContent = t('cta.sendAuto', {
+        n: state.wave,
+        s: state.autoWaveTimer.toFixed(1),
+      });
+    } else {
+      dom.btnPrimaryCta.textContent = t('cta.send', { n: state.wave });
+    }
   } else {
     const cd = Math.ceil(state.empCooldown ?? 0);
     if (cd > 0) {
@@ -583,12 +631,48 @@ export function updateSoundToggleUI(dom: GameDOM, allMuted: boolean): void {
   dom.iconSoundOff.style.display = allMuted ? 'block' : 'none';
 }
 
+function formatDamage(val: number): string {
+  const n = Math.max(0, Math.round(val));
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 10_000) return `${(n / 1000).toFixed(1)}k`;
+  return String(n);
+}
+
+function renderRunSummary(
+  iconEl: HTMLElement,
+  nameEl: HTMLElement,
+  statsEl: HTMLElement,
+  mazeEl: HTMLElement,
+  fusionsEl: HTMLElement,
+  damageEl: HTMLElement,
+  state: GameState
+): void {
+  const mvp = getMvpTower(state.towers);
+  if (mvp) {
+    iconEl.innerHTML = getTowerSvg(mvp.type, 24);
+    nameEl.textContent = `${towerName(mvp.type)} (${t('tag.mk', { n: mvp.level })})`;
+    statsEl.textContent = t('summary.mvpStats', {
+      dmg: formatDamage(mvp.totalDamage),
+      kills: mvp.kills,
+    });
+  } else {
+    iconEl.textContent = '—';
+    nameEl.textContent = t('summary.mvpNone');
+    statsEl.textContent = t('summary.mvpStats', { dmg: '0', kills: 0 });
+  }
+  const mazeLen = Math.max(0, state.currentPath.length - 1);
+  mazeEl.textContent = String(mazeLen);
+  fusionsEl.textContent = String(state.fusionsCount);
+  damageEl.textContent = formatDamage(state.totalDamageDealt);
+}
+
 export function updateVictoryModalUI(
   dom: GameDOM,
   sec: SectorConfig,
   stars: number,
   lives: number,
-  kills: number
+  kills: number,
+  state: GameState
 ): void {
   let starStr = '';
   for (let i = 1; i <= 3; i++) {
@@ -599,6 +683,15 @@ export function updateVictoryModalUI(
   dom.vicLives.textContent = String(lives);
   dom.vicKills.textContent = String(kills);
   dom.vicWaves.textContent = String(sec.totalWaves);
+  renderRunSummary(
+    dom.vicMvpIcon,
+    dom.vicMvpName,
+    dom.vicMvpStats,
+    dom.vicMaze,
+    dom.vicFusions,
+    dom.vicDamage,
+    state
+  );
 
   if (sec.id < SECTORS.length) {
     const nextSec = getSectorConfig(sec.id + 1);
@@ -612,11 +705,21 @@ export function updateGameOverModalUI(
   dom: GameDOM,
   wave: number,
   kills: number,
-  endlessBest: number
+  endlessBest: number,
+  state: GameState
 ): void {
   dom.goWave.textContent = String(wave);
   dom.goKills.textContent = String(kills);
   dom.goBest.textContent = String(endlessBest);
+  renderRunSummary(
+    dom.goMvpIcon,
+    dom.goMvpName,
+    dom.goMvpStats,
+    dom.goMaze,
+    dom.goFusions,
+    dom.goDamage,
+    state
+  );
 }
 
 export function updateHUD(dom: GameDOM, state: GameState): void {
@@ -626,19 +729,42 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
   dom.hudLives.classList.toggle('lives-low', state.lives <= 5);
   dom.hudGold.textContent = String(state.gold);
   dom.btnSpeed.textContent = `${state.speed}x`;
-  dom.btnSpeed.classList.toggle('active-speed', state.speed === 2);
+  dom.btnSpeed.classList.toggle('active-speed', state.speed >= 2);
+  dom.btnSpeed.classList.toggle('speed-3x', state.speed === 3);
+
+  dom.btnAutoWave.classList.toggle('on', state.autoWave);
+  dom.btnAutoWave.setAttribute('aria-pressed', state.autoWave ? 'true' : 'false');
+
+  const pathLen = Math.max(0, state.currentPath.length - 1);
+  const pathDelta = pathLen - state.draftStartPathLen;
+  if (state.phase === 'BUILD_DRAFT' || state.phase === 'KEEP_SELECT' || state.phase === 'BUILD_READY') {
+    dom.pathLenBadge.style.display = 'inline-flex';
+    const showDelta =
+      (state.phase === 'BUILD_DRAFT' || state.phase === 'KEEP_SELECT') && pathDelta !== 0;
+    if (showDelta) {
+      const sign = pathDelta > 0 ? '+' : '';
+      const cls = pathDelta > 0 ? 'path-gain' : 'path-loss';
+      dom.pathLenBadge.innerHTML = `${t('hud.path', { n: pathLen })} <span class="${cls}">(${sign}${pathDelta})</span>`;
+    } else {
+      dom.pathLenBadge.textContent = t('hud.path', { n: pathLen });
+    }
+  } else {
+    dom.pathLenBadge.style.display = 'none';
+  }
 
   dom.phaseSub.classList.remove('phase-air-warn');
+  dom.phaseSub.style.display = '';
   const nextIsAir = isAirWave(state.wave, state.sectorId);
 
   dom.phaseSub.title = '';
   if (state.phase === 'BUILD_DRAFT') {
-    const nextEl = state.draftQueue[state.draftIndex] || 'plasma';
     dom.phaseText.textContent = t('phase.drop', { i: state.draftIndex + 1, n: PODS_PER_DRAFT });
-    dom.phaseSub.innerHTML = `<span>${t('phase.next')}</span> ${getTowerSvg(nextEl, 15)} <span>${towerShort(nextEl)}</span>`;
+    dom.phaseSub.textContent = '';
+    dom.phaseSub.style.display = 'none';
   } else if (state.phase === 'KEEP_SELECT') {
     dom.phaseText.textContent = t('phase.select');
-    dom.phaseSub.textContent = t('phase.selectSub', { n: PODS_PER_DRAFT - 1 });
+    dom.phaseSub.textContent = '';
+    dom.phaseSub.style.display = 'none';
   } else if (state.phase === 'BUILD_READY') {
     dom.phaseText.textContent = t('phase.ready', { code: sec.code, n: state.wave });
     const mut = getWaveMutator(state.wave);
@@ -649,14 +775,12 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
     } else if (nextIsAir) {
       dom.phaseSub.textContent = `▲ ${t('phase.airWarn')}`;
       dom.phaseSub.classList.add('phase-air-warn');
+    } else if (mut.id !== 'none') {
+      dom.phaseSub.textContent = t(`mut.${mut.id}.short` as TKey);
+      dom.phaseSub.title = t(`mut.${mut.id}` as TKey);
     } else {
-      const steps = Math.max(0, state.currentPath.length - 1);
-      if (mut.id !== 'none') {
-        dom.phaseSub.textContent = t(`mut.${mut.id}.short` as TKey);
-        dom.phaseSub.title = t(`mut.${mut.id}` as TKey);
-      } else {
-        dom.phaseSub.textContent = tn('phase.route', steps);
-      }
+      dom.phaseSub.textContent = '';
+      dom.phaseSub.style.display = 'none';
     }
   } else if (state.phase === 'WAVE_COMBAT') {
     const alive = state.enemies.filter((e) => !e.dead).length + state.spawnQueue.length;
@@ -679,11 +803,21 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
     dom.btnRecipes.classList.remove('has-fusions');
   }
 
+  const canUndo = state.phase === 'BUILD_DRAFT' && state.draftStack.length > 0;
+  dom.btnUndo.style.display = canUndo ? 'inline-flex' : 'none';
+  dom.btnUndo.disabled = !canUndo;
+
+  const autoCountdownActive =
+    state.phase === 'BUILD_READY' && state.autoWaveTimer > 0 && !state.autoWaveCancelled;
+  dom.btnCancelAutoWave.style.display = autoCountdownActive ? 'inline-flex' : 'none';
+
   dom.inspectorActions.style.display = 'none';
   dom.btnInspectorAction.style.display = 'none';
   dom.btnInspectorAction.className = 'inspector-action-btn';
   dom.btnInspectorPrio.style.display = 'none';
   dom.btnInspectorSell.style.display = 'none';
+  dom.inspectorTelemetry.style.display = 'none';
+  dom.inspectorTelemetry.textContent = '';
   dom.inspectorSub.classList.remove('error-text', 'has-buffs');
   dom.inspectorIcon.style.display = 'none';
   dom.btnPrimaryCta.className = 'btn-primary-cta';
@@ -726,6 +860,11 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
       dom.btnPrimaryCta.classList.add('cta-keep');
       dom.btnPrimaryCta.textContent = t('cta.deploy', { name: towerShort(selTower.type).toUpperCase() });
     } else if (!selTower.isTemp) {
+      dom.inspectorTelemetry.style.display = 'block';
+      dom.inspectorTelemetry.textContent = t('insp.telemetry', {
+        dmg: formatDamage(selTower.totalDamage),
+        kills: selTower.kills,
+      });
       dom.inspectorActions.style.display = 'flex';
       if (stats.nextUpgradeCost !== null) {
         dom.btnInspectorAction.style.display = 'inline-flex';

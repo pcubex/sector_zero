@@ -1,5 +1,6 @@
 import type { CloudStorageLike } from './telegram.ts';
 import {
+  AUTO_WAVE_KEY,
   CAMPAIGN_KEY,
   COLS,
   LEGACY_CAMPAIGN_KEY,
@@ -11,6 +12,7 @@ import {
   type CampaignData,
   type CellValue,
   type GamePhase,
+  type GameSpeed,
   type SavedMission,
   type SavedTower,
   type TargetPriority,
@@ -32,6 +34,10 @@ interface SyncMeta {
   resetAt?: number;
 }
 
+type CompactTowerTuple =
+  | [number, number, TowerId, number, 0 | 1, TargetPriority]
+  | [number, number, TowerId, number, 0 | 1, TargetPriority, number, number];
+
 interface CompactMissionV2 {
   v: 2;
   s: number;
@@ -40,12 +46,15 @@ interface CompactMissionV2 {
   l: number;
   g: number;
   k: number;
-  sp: 1 | 2;
+  sp: GameSpeed;
   gr: string;
-  t: Array<[number, number, TowerId, number, 0 | 1, TargetPriority]>;
+  t: CompactTowerTuple[];
   dq: BaseElement[];
   di: number;
   u: number;
+  fc?: number;
+  td?: number;
+  dp?: number;
 }
 
 function resolveStorage(storage?: StorageLike): StorageLike | null {
@@ -233,9 +242,33 @@ export function resetAllProgress(storage?: StorageLike): void {
   }
 }
 
+export function loadAutoWavePref(storage?: StorageLike): boolean {
+  const store = resolveStorage(storage);
+  if (!store) return false;
+  try {
+    return store.getItem(AUTO_WAVE_KEY) === '1';
+  } catch (_err) {
+    return false;
+  }
+}
+
+export function saveAutoWavePref(enabled: boolean, storage?: StorageLike): void {
+  const store = resolveStorage(storage);
+  if (!store) return;
+  try {
+    store.setItem(AUTO_WAVE_KEY, enabled ? '1' : '0');
+  } catch (_err) {
+    // Ignore
+  }
+}
+
 // ------------------------------------------------------------------
 // Compact Cloud Codec (Telegram CloudStorage 4096-byte value limit)
 // ------------------------------------------------------------------
+function normalizeGameSpeed(val: unknown): GameSpeed {
+  return val === 3 ? 3 : val === 2 ? 2 : 1;
+}
+
 export function serializeMissionForCloud(mission: SavedMission): string {
   let flatGrid = '';
   for (let r = 0; r < mission.grid.length; r++) {
@@ -252,21 +285,44 @@ export function serializeMissionForCloud(mission: SavedMission): string {
     l: mission.lives,
     g: mission.gold,
     k: mission.kills,
-    sp: mission.speed === 2 ? 2 : 1,
+    sp: normalizeGameSpeed(mission.speed),
     gr: flatGrid,
-    t: mission.towers.map((tw) => [
-      tw.c,
-      tw.r,
-      tw.type,
-      tw.level,
-      tw.isTemp ? 1 : 0,
-      tw.priority ?? 'first',
-    ]),
+    t: mission.towers.map((tw) => {
+      const dmg = Math.max(0, Math.round(tw.totalDamage ?? 0));
+      const kills = Math.max(0, Math.round(tw.kills ?? 0));
+      if (dmg > 0 || kills > 0) {
+        return [tw.c, tw.r, tw.type, tw.level, tw.isTemp ? 1 : 0, tw.priority ?? 'first', dmg, kills];
+      }
+      return [tw.c, tw.r, tw.type, tw.level, tw.isTemp ? 1 : 0, tw.priority ?? 'first'];
+    }),
     dq: mission.draftQueue,
     di: mission.draftIndex,
     u: mission.updatedAt ?? Date.now(),
   };
-  return JSON.stringify(compact);
+  if (typeof mission.fusionsCount === 'number' && Number.isFinite(mission.fusionsCount) && mission.fusionsCount > 0) {
+    compact.fc = Math.round(mission.fusionsCount);
+  }
+  if (
+    typeof mission.totalDamageDealt === 'number' &&
+    Number.isFinite(mission.totalDamageDealt) &&
+    mission.totalDamageDealt > 0
+  ) {
+    compact.td = Math.round(mission.totalDamageDealt);
+  }
+  if (
+    typeof mission.draftStartPathLen === 'number' &&
+    Number.isFinite(mission.draftStartPathLen) &&
+    mission.draftStartPathLen >= 0
+  ) {
+    compact.dp = Math.round(mission.draftStartPathLen);
+  }
+  let encoded = JSON.stringify(compact);
+  if (encoded.length > CLOUD_VALUE_LIMIT) {
+    // Strip optional per-tower telemetry tuples first so Telegram CloudStorage saves still fit
+    compact.t = compact.t.map((entry) => [entry[0], entry[1], entry[2], entry[3], entry[4], entry[5]]);
+    encoded = JSON.stringify(compact);
+  }
+  return encoded;
 }
 
 export function deserializeMissionEnvelope(
@@ -308,17 +364,37 @@ export function deserializeMissionEnvelope(
 
       const rawTowers = Array.isArray(parsed.t) ? parsed.t : [];
       const towers: SavedTower[] = rawTowers
-        .filter((entry): entry is [number, number, TowerId, number, number, TargetPriority?] =>
-          Array.isArray(entry) && entry.length >= 5
+        .filter(
+          (
+            entry
+          ): entry is [
+            number,
+            number,
+            TowerId,
+            number,
+            number,
+            TargetPriority?,
+            number?,
+            number?,
+          ] => Array.isArray(entry) && entry.length >= 5
         )
-        .map((entry) => ({
-          c: entry[0],
-          r: entry[1],
-          type: entry[2],
-          level: entry[3],
-          isTemp: entry[4] === 1,
-          priority: entry[5] ?? 'first',
-        }));
+        .map((entry) => {
+          const tw: SavedTower = {
+            c: entry[0],
+            r: entry[1],
+            type: entry[2],
+            level: entry[3],
+            isTemp: entry[4] === 1,
+            priority: entry[5] ?? 'first',
+          };
+          if (typeof entry[6] === 'number' && Number.isFinite(entry[6])) {
+            tw.totalDamage = Math.max(0, Math.round(entry[6]));
+          }
+          if (typeof entry[7] === 'number' && Number.isFinite(entry[7])) {
+            tw.kills = Math.max(0, Math.round(entry[7]));
+          }
+          return tw;
+        });
 
       const mission: SavedMission = {
         sectorId: typeof parsed.s === 'number' ? parsed.s : 1,
@@ -327,13 +403,22 @@ export function deserializeMissionEnvelope(
         lives,
         gold: typeof parsed.g === 'number' ? parsed.g : 0,
         kills: typeof parsed.k === 'number' ? parsed.k : 0,
-        speed: parsed.sp === 2 ? 2 : 1,
+        speed: normalizeGameSpeed(parsed.sp),
         grid,
         towers,
         draftQueue: Array.isArray(parsed.dq) ? (parsed.dq as BaseElement[]) : [],
         draftIndex: typeof parsed.di === 'number' ? parsed.di : 0,
         updatedAt: typeof parsed.u === 'number' && Number.isFinite(parsed.u) ? parsed.u : 0,
       };
+      if (typeof parsed.fc === 'number' && Number.isFinite(parsed.fc) && parsed.fc >= 0) {
+        mission.fusionsCount = Math.round(parsed.fc);
+      }
+      if (typeof parsed.td === 'number' && Number.isFinite(parsed.td) && parsed.td >= 0) {
+        mission.totalDamageDealt = Math.round(parsed.td);
+      }
+      if (typeof parsed.dp === 'number' && Number.isFinite(parsed.dp) && parsed.dp >= 0) {
+        mission.draftStartPathLen = Math.round(parsed.dp);
+      }
       return { mission, clearedAt: 0 };
     }
 

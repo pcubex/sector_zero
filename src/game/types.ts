@@ -23,6 +23,17 @@ export const MUTE_KEY = 'sector_zero_muted_v1';
 export const BGM_MUTE_KEY = 'sector_zero_bgm_muted_v1';
 export const SFX_MUTE_KEY = 'sector_zero_sfx_muted_v1';
 export const SYNC_META_KEY = 'sector_zero_sync_meta_v1';
+export const AUTO_WAVE_KEY = 'sector_zero_autowave_v1';
+export const AUTO_WAVE_DELAY_SEC = 1.2;
+export const MAX_SIM_STEP = 1 / 60;
+
+export type GameSpeed = 1 | 2 | 3;
+
+export interface ScreenShake {
+  intensity: number;
+  timer: number;
+  maxTimer: number;
+}
 
 export type CellValue =
   | typeof CELL_EMPTY
@@ -128,6 +139,8 @@ export interface Tower {
   level: number;
   isTemp: boolean;
   cooldown: number;
+  totalDamage: number;
+  kills: number;
   priority?: TargetPriority;
   angle?: number;
   targetAngle?: number;
@@ -176,6 +189,7 @@ export interface Enemy {
   freezeTimer: number;
   burnTimer: number;
   burnDps: number;
+  burnSource?: Tower;
   hitFlash: number;
   dead: boolean;
   armor: number;
@@ -193,6 +207,8 @@ export interface Projectile {
   lastY: number;
   speed: number;
   stats: TowerStats;
+  sourceTower?: Tower;
+  trail?: Array<{ x: number; y: number }>;
 }
 
 export type VisualEffect =
@@ -299,6 +315,8 @@ export interface SavedTower {
   level: number;
   isTemp: boolean;
   priority?: TargetPriority;
+  totalDamage?: number;
+  kills?: number;
 }
 
 export interface SavedMission {
@@ -308,12 +326,15 @@ export interface SavedMission {
   lives: number;
   gold: number;
   kills: number;
-  speed: 1 | 2;
+  speed: GameSpeed;
   grid: CellValue[][];
   towers: SavedTower[];
   draftQueue: BaseElement[];
   draftIndex: number;
   updatedAt?: number;
+  fusionsCount?: number;
+  totalDamageDealt?: number;
+  draftStartPathLen?: number;
 }
 
 export interface CampaignData {
@@ -338,13 +359,21 @@ export interface GameState {
   lives: number;
   gold: number;
   kills: number;
-  speed: 1 | 2;
+  speed: GameSpeed;
   grid: CellValue[][];
   towers: Tower[];
   distField: number[][] | null;
   currentPath: GridPoint[];
   draftQueue: BaseElement[];
   draftIndex: number;
+  draftStartPathLen: number;
+  draftStack: GridPoint[];
+  autoWave: boolean;
+  autoWaveTimer: number;
+  autoWaveCancelled: boolean;
+  fusionsCount: number;
+  totalDamageDealt: number;
+  screenShake: ScreenShake | null;
   previewCell: PreviewCell | null;
   selectedCell: GridPoint | null;
   flashInvalid: FlashInvalid | null;

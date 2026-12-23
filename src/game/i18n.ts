@@ -18,10 +18,16 @@ const en = {
   'hud.lives.tip': 'Outpost Integrity',
   'hud.gold.tip': 'Requisition Credits',
   'btn.speed.aria': 'Toggle Game Speed',
-  'btn.speed.tip': 'Toggle 1x / 2x Speed',
+  'btn.speed.tip': 'Toggle 1x / 2x / 3x Speed',
   'btn.sound': 'Toggle Sound',
   'btn.pause': 'Pause',
   'btn.pause.aria': 'Pause Mission',
+  'btn.undo': 'UNDO',
+  'btn.undo.aria': 'Undo last drop pod',
+  'btn.cancelAuto.aria': 'Cancel Auto-Wave countdown',
+  'hud.path': 'Path: {n}',
+  'hud.autowave': 'AUTO',
+  'hud.autowave.aria': 'Toggle Auto-Wave',
   'canvas.aria': 'Outpost Tactical Grid',
   'dock.fuse': 'TECH FUSE',
   'drawer.title': 'TECH FUSION ARMORY',
@@ -45,6 +51,12 @@ const en = {
   'stat.kills': 'XENOS SLAIN',
   'stat.waves': 'WAVES',
   'stat.best': 'BEST WAVE',
+  'summary.mvp': 'MVP TURRET',
+  'summary.mvpNone': 'No combat data',
+  'summary.mvpStats': '{dmg} DMG · {kills} kills',
+  'summary.maze': 'MAZE',
+  'summary.fusions': 'FUSIONS',
+  'summary.totalDmg': 'TOTAL DMG',
   'gameover.title': 'BASE BREACHED',
   'gameover.sub':
     'Xenos overran the reactor blast door. Adjust barricade chokepoints and fuse earlier.',
@@ -54,7 +66,7 @@ const en = {
 
   // ---- main menu
   'menu.aria': 'Main Menu',
-  'menu.badge': 'TACTICAL DEFENSE · v2.5',
+  'menu.badge': 'TACTICAL DEFENSE · v2.6',
   'menu.tagline': 'Fortify 10 colonial sectors against ground & aerial Xenos swarms.',
   'menu.play': 'PLAY CAMPAIGN',
   'menu.continue': 'CONTINUE MISSION',
@@ -86,6 +98,8 @@ const en = {
   'settings.musicSub': 'Ambient synth bed & sector soundtrack',
   'settings.sfx': 'SOUND EFFECTS',
   'settings.sfxSub': 'Turret fire, fusions, alarms & impacts',
+  'settings.autowave': 'AUTO-WAVE',
+  'settings.autowaveSub': 'Auto-launch next wave 1.2s after deployment',
   'settings.lang': 'INTERFACE LANGUAGE',
   'settings.cloud': 'CLOUD PROGRESS',
   'settings.cloudLocalSub': 'Saved locally on this device',
@@ -117,9 +131,10 @@ const en = {
   'resume.label': 'RESUME {name} · WAVE {n}',
 
   // ---- primary CTA
-  'cta.tapPreview': 'TAP TILE TO PREVIEW',
+  'cta.tapPreview': 'TAP TILE',
   'cta.pick': 'PICK 1 OF {n} PODS',
   'cta.send': 'SEND WAVE {n}',
+  'cta.sendAuto': 'WAVE {n} ({s}s)',
   'cta.active': 'WAVE {n} ACTIVE',
   'cta.drop': 'DROP {name}',
   'cta.deploy': 'DEPLOY {name}',
@@ -150,6 +165,7 @@ const en = {
   'insp.previewStats': '{dmg} DMG · {rng} RNG · {route}',
   'insp.blocked': 'Deployment Blocked',
   'insp.towerStats': '{dmg} DMG · {rate}/s · {role}',
+  'insp.telemetry': 'Damage: {dmg} · Kills: {kills}',
   'tag.pod': 'Drop Pod',
   'tag.mk': 'Mk.{n}',
   'btn.upgrade': 'Upgrade {n}{g}',
@@ -317,10 +333,16 @@ const uk: Record<TKey, string> & Record<string, string> = {
   'hud.lives.tip': 'Цілісність застави',
   'hud.gold.tip': 'Кредити постачання',
   'btn.speed.aria': 'Змінити швидкість гри',
-  'btn.speed.tip': 'Швидкість 1x / 2x',
+  'btn.speed.tip': 'Швидкість 1x / 2x / 3x',
   'btn.sound': 'Звук',
   'btn.pause': 'Пауза',
   'btn.pause.aria': 'Призупинити місію',
+  'btn.undo': 'НАЗАД',
+  'btn.undo.aria': 'Скасувати останню капсулу',
+  'btn.cancelAuto.aria': 'Скасувати авто-запуск хвилі',
+  'hud.path': 'Шлях: {n}',
+  'hud.autowave': 'АВТО',
+  'hud.autowave.aria': 'Перемкнути авто-хвилю',
   'canvas.aria': 'Тактична сітка застави',
   'dock.fuse': 'ЗЛИТТЯ',
   'drawer.title': 'АРСЕНАЛ ЗЛИТТЯ ТЕХНОЛОГІЙ',
@@ -344,6 +366,12 @@ const uk: Record<TKey, string> & Record<string, string> = {
   'stat.kills': 'ЗНИЩЕНО КСЕНОСІВ',
   'stat.waves': 'ХВИЛЬ',
   'stat.best': 'НАЙКРАЩА ХВИЛЯ',
+  'summary.mvp': 'MVP-БАШТА',
+  'summary.mvpNone': 'Немає бойових даних',
+  'summary.mvpStats': '{dmg} шкоди · {kills} зн.',
+  'summary.maze': 'ЛАБІРИНТ',
+  'summary.fusions': 'ЗЛИТТЯ',
+  'summary.totalDmg': 'ЗАГ. ШКОДА',
   'gameover.title': 'БАЗУ ПРОРВАНО',
   'gameover.sub':
     'Ксеноси прорвалися крізь гермошлюз реактора. Змініть вузькі місця з барикад і зливайте технології раніше.',
@@ -352,7 +380,7 @@ const uk: Record<TKey, string> & Record<string, string> = {
   'lang.tip': 'Мова',
 
   'menu.aria': 'Головне меню',
-  'menu.badge': 'ТАКТИЧНА ОБОРОНА · v2.5',
+  'menu.badge': 'ТАКТИЧНА ОБОРОНА · v2.6',
   'menu.tagline': 'Укріплюй 10 колоніальних секторів від наземних і повітряних роїв ксеносів.',
   'menu.play': 'ГРАТИ КАМПАНІЮ',
   'menu.continue': 'ПРОДОВЖИТИ МІСІЮ',
@@ -382,6 +410,8 @@ const uk: Record<TKey, string> & Record<string, string> = {
   'settings.musicSub': 'Атмосферний саундтрек та ембієнт',
   'settings.sfx': 'ЗВУКОВІ ЕФЕКТИ',
   'settings.sfxSub': 'Постріли, злиття, сирени та вибухи',
+  'settings.autowave': 'АВТО-ХВИЛЯ',
+  'settings.autowaveSub': 'Автозапуск наступної хвилі через 1.2с після вибору',
   'settings.lang': 'МОВА ІНТЕРФЕЙСУ',
   'settings.cloud': 'ХМАРНЕ ЗБЕРЕЖЕННЯ',
   'settings.cloudLocalSub': 'Зберігається локально на пристрої',
@@ -412,9 +442,10 @@ const uk: Record<TKey, string> & Record<string, string> = {
   'endless.best': 'НАЙКРАЩА ХВИЛЯ {n}',
   'resume.label': 'ПРОДОВЖИТИ {name} · ХВИЛЯ {n}',
 
-  'cta.tapPreview': 'ТАПНИ КЛІТИНКУ ДЛЯ ПЕРЕГЛЯДУ',
+  'cta.tapPreview': 'ОБЕРИ КЛІТИНКУ',
   'cta.pick': 'ОБЕРИ 1 ІЗ {n} КАПСУЛ',
   'cta.send': 'ЗАПУСТИТИ ХВИЛЮ {n}',
+  'cta.sendAuto': 'ХВИЛЯ {n} ({s}с)',
   'cta.active': 'ХВИЛЯ {n} ТРИВАЄ',
   'cta.drop': 'ВИСАДИТИ: {name}',
   'cta.deploy': 'РОЗГОРНУТИ: {name}',
@@ -444,6 +475,7 @@ const uk: Record<TKey, string> & Record<string, string> = {
   'insp.previewStats': '{dmg} УРН · {rng} ДАЛЬН · {route}',
   'insp.blocked': 'Висадка неможлива',
   'insp.towerStats': '{dmg} УРН · {rate}/с · {role}',
+  'insp.telemetry': 'Шкода: {dmg} · Знищено: {kills}',
   'tag.pod': 'Капсула',
   'tag.mk': 'Мк.{n}',
   'btn.upgrade': 'Покращити {n}{g}',
@@ -598,6 +630,14 @@ const uk: Record<TKey, string> & Record<string, string> = {
 };
 
 const DICTS: Record<Lang, Record<string, string>> = { en, uk };
+
+export function getTranslationKeys(lang: Lang): string[] {
+  return Object.keys(DICTS[lang]);
+}
+
+export function getRawTranslation(lang: Lang, key: string): string | undefined {
+  return DICTS[lang][key];
+}
 
 // ------------------------------------------------------------------
 // State

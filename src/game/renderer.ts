@@ -868,6 +868,62 @@ function drawTurret(
   }
 }
 
+function drawFreezeOverlay(
+  ctx: CanvasRenderingContext2D,
+  ex: number,
+  ey: number,
+  er: number
+): void {
+  const r = er * 1.24;
+  ctx.save();
+  ctx.fillStyle = 'rgba(56, 189, 248, 0.24)';
+  ctx.strokeStyle = '#7dd3fc';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const a = (Math.PI / 3) * i - Math.PI / 2;
+    const vx = ex + Math.cos(a) * r;
+    const vy = ey + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(vx, vy);
+    else ctx.lineTo(vx, vy);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Four crisp corner ice ticks
+  ctx.beginPath();
+  for (let i = 0; i < 4; i++) {
+    const a = (Math.PI / 2) * i + Math.PI / 4;
+    ctx.moveTo(ex + Math.cos(a) * (r * 0.88), ey + Math.sin(a) * (r * 0.88));
+    ctx.lineTo(ex + Math.cos(a) * (r * 1.22), ey + Math.sin(a) * (r * 1.22));
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawHitFlashOverlay(
+  ctx: CanvasRenderingContext2D,
+  ex: number,
+  ey: number,
+  er: number,
+  hitFlash: number
+): void {
+  const alpha = Math.min(0.85, (hitFlash / 0.08) * 0.85);
+  const flashR = er * 1.15;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const grad = ctx.createRadialGradient(ex, ey, 0, ex, ey, flashR);
+  grad.addColorStop(0, `rgba(255, 255, 255, ${alpha.toFixed(2)})`);
+  grad.addColorStop(0.55, `rgba(248, 250, 252, ${(alpha * 0.52).toFixed(2)})`);
+  grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(ex, ey, flashR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 function drawXenosEnemy(
   ctx: CanvasRenderingContext2D,
   e: Enemy,
@@ -898,6 +954,19 @@ function drawXenosEnemy(
   ctx.fill();
   ctx.restore();
 
+  // Chill ring under enemy when slowed (not frozen)
+  if (e.slowTimer > 0 && e.freezeTimer <= 0) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.62)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(ex, ey, er * 1.18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
   const sp = getSprites()?.enemies[e.kind];
   if (sp && sp.loaded) {
     const speedMul = e.freezeTimer > 0 ? 0 : Math.max(0.25, 1 - e.slowFactor);
@@ -906,11 +975,14 @@ function drawXenosEnemy(
     ctx.save();
     ctx.translate(ex, ey);
     ctx.rotate(e.heading);
-    if (e.hitFlash > 0) ctx.filter = 'brightness(2.4)';
-    else if (e.freezeTimer > 0) ctx.filter = 'hue-rotate(165deg) saturate(1.4)';
-    else if (e.slowTimer > 0) ctx.filter = 'hue-rotate(180deg) saturate(1.1)';
     ctx.drawImage(sp.img, frameIdx * sp.frameSize, 0, sp.frameSize, sp.img.naturalHeight, -sz / 2, -sz / 2, sz, sz);
     ctx.restore();
+    if (e.freezeTimer > 0) {
+      drawFreezeOverlay(ctx, ex, ey, er);
+    }
+    if (e.hitFlash > 0) {
+      drawHitFlashOverlay(ctx, ex, ey, er, e.hitFlash);
+    }
     if (e.burnTimer > 0) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
@@ -1109,6 +1181,13 @@ function drawXenosEnemy(
 
   ctx.restore();
 
+  if (e.freezeTimer > 0) {
+    drawFreezeOverlay(ctx, ex, ey, er);
+  }
+  if (e.hitFlash > 0) {
+    drawHitFlashOverlay(ctx, ex, ey, er, e.hitFlash);
+  }
+
   // Burn aura
   if (e.burnTimer > 0) {
     ctx.save();
@@ -1147,6 +1226,22 @@ export function renderCanvas(
   const w = layout.width;
   const h = layout.height;
   const sec = getSectorConfig(state.sectorId);
+
+  ctx.fillStyle = sec.bgColor;
+  ctx.fillRect(0, 0, w, h);
+
+  let shook = false;
+  if (state.screenShake && state.screenShake.timer > 0 && state.screenShake.maxTimer > 0) {
+    const decay = Math.max(0, state.screenShake.timer / state.screenShake.maxTimer);
+    const mag = Math.min(4.5, state.screenShake.intensity) * decay;
+    if (mag > 0.05) {
+      const sx = Math.sin(state.animTime * 95) * mag;
+      const sy = Math.cos(state.animTime * 117) * mag;
+      ctx.save();
+      ctx.translate(sx, sy);
+      shook = true;
+    }
+  }
 
   // 1. Cached weathered industrial deck texture
   const floor = getSectorFloorCanvas(sec, cell, w, h, layout.dpr);
@@ -1506,23 +1601,43 @@ export function renderCanvas(
     if (!e.dead) drawXenosEnemy(ctx, e, cell, state.animTime);
   }
 
-  // 13. Glowing Ordnance / Projectiles with tracer tails
+  // 13. Glowing Ordnance / Projectiles with tracer tails / trails
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
   for (let i = 0; i < state.projectiles.length; i++) {
     const p = state.projectiles[i];
     const px = p.x * cell;
     const py = p.y * cell;
-    const ang = Math.atan2(p.lastY - p.y, p.lastX - p.x);
-    const tailLen = Math.max(7, cell * 0.32);
+    const baseW = Math.max(2.6, cell * (p.stats.id === 'mortar' ? 0.14 : 0.11));
 
-    ctx.strokeStyle = p.stats.color;
-    ctx.lineWidth = Math.max(2.6, cell * 0.11);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(px, py);
-    ctx.lineTo(px - Math.cos(ang) * tailLen, py - Math.sin(ang) * tailLen);
-    ctx.stroke();
+    if (p.trail && p.trail.length > 0) {
+      const pts = p.trail;
+      const segCount = pts.length;
+      for (let k = 0; k < segCount; k++) {
+        const a = pts[k];
+        const b = k + 1 < segCount ? pts[k + 1] : { x: p.x, y: p.y };
+        const frac = (k + 1) / segCount;
+        ctx.globalAlpha = 0.12 + frac * 0.73;
+        ctx.strokeStyle = p.stats.color;
+        ctx.lineWidth = Math.max(1.2, baseW * (0.28 + frac * 0.72));
+        ctx.beginPath();
+        ctx.moveTo(a.x * cell, a.y * cell);
+        ctx.lineTo(b.x * cell, b.y * cell);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    } else {
+      const ang = Math.atan2(p.lastY - p.y, p.lastX - p.x);
+      const tailLen = Math.max(7, cell * 0.32);
+      ctx.strokeStyle = p.stats.color;
+      ctx.lineWidth = baseW;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(px - Math.cos(ang) * tailLen, py - Math.sin(ang) * tailLen);
+      ctx.stroke();
+    }
 
     ctx.fillStyle = '#fef9c3';
     ctx.beginPath();
@@ -1559,4 +1674,8 @@ export function renderCanvas(
     ctx.fillText(f.text, f.x * cell, f.y * cell);
   }
   ctx.restore();
+
+  if (shook) {
+    ctx.restore();
+  }
 }
