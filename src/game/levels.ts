@@ -1,7 +1,9 @@
+import { getDailySectorConfig } from './daily.ts';
 import {
   CELL_EMPTY,
   CELL_OBSTACLE,
   COLS,
+  DAILY_SECTOR_ID,
   EXIT,
   ROWS,
   SPAWN,
@@ -295,17 +297,18 @@ export const ENDLESS_BIOME: SectorConfig = {
   ],
 };
 
-export function getSectorConfig(sectorId: number): SectorConfig {
+export function getSectorConfig(sectorId: number, dailyDate?: string): SectorConfig {
+  if (sectorId === DAILY_SECTOR_ID) return getDailySectorConfig(dailyDate);
   if (!sectorId || sectorId === 0) return ENDLESS_BIOME;
   return SECTORS.find((s) => s.id === sectorId) || SECTORS[0];
 }
 
-export function createGridForSector(sectorId: number): CellValue[][] {
+export function createGridForSector(sectorId: number, dailyDate?: string): CellValue[][] {
   const grid: CellValue[][] = [];
   for (let r = 0; r < ROWS; r++) {
     grid.push(new Array<CellValue>(COLS).fill(CELL_EMPTY));
   }
-  const sector = getSectorConfig(sectorId);
+  const sector = getSectorConfig(sectorId, dailyDate);
   for (let i = 0; i < sector.obstacles.length; i++) {
     const obs = sector.obstacles[i];
     if (

@@ -13,6 +13,7 @@ import {
   POWER_NODE_RATE_MUL,
   TARGET_PRIORITIES,
   getAdjacencyBuffs,
+  getMvpTower,
   getTowerSellValue,
   getTowerStats,
   getWaveMutator,
@@ -23,6 +24,13 @@ import {
   undoLastDraftPod,
   isAirWave,
 } from './config.ts';
+import { CONTRACT_DEFS, evaluateContracts, sanitizeContracts } from './contracts.ts';
+import {
+  getDailyDirectiveRng,
+  getUtcDateString,
+  rollDailyDraftLevels,
+  rollDailyDraftQueue,
+} from './daily.ts';
 import {
   computeDirectiveModifiers,
   getEffectiveTowerRange,
@@ -31,7 +39,7 @@ import {
   shouldOfferDirective,
 } from './directives.ts';
 import { SECTORS, createGridForSector, getSectorConfig } from './levels.ts';
-import { initLang, onLangChange, t as tr, toggleLang, towerShort } from './i18n.ts';
+import { initLang, onLangChange, t as tr, toggleLang, towerShort, type TKey } from './i18n.ts';
 import {
   computeLabBonuses,
   getAvailableStars,
@@ -46,10 +54,12 @@ import { createAudioController } from './audio.ts';
 import {
   createProgressStore,
   loadAutoWavePref,
+  loadTutorialDone,
   saveAutoWavePref,
+  saveTutorialDone,
   type CloudSyncState,
 } from './storage.ts';
-import { createTelegramBridge } from './telegram.ts';
+import { buildShareUrl, createTelegramBridge, formatShareResultText } from './telegram.ts';
 import {
   AUTO_WAVE_DELAY_SEC,
   BASE_ELEMENTS,
@@ -59,6 +69,7 @@ import {
   CELL_TOWER,
   CELL_WALL,
   COLS,
+  DAILY_SECTOR_ID,
   EXIT,
   MAX_FLOATING_TEXT,
   MAX_LIVES,
@@ -68,6 +79,7 @@ import {
   ROWS,
   SPAWN,
   type BaseElement,
+  type ContractId,
   type DirectiveId,
   type Enemy,
   type EnemySpec,
@@ -88,10 +100,12 @@ import {
   applyScreenVisibility,
   closeDrawerUI,
   getSelectedHostKey,
+  getTutorialStep,
   openDrawerUI,
   queryGameDOM,
   renderActiveDirectivesModal,
   renderCodexModal,
+  renderContractsModal,
   renderDirectiveModal,
   renderLabModal,
   renderMenuScreen,
@@ -116,6 +130,7 @@ declare global {
       getState: () => {
         screen: GameScreen;
         sectorId: number;
+        dailyDate?: string;
         phase: GameState['phase'];
         wave: number;
         lives: number;
@@ -129,6 +144,10 @@ declare global {
         autoWave: boolean;
         autoWaveTimer: number;
         fusionsCount: number;
+        soldTowersCount: number;
+        tutorialDone: boolean;
+        tutorialStep: 1 | 2 | 3 | null;
+        contractsCount: number;
         totalDamageDealt: number;
         earlyCalls: number;
         canEarlyCall: boolean;
@@ -240,6 +259,7 @@ export function bootGame(): void {
   const state: GameState = {
     screen: 'title',
     sectorId: 1,
+    dailyDate: undefined,
     phase: 'BUILD_DRAFT',
     wave: 1,
     lives: MAX_LIVES,
@@ -259,6 +279,8 @@ export function bootGame(): void {
     directives: [],
     pendingDirectives: [],
     earlyCalls: 0,
+    soldTowersCount: 0,
+    tutorialDone: loadTutorialDone(),
     autoWave: loadAutoWavePref(),
     autoWaveTimer: 0,
     autoWaveCancelled: false,
@@ -279,6 +301,10 @@ export function bootGame(): void {
 
   let nextEnemyId = 1;
   let pendingSpawns: Enemy[] | null = null;
+  let tutorialSawStep3 = false;
+  let highlightDailyOnce = false;
+  const contractToastQueue: ContractId[] = [];
+  let contractToastTimer: ReturnType<typeof setTimeout> | null = null;
 
   function getLabBonuses(): LabBonuses {
     return computeLabBonuses(progress.loadCampaign().lab);
@@ -286,6 +312,101 @@ export function bootGame(): void {
 
   function getDirectiveMods() {
     return computeDirectiveModifiers(state.directives);
+  }
+
+  function completeTutorial(): void {
+    if (state.tutorialDone) return;
+    state.tutorialDone = true;
+    saveTutorialDone(true);
+    updateUI();
+  }
+
+  function pumpContractToast(): void {
+    if (contractToastTimer !== null || contractToastQueue.length === 0) return;
+    const id = contractToastQueue.shift()!;
+    const def = CONTRACT_DEFS[id];
+    dom.contractToastIcon.textContent = def.icon;
+    dom.contractToastIcon.style.color = def.accent;
+    dom.contractToastText.textContent = tr('contracts.toast', {
+      name: tr(`contracts.${id}.name` as TKey),
+    });
+    dom.contractToast.setAttribute('aria-hidden', 'false');
+    dom.contractToast.classList.add('visible');
+    haptic('success');
+    contractToastTimer = setTimeout(() => {
+      dom.contractToast.classList.remove('visible');
+      dom.contractToast.setAttribute('aria-hidden', 'true');
+      contractToastTimer = null;
+      if (contractToastQueue.length > 0) {
+        setTimeout(pumpContractToast, 180);
+      }
+    }, 2800);
+  }
+
+  function checkContracts(event: 'wave_clear' | 'victory' | 'gameover', starsEarned = 0): void {
+    const campaign = progress.loadCampaign();
+    const pathLen = Math.max(0, state.currentPath.length - 1);
+    const unlocked = evaluateContracts({
+      event,
+      sectorId: state.sectorId,
+      wave: state.wave,
+      starsEarned,
+      pathLen,
+      fusionsCount: state.fusionsCount,
+      soldTowersCount: state.soldTowersCount,
+      earlyCalls: state.earlyCalls,
+      campaign,
+    });
+    if (unlocked.length === 0) return;
+    const added = progress.unlockContracts(unlocked);
+    if (added.length > 0) {
+      contractToastQueue.push(...added);
+      pumpContractToast();
+      const fresh = progress.loadCampaign();
+      const saved = progress.loadMission();
+      renderMenuScreen(dom, fresh, saved);
+      renderSectorScreen(dom, fresh, saved);
+      if (dom.contractsModal.classList.contains('visible')) {
+        renderContractsModal(dom, fresh);
+      }
+    }
+  }
+
+  function handleShareResult(victory: boolean): void {
+    const sec = getSectorConfig(state.sectorId, state.dailyDate);
+    const mvp = getMvpTower(state.towers);
+    const stars = victory ? calculateStars(state.lives, state.maxLives) : 0;
+    const pathLen = Math.max(0, state.currentPath.length - 1);
+    const text = formatShareResultText({
+      sectorId: state.sectorId,
+      dailyDate: state.dailyDate,
+      victory,
+      stars,
+      wave: victory && sec.id !== 0 ? sec.totalWaves : state.wave,
+      totalWaves: sec.totalWaves,
+      pathLen,
+      mvpType: mvp?.type ?? null,
+    });
+    const mode =
+      state.sectorId === DAILY_SECTOR_ID ? 'daily' : state.sectorId === 0 ? 'endless' : 'campaign';
+    const shareUrl = buildShareUrl(window.location.href, mode);
+    const btn = victory ? dom.btnVictoryShare : dom.btnGameOverShare;
+    haptic('light');
+    void telegram.shareResult(text, shareUrl).then((outcome) => {
+      if (outcome === 'clipboard') {
+        btn.textContent = tr('share.copied');
+        btn.classList.add('copied');
+        setTimeout(() => {
+          btn.textContent = tr('btn.share');
+          btn.classList.remove('copied');
+        }, 2000);
+      } else if (outcome === 'failed') {
+        btn.textContent = tr('share.failed');
+        setTimeout(() => {
+          btn.textContent = tr('btn.share');
+        }, 2000);
+      }
+    });
   }
 
   function prefersReducedMotion(): boolean {
@@ -335,6 +456,9 @@ export function bootGame(): void {
 
   function updateUI(): void {
     updateHUD(dom, state, getLabBonuses());
+    if (getTutorialStep(state) === 3) {
+      tutorialSawStep3 = true;
+    }
   }
 
   function openLabModal(): void {
@@ -345,6 +469,16 @@ export function bootGame(): void {
 
   function closeLabModal(): void {
     dom.labModal.classList.remove('visible');
+  }
+
+  function openContractsModal(): void {
+    renderContractsModal(dom, progress.loadCampaign());
+    dom.contractsModal.classList.add('visible');
+    haptic('light');
+  }
+
+  function closeContractsModal(): void {
+    dom.contractsModal.classList.remove('visible');
   }
 
   function openDirectiveModal(): void {
@@ -380,6 +514,9 @@ export function bootGame(): void {
         if (dom.labModal.classList.contains('visible')) {
           renderLabModal(dom, campaign);
         }
+        if (dom.contractsModal.classList.contains('visible')) {
+          renderContractsModal(dom, campaign);
+        }
       }
     });
   }
@@ -390,7 +527,13 @@ export function bootGame(): void {
     if (nextScreen === 'title') {
       renderMenuScreen(dom, progress.loadCampaign(), progress.loadMission());
     } else if (nextScreen === 'sectors') {
-      renderSectorScreen(dom, progress.loadCampaign(), progress.loadMission());
+      renderSectorScreen(dom, progress.loadCampaign(), progress.loadMission(), highlightDailyOnce);
+      if (highlightDailyOnce) {
+        highlightDailyOnce = false;
+        requestAnimationFrame(() => {
+          document.getElementById('daily-sector-card')?.scrollIntoView({ block: 'nearest' });
+        });
+      }
     }
   }
 
@@ -410,6 +553,7 @@ export function bootGame(): void {
     if (state.phase === 'WAVE_COMBAT') return;
     const payload: SavedMission = {
       sectorId: state.sectorId,
+      dailyDate: state.sectorId === DAILY_SECTOR_ID ? state.dailyDate : undefined,
       phase: state.phase,
       wave: state.wave,
       lives: state.lives,
@@ -434,6 +578,7 @@ export function bootGame(): void {
       directives: state.directives.slice(),
       pendingDirectives: state.pendingDirectives.slice(),
       earlyCalls: state.earlyCalls,
+      soldTowersCount: state.soldTowersCount,
       fusionsCount: state.fusionsCount,
       totalDamageDealt: Math.round(state.totalDamageDealt),
       draftStartPathLen: state.draftStartPathLen,
@@ -443,24 +588,33 @@ export function bootGame(): void {
 
   function startSector(sectorId: number): void {
     progress.clearMission();
-    const sec = getSectorConfig(sectorId);
+    const isDaily = sectorId === DAILY_SECTOR_ID;
+    const dailyDate = isDaily ? getUtcDateString() : undefined;
+    const sec = getSectorConfig(sectorId, dailyDate);
     const bonuses = getLabBonuses();
     state.sectorId = sec.id;
+    state.dailyDate = dailyDate;
     state.phase = 'BUILD_DRAFT';
     state.wave = 1;
     state.maxLives = MAX_LIVES + bonuses.maxLivesBonus;
     state.lives = state.maxLives;
     state.gold = sec.startGold + bonuses.startingGoldBonus;
     state.kills = 0;
-    state.grid = createGridForSector(sec.id);
+    state.grid = createGridForSector(sec.id, dailyDate);
     state.towers = [];
-    state.draftQueue = rollDraftQueue();
-    state.draftLevels = rollDraftLevels(bonuses);
+    state.draftQueue =
+      isDaily && dailyDate ? rollDailyDraftQueue(dailyDate, 1) : rollDraftQueue();
+    state.draftLevels =
+      isDaily && dailyDate
+        ? rollDailyDraftLevels(dailyDate, 1, bonuses.podVeteranChance)
+        : rollDraftLevels(bonuses);
     state.draftIndex = 0;
     state.draftStack = [];
     state.directives = [];
     state.pendingDirectives = [];
     state.earlyCalls = 0;
+    state.soldTowersCount = 0;
+    tutorialSawStep3 = false;
     state.autoWaveTimer = 0;
     state.autoWaveCancelled = false;
     state.fusionsCount = 0;
@@ -479,6 +633,7 @@ export function bootGame(): void {
     closeDrawer();
     closeDirectiveModal();
     closeDirectivesListModal();
+    closeContractsModal();
     for (let i = 0; i < MAX_PARTICLES; i++) particlePool[i].active = false;
     for (let i = 0; i < MAX_FLOATING_TEXT; i++) floatPool[i].active = false;
     refreshPath();
@@ -490,6 +645,8 @@ export function bootGame(): void {
 
   function resumeSavedMission(saved: SavedMission): void {
     state.sectorId = typeof saved.sectorId === 'number' ? saved.sectorId : 1;
+    state.dailyDate =
+      state.sectorId === DAILY_SECTOR_ID ? saved.dailyDate || getUtcDateString() : undefined;
     state.phase = saved.phase || 'BUILD_DRAFT';
     state.wave = saved.wave || 1;
     state.maxLives =
@@ -519,7 +676,9 @@ export function bootGame(): void {
     state.draftQueue =
       Array.isArray(saved.draftQueue) && saved.draftQueue.length === PODS_PER_DRAFT
         ? saved.draftQueue.slice()
-        : rollDraftQueue();
+        : state.sectorId === DAILY_SECTOR_ID && state.dailyDate
+          ? rollDailyDraftQueue(state.dailyDate, state.wave)
+          : rollDraftQueue();
     state.draftLevels =
       Array.isArray(saved.draftLevels) && saved.draftLevels.length === PODS_PER_DRAFT
         ? saved.draftLevels.map((lv) => (lv === 2 ? 2 : 1))
@@ -534,6 +693,11 @@ export function bootGame(): void {
       typeof saved.earlyCalls === 'number' && Number.isFinite(saved.earlyCalls)
         ? Math.max(0, Math.round(saved.earlyCalls))
         : 0;
+    state.soldTowersCount =
+      typeof saved.soldTowersCount === 'number' && Number.isFinite(saved.soldTowersCount)
+        ? Math.max(0, Math.round(saved.soldTowersCount))
+        : 0;
+    tutorialSawStep3 = false;
     state.autoWaveTimer = 0;
     state.autoWaveCancelled = true;
     state.fusionsCount = typeof saved.fusionsCount === 'number' ? Math.max(0, Math.round(saved.fusionsCount)) : 0;
@@ -552,6 +716,7 @@ export function bootGame(): void {
     state.empCooldown = 0;
     closeDrawer();
     closeDirectivesListModal();
+    closeContractsModal();
     refreshPath();
     state.draftStartPathLen =
       typeof saved.draftStartPathLen === 'number' && Number.isFinite(saved.draftStartPathLen)
@@ -665,6 +830,7 @@ export function bootGame(): void {
     spawnParticles(chosen.c + 0.5, chosen.r + 0.5, TOWER_DEFS[chosen.type].color, 16, 3.0);
     haptic('medium');
     audio.sfxKeep();
+    checkContracts('wave_clear');
     saveMissionState();
     updateUI();
   }
@@ -719,6 +885,7 @@ export function bootGame(): void {
     state.towers.splice(idx, 1);
     state.grid[r][c] = CELL_EMPTY;
     state.gold += refund;
+    state.soldTowersCount += 1;
     state.selectedCell = null;
     refreshPath();
     spawnParticles(c + 0.5, r + 0.5, '#fbbf24', 12, 2.2);
@@ -806,6 +973,10 @@ export function bootGame(): void {
     haptic('medium');
     audio.sfxFuse();
     closeDrawer();
+    if (state.sectorId === 1 && !state.tutorialDone) {
+      completeTutorial();
+    }
+    checkContracts('wave_clear');
     saveMissionState();
     updateUI();
   }
@@ -832,7 +1003,7 @@ export function bootGame(): void {
   }
 
   function handleEarlyWaveCall(): void {
-    const sec = getSectorConfig(state.sectorId);
+    const sec = getSectorConfig(state.sectorId, state.dailyDate);
     const aliveEnemies = state.enemies.filter((e) => !e.dead).length;
     if (
       !canCallWaveEarly({
@@ -843,6 +1014,7 @@ export function bootGame(): void {
         sectorId: state.sectorId,
         totalWaves: sec.totalWaves,
         pendingDirectivesCount: state.pendingDirectives.length,
+        takenDirectives: state.directives,
       })
     ) {
       return;
@@ -854,24 +1026,28 @@ export function bootGame(): void {
     state.wave += 1;
     state.spawnQueue.push(...buildWaveQueue(state.wave, state.sectorId));
     if (state.spawnTimer <= 0) state.spawnTimer = 0.25;
-    const isBoss = sec.id > 0 ? state.wave === sec.totalWaves : state.wave % 5 === 0;
+    const isBoss = sec.id !== 0 ? state.wave === sec.totalWaves : state.wave % 5 === 0;
     const isAir = isAirWave(state.wave, state.sectorId);
     spawnFloatingText(SPAWN.c + 0.5, SPAWN.r + 0.6, tr('float.earlyWave', { n: bonus }), '#fbbf24');
     haptic(isBoss ? 'warning' : 'medium');
     audio.sfxWaveStart(isAir, isBoss);
+    checkContracts('wave_clear');
     updateUI();
   }
 
   function startWave(): void {
     if (state.phase !== 'BUILD_READY') return;
+    if (state.sectorId === 1 && !state.tutorialDone && tutorialSawStep3) {
+      completeTutorial();
+    }
     state.autoWaveTimer = 0;
     state.autoWaveCancelled = false;
     state.phase = 'WAVE_COMBAT';
     state.previewCell = null;
     state.spawnQueue = buildWaveQueue(state.wave, state.sectorId);
     state.spawnTimer = 0.25;
-    const sec = getSectorConfig(state.sectorId);
-    const isBoss = sec.id > 0 ? state.wave === sec.totalWaves : state.wave % 5 === 0;
+    const sec = getSectorConfig(state.sectorId, state.dailyDate);
+    const isBoss = sec.id !== 0 ? state.wave === sec.totalWaves : state.wave % 5 === 0;
     const isAir = isAirWave(state.wave, state.sectorId);
     haptic(isBoss ? 'warning' : 'medium');
     audio.sfxWaveStart(isAir, isBoss);
@@ -884,6 +1060,7 @@ export function bootGame(): void {
       state.drawerOpen ||
       state.pendingDirectives.length > 0 ||
       dom.labModal.classList.contains('visible') ||
+      dom.contractsModal.classList.contains('visible') ||
       dom.directiveModal.classList.contains('visible') ||
       dom.directivesListModal.classList.contains('visible')
     ) {
@@ -1267,9 +1444,20 @@ export function bootGame(): void {
 
   function triggerVictory(): void {
     progress.clearMission();
-    const sec = getSectorConfig(state.sectorId);
+    const sec = getSectorConfig(state.sectorId, state.dailyDate);
     const stars = calculateStars(state.lives, state.maxLives);
-    progress.saveStar(sec.id, stars);
+    const pathLen = Math.max(0, state.currentPath.length - 1);
+    if (sec.id === DAILY_SECTOR_ID) {
+      progress.saveDailyBest({
+        date: state.dailyDate ?? getUtcDateString(),
+        wave: state.wave,
+        stars,
+        pathLen,
+      });
+    } else if (sec.id > 0) {
+      progress.saveStar(sec.id, stars);
+    }
+    checkContracts('victory', stars);
     updateVictoryModalUI(dom, sec, stars, state.lives, state.kills, state);
     haptic('success');
     audio.sfxVictory();
@@ -1278,8 +1466,19 @@ export function bootGame(): void {
 
   function triggerGameOver(): void {
     progress.clearMission();
-    const sec = getSectorConfig(state.sectorId);
-    if (sec.id === 0) progress.saveEndlessBest(state.wave);
+    const sec = getSectorConfig(state.sectorId, state.dailyDate);
+    const pathLen = Math.max(0, state.currentPath.length - 1);
+    if (sec.id === 0) {
+      progress.saveEndlessBest(state.wave);
+    } else if (sec.id === DAILY_SECTOR_ID) {
+      progress.saveDailyBest({
+        date: state.dailyDate ?? getUtcDateString(),
+        wave: state.wave,
+        stars: 0,
+        pathLen,
+      });
+    }
+    checkContracts('gameover', 0);
     const campaign = progress.loadCampaign();
     audio.sfxDefeat();
     updateGameOverModalUI(dom, state.wave, state.kills, campaign.endlessBest, state);
@@ -1489,7 +1688,9 @@ export function bootGame(): void {
           const buffs = getAdjacencyBuffs(t, state.towers);
           const wallMul = getFortifiedWallDamageMul(state.grid, t.c, t.r, dirMods);
           const mut = getWaveMutator(state.wave);
-          const nodeMul = isPowerNode(state.sectorId, t.c, t.r) ? POWER_NODE_RATE_MUL : 1;
+          const nodeMul = isPowerNode(state.sectorId, t.c, t.r, state.dailyDate)
+            ? POWER_NODE_RATE_MUL
+            : 1;
           fireTower(t, inRange, buffs.dmgMul * wallMul);
           t.cooldown = 1 / (stats.fireRate * buffs.rateMul * mut.towerRateMul * nodeMul * dirMods.fireRateMul);
         }
@@ -1551,8 +1752,8 @@ export function bootGame(): void {
     pendingSpawns = null;
 
     if (state.spawnQueue.length === 0 && state.enemies.length === 0) {
-      const sec = getSectorConfig(state.sectorId);
-      if (sec.id > 0 && state.wave >= sec.totalWaves) {
+      const sec = getSectorConfig(state.sectorId, state.dailyDate);
+      if (sec.id !== 0 && state.wave >= sec.totalWaves) {
         triggerVictory();
         return;
       }
@@ -1562,8 +1763,14 @@ export function bootGame(): void {
       if (sec.id === 0) progress.saveEndlessBest(clearedWave);
       state.wave += 1;
       state.phase = 'BUILD_DRAFT';
-      state.draftQueue = rollDraftQueue();
-      state.draftLevels = rollDraftLevels(getLabBonuses());
+      const isDaily = sec.id === DAILY_SECTOR_ID;
+      const dailyDate = state.dailyDate ?? getUtcDateString();
+      state.draftQueue = isDaily
+        ? rollDailyDraftQueue(dailyDate, state.wave)
+        : rollDraftQueue();
+      state.draftLevels = isDaily
+        ? rollDailyDraftLevels(dailyDate, state.wave, getLabBonuses().podVeteranChance)
+        : rollDraftLevels(getLabBonuses());
       state.draftIndex = 0;
       state.draftStack = [];
       state.draftStartPathLen = Math.max(0, state.currentPath.length - 1);
@@ -1576,9 +1783,11 @@ export function bootGame(): void {
         state.towers[i].recoil = 0;
       }
       if (shouldOfferDirective(clearedWave, sec.id, sec.totalWaves, state.directives)) {
-        state.pendingDirectives = rollDirectiveChoices(state.directives, 3);
+        const dirRng = isDaily ? getDailyDirectiveRng(dailyDate, clearedWave) : undefined;
+        state.pendingDirectives = rollDirectiveChoices(state.directives, 3, dirRng);
         openDirectiveModal();
       }
+      checkContracts('wave_clear');
       spawnFloatingText(EXIT.c + 0.5, 1.5, tr('float.clear', { n: bonus }), '#4ade80');
       haptic('success');
       audio.sfxWaveClear();
@@ -1673,6 +1882,26 @@ export function bootGame(): void {
     haptic('light');
     audio.sfxClick();
     updateUI();
+  });
+
+  dom.btnMenuContracts.addEventListener('click', () => {
+    audio.unlock();
+    openContractsModal();
+  });
+  dom.btnCloseContracts.addEventListener('click', closeContractsModal);
+  dom.contractsModal.addEventListener('click', (e) => {
+    if (e.target === dom.contractsModal) closeContractsModal();
+  });
+  dom.btnTutorialSkip.addEventListener('click', () => {
+    haptic('light');
+    audio.sfxClick();
+    completeTutorial();
+  });
+  dom.btnVictoryShare.addEventListener('click', () => {
+    handleShareResult(true);
+  });
+  dom.btnGameOverShare.addEventListener('click', () => {
+    handleShareResult(false);
   });
 
   dom.btnAutoWave.addEventListener('click', toggleAutoWave);
@@ -1869,12 +2098,15 @@ export function bootGame(): void {
       return;
     }
     progress.resetAll();
+    state.tutorialDone = false;
+    tutorialSawStep3 = false;
     resetConfirmPending = false;
     dom.btnResetProgress.textContent = tr('settings.reset');
     dom.btnResetProgress.classList.remove('confirm');
     dom.resetStatus.textContent = tr('settings.resetDone');
     renderMenuScreen(dom, progress.loadCampaign(), progress.loadMission());
     renderSectorScreen(dom, progress.loadCampaign(), progress.loadMission());
+    updateUI();
     haptic('success');
   });
 
@@ -1886,6 +2118,13 @@ export function bootGame(): void {
 
   // Sector Command Screen Events
   dom.sectorList.addEventListener('click', (e) => {
+    const openContractsBtn =
+      e.target instanceof Element ? e.target.closest('[data-open-contracts]') : null;
+    if (openContractsBtn) {
+      audio.unlock();
+      openContractsModal();
+      return;
+    }
     const card = e.target instanceof Element ? e.target.closest('[data-sector]') : null;
     if (!card) return;
     const id = parseInt(card.getAttribute('data-sector') || '1', 10);
@@ -1927,7 +2166,9 @@ export function bootGame(): void {
 
   dom.btnVictoryNext.addEventListener('click', () => {
     haptic('medium');
-    if (state.sectorId > 0 && state.sectorId < SECTORS.length) {
+    if (state.sectorId === DAILY_SECTOR_ID) {
+      startSector(DAILY_SECTOR_ID);
+    } else if (state.sectorId > 0 && state.sectorId < SECTORS.length) {
       startSector(state.sectorId + 1);
     } else {
       startSector(0);
@@ -1953,10 +2194,15 @@ export function bootGame(): void {
     const codexOpen = dom.codexModal.classList.contains('visible');
     const settingsOpen = dom.settingsModal.classList.contains('visible');
     const labOpen = dom.labModal.classList.contains('visible');
+    const contractsOpen = dom.contractsModal.classList.contains('visible');
     const directiveOpen = dom.directiveModal.classList.contains('visible');
     const directivesListOpen = dom.directivesListModal.classList.contains('visible');
     if (e.key === 'Escape') {
       if (directiveOpen) return;
+      if (contractsOpen) {
+        closeContractsModal();
+        return;
+      }
       if (labOpen) {
         closeLabModal();
         return;
@@ -1982,7 +2228,9 @@ export function bootGame(): void {
       }
       return;
     }
-    if (codexOpen || settingsOpen || labOpen || directiveOpen || directivesListOpen) return;
+    if (codexOpen || settingsOpen || labOpen || contractsOpen || directiveOpen || directivesListOpen) {
+      return;
+    }
 
     if (state.screen === 'title' && (e.key === 'Enter' || e.key === ' ')) {
       if (document.activeElement instanceof HTMLButtonElement) return;
@@ -2032,6 +2280,7 @@ export function bootGame(): void {
           dom.codexModal.classList.contains('visible') ||
           dom.settingsModal.classList.contains('visible') ||
           dom.labModal.classList.contains('visible') ||
+          dom.contractsModal.classList.contains('visible') ||
           dom.directiveModal.classList.contains('visible') ||
           dom.directivesListModal.classList.contains('visible') ||
           state.pendingDirectives.length > 0;
@@ -2122,6 +2371,7 @@ export function bootGame(): void {
     renderSectorScreen(dom, campaign, saved);
     renderCodexModal(dom, activeCodexTab);
     renderLabModal(dom, campaign);
+    renderContractsModal(dom, campaign);
     if (state.pendingDirectives.length > 0) {
       renderDirectiveModal(dom, state.pendingDirectives);
     }
@@ -2130,7 +2380,7 @@ export function bootGame(): void {
     updateCloudSyncUI(dom, progress.status, progress.hasCloud);
     renderRecipesDrawer(dom, state);
     if (state.screen === 'victory') {
-      const sec = getSectorConfig(state.sectorId);
+      const sec = getSectorConfig(state.sectorId, state.dailyDate);
       updateVictoryModalUI(
         dom,
         sec,
@@ -2155,15 +2405,24 @@ export function bootGame(): void {
   });
 
   const params = new URLSearchParams(window.location.search);
+  const dailyRequested =
+    params.get('mode') === 'daily' ||
+    params.get('sector') === String(DAILY_SECTOR_ID) ||
+    telegram.launchMode === 'daily';
   if (params.get('autostart') === '1') {
     const secParam = parseInt(params.get('sector') || '0', 10);
-    if (secParam >= 1 && secParam <= SECTORS.length) {
+    if (dailyRequested) {
+      startSector(DAILY_SECTOR_ID);
+    } else if (secParam >= 1 && secParam <= SECTORS.length) {
       startSector(secParam);
     } else {
       const saved = progress.loadMission();
       if (saved) resumeSavedMission(saved);
       else startSector(1);
     }
+  } else if (telegram.launchMode === 'daily') {
+    highlightDailyOnce = true;
+    setScreen('sectors');
   } else {
     setScreen('title');
   }
@@ -2172,12 +2431,13 @@ export function bootGame(): void {
 
   window.__SECTOR_ZERO__ = {
     getState: () => {
-      const sec = getSectorConfig(state.sectorId);
+      const sec = getSectorConfig(state.sectorId, state.dailyDate);
       const campaign = progress.loadCampaign();
       const aliveEnemies = state.enemies.filter((e) => !e.dead).length;
       return {
         screen: state.screen,
         sectorId: state.sectorId,
+        dailyDate: state.dailyDate,
         phase: state.phase,
         wave: state.wave,
         lives: state.lives,
@@ -2191,6 +2451,10 @@ export function bootGame(): void {
         autoWave: state.autoWave,
         autoWaveTimer: Number(state.autoWaveTimer.toFixed(2)),
         fusionsCount: state.fusionsCount,
+        soldTowersCount: state.soldTowersCount,
+        tutorialDone: state.tutorialDone,
+        tutorialStep: getTutorialStep(state),
+        contractsCount: sanitizeContracts(campaign.contracts).length,
         totalDamageDealt: Math.round(state.totalDamageDealt),
         earlyCalls: state.earlyCalls,
         canEarlyCall: canCallWaveEarly({
@@ -2201,6 +2465,7 @@ export function bootGame(): void {
           sectorId: state.sectorId,
           totalWaves: sec.totalWaves,
           pendingDirectivesCount: state.pendingDirectives.length,
+          takenDirectives: state.directives,
         }),
         directives: state.directives.slice(),
         pendingDirectives: state.pendingDirectives.slice(),

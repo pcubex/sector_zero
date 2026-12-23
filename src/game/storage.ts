@@ -1,3 +1,5 @@
+import { mergeContracts, sanitizeContracts } from './contracts.ts';
+import { isValidUtcDateString } from './daily.ts';
 import { DIRECTIVE_IDS } from './directives.ts';
 import {
   LAB_PERK_IDS,
@@ -19,9 +21,12 @@ import {
   MISSION_SAVE_KEY,
   ROWS,
   SYNC_META_KEY,
+  TUTORIAL_DONE_KEY,
   type BaseElement,
   type CampaignData,
   type CellValue,
+  type ContractId,
+  type DailyBestRecord,
   type DirectiveId,
   type GamePhase,
   type GameSpeed,
@@ -74,6 +79,8 @@ interface CompactMissionV2 {
   pd?: number[];
   ec?: number;
   dl?: number[];
+  dd?: string;
+  sc?: number;
 }
 
 function resolveStorage(storage?: StorageLike): StorageLike | null {
@@ -83,6 +90,45 @@ function resolveStorage(storage?: StorageLike): StorageLike | null {
   } catch (_err) {
     return null;
   }
+}
+
+export function sanitizeDailyBest(raw: unknown): DailyBestRecord | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Partial<DailyBestRecord>;
+  if (!isValidUtcDateString(r.date)) return undefined;
+  const wave = typeof r.wave === 'number' && Number.isFinite(r.wave) ? Math.max(0, Math.floor(r.wave)) : 0;
+  const stars =
+    typeof r.stars === 'number' && Number.isFinite(r.stars)
+      ? Math.max(0, Math.min(3, Math.floor(r.stars)))
+      : 0;
+  const pathLen =
+    typeof r.pathLen === 'number' && Number.isFinite(r.pathLen) ? Math.max(0, Math.floor(r.pathLen)) : 0;
+  return { date: r.date, wave, stars, pathLen };
+}
+
+export function isBetterDailyBest(candidate: DailyBestRecord, current: DailyBestRecord | undefined): boolean {
+  if (!current) return true;
+  if (candidate.date > current.date) return true;
+  if (candidate.date < current.date) return false;
+  if (candidate.stars !== current.stars) return candidate.stars > current.stars;
+  if (candidate.wave !== current.wave) return candidate.wave > current.wave;
+  return candidate.pathLen > current.pathLen;
+}
+
+function dailyBestEqual(a: DailyBestRecord | undefined, b: DailyBestRecord | undefined): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return a.date === b.date && a.wave === b.wave && a.stars === b.stars && a.pathLen === b.pathLen;
+}
+
+function contractsEqual(a: readonly ContractId[] | undefined, b: readonly ContractId[] | undefined): boolean {
+  const ca = sanitizeContracts(a);
+  const cb = sanitizeContracts(b);
+  if (ca.length !== cb.length) return false;
+  for (let i = 0; i < ca.length; i++) {
+    if (ca[i] !== cb[i]) return false;
+  }
+  return true;
 }
 
 function sanitizeCampaignObject(parsed: Partial<CampaignData>): CampaignData {
@@ -103,6 +149,14 @@ function sanitizeCampaignObject(parsed: Partial<CampaignData>): CampaignData {
   }
   if (typeof parsed.labUpdatedAt === 'number' && Number.isFinite(parsed.labUpdatedAt)) {
     result.labUpdatedAt = parsed.labUpdatedAt;
+  }
+  const cleanDaily = sanitizeDailyBest(parsed.dailyBest);
+  if (cleanDaily) {
+    result.dailyBest = cleanDaily;
+  }
+  const cleanContracts = sanitizeContracts(parsed.contracts);
+  if (cleanContracts.length > 0) {
+    result.contracts = cleanContracts;
   }
   return result;
 }
@@ -209,6 +263,26 @@ export function saveEndlessBest(wave: number, storage?: StorageLike): void {
   }
 }
 
+export function saveDailyBest(record: DailyBestRecord, storage?: StorageLike): boolean {
+  const clean = sanitizeDailyBest(record);
+  if (!clean) return false;
+  const store = resolveStorage(storage);
+  if (!store) return false;
+  try {
+    const data = loadCampaignData(store);
+    if (isBetterDailyBest(clean, data.dailyBest)) {
+      data.dailyBest = clean;
+      data.updatedAt = Date.now();
+      delete data.resetAt;
+      store.setItem(CAMPAIGN_KEY, JSON.stringify(data));
+      return true;
+    }
+    return false;
+  } catch (_err) {
+    return false;
+  }
+}
+
 export function loadSavedMission(storage?: StorageLike): SavedMission | null {
   const store = resolveStorage(storage);
   if (!store) return null;
@@ -256,6 +330,27 @@ export function clearSavedMission(storage?: StorageLike): void {
   }
 }
 
+export function loadTutorialDone(storage?: StorageLike): boolean {
+  const store = resolveStorage(storage);
+  if (!store) return false;
+  try {
+    return store.getItem(TUTORIAL_DONE_KEY) === '1';
+  } catch (_err) {
+    return false;
+  }
+}
+
+export function saveTutorialDone(done: boolean, storage?: StorageLike): void {
+  const store = resolveStorage(storage);
+  if (!store) return;
+  try {
+    if (done) store.setItem(TUTORIAL_DONE_KEY, '1');
+    else store.removeItem(TUTORIAL_DONE_KEY);
+  } catch (_err) {
+    // Ignore
+  }
+}
+
 export function resetAllProgress(storage?: StorageLike): void {
   const store = resolveStorage(storage);
   if (!store) return;
@@ -264,6 +359,7 @@ export function resetAllProgress(storage?: StorageLike): void {
     store.removeItem(LEGACY_CAMPAIGN_KEY);
     store.removeItem(MISSION_SAVE_KEY);
     store.removeItem(LEGACY_MISSION_SAVE_KEY);
+    store.removeItem(TUTORIAL_DONE_KEY);
   } catch (_err) {
     // Ignore
   }
@@ -367,6 +463,16 @@ export function serializeMissionForCloud(mission: SavedMission): string {
   }
   if (Array.isArray(mission.draftLevels) && mission.draftLevels.some((lv) => lv > 1)) {
     compact.dl = mission.draftLevels.map((lv) => (lv >= 2 ? 2 : 1));
+  }
+  if (isValidUtcDateString(mission.dailyDate)) {
+    compact.dd = mission.dailyDate;
+  }
+  if (
+    typeof mission.soldTowersCount === 'number' &&
+    Number.isFinite(mission.soldTowersCount) &&
+    mission.soldTowersCount > 0
+  ) {
+    compact.sc = Math.round(mission.soldTowersCount);
   }
   let encoded = JSON.stringify(compact);
   if (encoded.length > CLOUD_VALUE_LIMIT) {
@@ -496,6 +602,12 @@ export function deserializeMissionEnvelope(
       if (Array.isArray(parsed.dl)) {
         mission.draftLevels = parsed.dl.map((lv) => (lv === 2 ? 2 : 1));
       }
+      if (isValidUtcDateString(parsed.dd)) {
+        mission.dailyDate = parsed.dd;
+      }
+      if (typeof parsed.sc === 'number' && Number.isFinite(parsed.sc) && parsed.sc >= 0) {
+        mission.soldTowersCount = Math.round(parsed.sc);
+      }
       return { mission, clearedAt: 0 };
     }
 
@@ -545,7 +657,9 @@ export function mergeCampaignData(
       Object.keys(local.stars).length > 0 ||
       local.endlessBest > 1 ||
       getSpentStars(local.lab) > 0 ||
-      (local.labUpdatedAt ?? 0) > 0;
+      (local.labUpdatedAt ?? 0) > 0 ||
+      local.dailyBest !== undefined ||
+      sanitizeContracts(local.contracts).length > 0;
     return {
       merged: local,
       pushToCloud: hasLocalProgress || localResetAt > 0,
@@ -562,11 +676,15 @@ export function mergeCampaignData(
       const localHasData =
         Object.keys(local.stars).length > 0 ||
         (local.endlessBest || 1) > 1 ||
-        getSpentStars(local.lab) > 0;
+        getSpentStars(local.lab) > 0 ||
+        local.dailyBest !== undefined ||
+        sanitizeContracts(local.contracts).length > 0;
       const cloudHasData =
         Object.keys(cloud.stars).length > 0 ||
         (cloud.endlessBest || 1) > 1 ||
-        getSpentStars(cloud.lab) > 0;
+        getSpentStars(cloud.lab) > 0 ||
+        cloud.dailyBest !== undefined ||
+        sanitizeContracts(cloud.contracts).length > 0;
       return {
         merged: {
           stars: {},
@@ -579,6 +697,8 @@ export function mergeCampaignData(
       };
     }
     if (localHasNewer && !cloudHasNewer) {
+      const cleanDaily = sanitizeDailyBest(local.dailyBest);
+      const cleanContracts = sanitizeContracts(local.contracts);
       return {
         merged: {
           stars: { ...local.stars },
@@ -586,12 +706,16 @@ export function mergeCampaignData(
           updatedAt: localUpdated,
           ...(local.lab ? { lab: sanitizeLabAllocations(local.lab, getEarnedStarsTotal(local.stars)) } : {}),
           ...(local.labUpdatedAt ? { labUpdatedAt: local.labUpdatedAt } : {}),
+          ...(cleanDaily ? { dailyBest: cleanDaily } : {}),
+          ...(cleanContracts.length > 0 ? { contracts: cleanContracts } : {}),
         },
         pushToCloud: true,
         writeToLocal: false,
       };
     }
     if (cloudHasNewer && !localHasNewer) {
+      const cleanDaily = sanitizeDailyBest(cloud.dailyBest);
+      const cleanContracts = sanitizeContracts(cloud.contracts);
       return {
         merged: {
           stars: { ...cloud.stars },
@@ -599,6 +723,8 @@ export function mergeCampaignData(
           updatedAt: cloudUpdated,
           ...(cloud.lab ? { lab: sanitizeLabAllocations(cloud.lab, getEarnedStarsTotal(cloud.stars)) } : {}),
           ...(cloud.labUpdatedAt ? { labUpdatedAt: cloud.labUpdatedAt } : {}),
+          ...(cleanDaily ? { dailyBest: cleanDaily } : {}),
+          ...(cleanContracts.length > 0 ? { contracts: cleanContracts } : {}),
         },
         pushToCloud: false,
         writeToLocal: true,
@@ -606,7 +732,8 @@ export function mergeCampaignData(
     }
   }
 
-  // Case 4: union-max stars merge across devices; newer labUpdatedAt wins for Command Lab
+  // Case 4: union-max stars merge across devices; newer labUpdatedAt wins for Command Lab;
+  // dailyBest picks newer date then best stats; contracts union-merge
   const mergedStars: Record<number, number> = {};
   const allIds = new Set([...Object.keys(local.stars), ...Object.keys(cloud.stars)]);
   for (const k of allIds) {
@@ -638,6 +765,15 @@ export function mergeCampaignData(
     }
   }
   const mergedLab = hasAnyLab ? sanitizeLabAllocations(chosenRawLab, earnedTotal) : undefined;
+
+  const localDaily = sanitizeDailyBest(local.dailyBest);
+  const cloudDaily = sanitizeDailyBest(cloud.dailyBest);
+  let mergedDaily: DailyBestRecord | undefined = localDaily;
+  if (cloudDaily && isBetterDailyBest(cloudDaily, mergedDaily)) {
+    mergedDaily = cloudDaily;
+  }
+
+  const mergedContracts = mergeContracts(local.contracts, cloud.contracts);
   const mergedUpdated = Math.max(localUpdated, cloudUpdated) || Date.now();
   const merged: CampaignData = {
     stars: mergedStars,
@@ -648,17 +784,37 @@ export function mergeCampaignData(
     merged.lab = mergedLab;
     if (chosenLabTs > 0) merged.labUpdatedAt = chosenLabTs;
   }
+  if (mergedDaily) {
+    merged.dailyBest = mergedDaily;
+  }
+  if (mergedContracts.length > 0) {
+    merged.contracts = mergedContracts;
+  }
 
   const writeToLocal =
     !starsEqual(mergedStars, local.stars) ||
     mergedBest !== (local.endlessBest || 1) ||
     (hasAnyLab && (!labEqual(mergedLab, local.lab) || (chosenLabTs > 0 && chosenLabTs !== localLabTs))) ||
-    (Boolean(local.resetAt) && (Object.keys(mergedStars).length > 0 || mergedBest > 1 || getSpentStars(mergedLab) > 0));
+    !dailyBestEqual(mergedDaily, localDaily) ||
+    !contractsEqual(mergedContracts, local.contracts) ||
+    (Boolean(local.resetAt) &&
+      (Object.keys(mergedStars).length > 0 ||
+        mergedBest > 1 ||
+        getSpentStars(mergedLab) > 0 ||
+        mergedDaily !== undefined ||
+        mergedContracts.length > 0));
   const pushToCloud =
     !starsEqual(mergedStars, cloud.stars) ||
     mergedBest !== (cloud.endlessBest || 1) ||
     (hasAnyLab && (!labEqual(mergedLab, cloud.lab) || (chosenLabTs > 0 && chosenLabTs !== cloudLabTs))) ||
-    (Boolean(cloud.resetAt) && (Object.keys(mergedStars).length > 0 || mergedBest > 1 || getSpentStars(mergedLab) > 0));
+    !dailyBestEqual(mergedDaily, cloudDaily) ||
+    !contractsEqual(mergedContracts, cloud.contracts) ||
+    (Boolean(cloud.resetAt) &&
+      (Object.keys(mergedStars).length > 0 ||
+        mergedBest > 1 ||
+        getSpentStars(mergedLab) > 0 ||
+        mergedDaily !== undefined ||
+        mergedContracts.length > 0));
 
   return { merged, pushToCloud, writeToLocal };
 }
@@ -788,6 +944,8 @@ export interface ProgressStore {
   loadCampaign(): CampaignData;
   saveStar(sectorId: number, starsEarned: number): void;
   saveEndlessBest(wave: number): void;
+  saveDailyBest(record: DailyBestRecord): boolean;
+  unlockContracts(ids: readonly ContractId[]): ContractId[];
   upgradeLabPerk(perkId: LabPerkId): CampaignData | null;
   respecLab(): CampaignData;
   loadMission(): SavedMission | null;
@@ -926,6 +1084,38 @@ export function createProgressStore(options: ProgressStoreOptions = {}): Progres
         campaignEpoch += 1;
         enqueueCampaign(JSON.stringify(data));
       }
+    },
+
+    saveDailyBest(record: DailyBestRecord): boolean {
+      const clean = sanitizeDailyBest(record);
+      if (!clean) return false;
+      const data = loadCampaignData(storage);
+      if (!isBetterDailyBest(clean, data.dailyBest)) return false;
+      data.dailyBest = clean;
+      data.updatedAt = now();
+      delete data.resetAt;
+      writeLocalCampaign(data);
+      clearMetaResetIfNeeded();
+      campaignEpoch += 1;
+      enqueueCampaign(JSON.stringify(data));
+      return true;
+    },
+
+    unlockContracts(ids: readonly ContractId[]): ContractId[] {
+      const valid = sanitizeContracts(ids);
+      if (valid.length === 0) return [];
+      const data = loadCampaignData(storage);
+      const existing = new Set<ContractId>(sanitizeContracts(data.contracts));
+      const added = valid.filter((id) => !existing.has(id));
+      if (added.length === 0) return [];
+      data.contracts = mergeContracts(data.contracts, added);
+      data.updatedAt = now();
+      delete data.resetAt;
+      writeLocalCampaign(data);
+      clearMetaResetIfNeeded();
+      campaignEpoch += 1;
+      enqueueCampaign(JSON.stringify(data));
+      return added;
     },
 
     upgradeLabPerk(perkId: LabPerkId): CampaignData | null {

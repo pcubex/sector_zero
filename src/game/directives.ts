@@ -63,7 +63,7 @@ export function shouldOfferDirective(
   taken: readonly DirectiveId[]
 ): boolean {
   if (clearedWave < 3) return false;
-  if (sectorId > 0 && clearedWave >= totalWaves) return false;
+  if (sectorId !== 0 && clearedWave >= totalWaves) return false;
   if (taken.length >= DIRECTIVE_IDS.length) return false;
   return Math.floor(clearedWave / 3) > taken.length;
 }

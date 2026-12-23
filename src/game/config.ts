@@ -1,10 +1,14 @@
+import { getDailyPowerNodes } from './daily.ts';
+import { shouldOfferDirective } from './directives.ts';
 import { getSectorConfig } from './levels.ts';
 import {
   CELL_EMPTY,
   CELL_TEMP,
   CELL_WALL,
+  DAILY_SECTOR_ID,
   type AvailableFusion,
   type CellValue,
+  type DirectiveId,
   type EnemyKind,
   type EnemySpec,
   type FusionId,
@@ -493,14 +497,19 @@ export function canCallWaveEarly(input: {
   sectorId: number;
   totalWaves: number;
   pendingDirectivesCount: number;
+  takenDirectives?: readonly DirectiveId[];
 }): boolean {
-  return (
-    input.phase === 'WAVE_COMBAT' &&
-    input.spawnQueueLength === 0 &&
-    input.aliveEnemies > 0 &&
-    input.pendingDirectivesCount === 0 &&
-    (input.sectorId === 0 || input.wave < input.totalWaves)
-  );
+  if (input.phase !== 'WAVE_COMBAT') return false;
+  if (input.spawnQueueLength !== 0 || input.aliveEnemies <= 0) return false;
+  if (input.pendingDirectivesCount !== 0) return false;
+  if (input.sectorId !== 0 && input.wave >= input.totalWaves) return false;
+  const offersDirective =
+    input.takenDirectives !== undefined
+      ? shouldOfferDirective(input.wave, input.sectorId, input.totalWaves, input.takenDirectives)
+      : input.wave > 0 &&
+        input.wave % 3 === 0 &&
+        (input.sectorId === 0 || input.wave < input.totalWaves);
+  return !offersDirective;
 }
 
 export const EMP_COOLDOWN_SEC = 35;
@@ -575,12 +584,21 @@ const SECTOR_POWER_NODES: Record<number, readonly { c: number; r: number }[]> = 
   10: [{ c: 4, r: 5 }, { c: 5, r: 9 }],
 };
 
-export function getPowerNodes(sectorId: number): readonly { c: number; r: number }[] {
+export function getPowerNodes(
+  sectorId: number,
+  dailyDate?: string
+): readonly { c: number; r: number }[] {
+  if (sectorId === DAILY_SECTOR_ID) return getDailyPowerNodes(dailyDate);
   return SECTOR_POWER_NODES[sectorId] ?? SECTOR_POWER_NODES[0];
 }
 
-export function isPowerNode(sectorId: number, c: number, r: number): boolean {
-  const nodes = getPowerNodes(sectorId);
+export function isPowerNode(
+  sectorId: number,
+  c: number,
+  r: number,
+  dailyDate?: string
+): boolean {
+  const nodes = getPowerNodes(sectorId, dailyDate);
   for (let i = 0; i < nodes.length; i++) {
     if (nodes[i].c === c && nodes[i].r === r) return true;
   }
@@ -771,14 +789,14 @@ export const HP_GROWTH_ENDLESS = 1.22;
 
 export function getHpScale(wave: number, sectorId: number): number {
   const sector = getSectorConfig(sectorId);
-  const growth = sector.id > 0 ? HP_GROWTH_CAMPAIGN : HP_GROWTH_ENDLESS;
+  const growth = sector.id !== 0 ? HP_GROWTH_CAMPAIGN : HP_GROWTH_ENDLESS;
   return Math.pow(growth, wave - 1) * sector.hpMult;
 }
 
 export function isAirWave(wave: number, sectorId: number): boolean {
   const sector = getSectorConfig(sectorId);
-  const isCampaign = sector.id > 0;
-  const isBossWave = isCampaign ? wave === sector.totalWaves : wave % 5 === 0;
+  const isFiniteSector = sector.id !== 0;
+  const isBossWave = isFiniteSector ? wave === sector.totalWaves : wave % 5 === 0;
   if (isBossWave || wave < 6) return false;
   return wave % 4 === 2;
 }
@@ -820,7 +838,7 @@ export function buildWaveQueue(wave: number, sectorId: number): EnemySpec[] {
   const sector = getSectorConfig(sectorId);
   const queue: EnemySpec[] = [];
   const hpScale = getHpScale(wave, sectorId);
-  const isCampaign = sector.id > 0;
+  const isCampaign = sector.id !== 0;
   const isBossWave = isCampaign ? wave === sector.totalWaves : wave % 5 === 0;
   const featured = getFeaturedElite(wave);
 

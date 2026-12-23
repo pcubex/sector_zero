@@ -53,7 +53,7 @@ function getSectorFloorCanvas(
   h: number,
   dpr: number
 ): HTMLCanvasElement {
-  const key = `${sec.id}:${cell}:${w}:${h}:${dpr}`;
+  const key = `${sec.id}:${sec.bgColor}:${sec.obstacleStyle}:${cell}:${w}:${h}:${dpr}`;
   if (floorCache && floorCache.key === key) return floorCache.canvas;
 
   const canvas = document.createElement('canvas');
@@ -1226,7 +1226,7 @@ export function renderCanvas(
   const cell = layout.cell;
   const w = layout.width;
   const h = layout.height;
-  const sec = getSectorConfig(state.sectorId);
+  const sec = getSectorConfig(state.sectorId, state.dailyDate);
 
   ctx.fillStyle = sec.bgColor;
   ctx.fillRect(0, 0, w, h);
@@ -1374,7 +1374,7 @@ export function renderCanvas(
   }
 
   // 6a. Interactive Power Nodes (+20% tower fire rate)
-  const powerNodes = getPowerNodes(state.sectorId);
+  const powerNodes = getPowerNodes(state.sectorId, state.dailyDate);
   for (let i = 0; i < powerNodes.length; i++) {
     const node = powerNodes[i];
     const ncx = (node.c + 0.5) * cell;

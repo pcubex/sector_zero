@@ -9,13 +9,16 @@ import {
   CELL_TOWER,
   CELL_WALL,
   COLS,
+  DAILY_SECTOR_ID,
   EXIT,
   LEGACY_CAMPAIGN_KEY,
   LEGACY_MISSION_SAVE_KEY,
   MISSION_SAVE_KEY,
   ROWS,
   SPAWN,
+  TUTORIAL_DONE_KEY,
   type CampaignData,
+  type ContractId,
   type GridPoint,
   type SavedMission,
   type Tower,
@@ -27,22 +30,40 @@ import {
   loadAutoWavePref,
   loadCampaignData,
   loadSavedMission,
+  loadTutorialDone,
   mergeCampaignData,
   reconcileSavedMission,
   resetAllProgress,
   saveAutoWavePref,
   saveCampaignStar,
   saveEndlessBest,
+  saveTutorialDone,
   serializeMissionForCloud,
   writeSavedMission,
   type StorageLike,
 } from './game/storage.ts';
 import {
+  buildShareUrl,
+  buildTelegramShareLink,
   computeTelegramInsets,
+  formatShareResultText,
+  getLaunchMode,
   isCloudStorageSupported,
   type CloudStorageLike,
   type TelegramWebApp,
 } from './game/telegram.ts';
+import {
+  DAILY_TOTAL_WAVES,
+  generateDailySector,
+  getDailyDirectiveRng,
+  rollDailyDraftLevels,
+  rollDailyDraftQueue,
+} from './game/daily.ts';
+import {
+  CONTRACT_IDS,
+  evaluateContracts,
+  mergeContracts,
+} from './game/contracts.ts';
 import {
   applyFusion,
   buildWaveQueue,
@@ -1279,5 +1300,333 @@ test('Early Wave Call bonus clamps deterministically and availability gates corr
   assert.equal(canCallWaveEarly({ ...base, wave: 10 }), false);
   assert.equal(canCallWaveEarly({ ...base, sectorId: 0, wave: 25 }), true);
   assert.equal(canCallWaveEarly({ ...base, pendingDirectivesCount: 3 }), false);
+
+  // Directive-wave guard: waves 3, 6, 9 (and every 3rd wave in Endless) blocked when a directive is due
+  assert.equal(canCallWaveEarly({ ...base, wave: 3, takenDirectives: [] }), false);
+  assert.equal(canCallWaveEarly({ ...base, wave: 6, takenDirectives: ['cryo_shatter'] }), false);
+  assert.equal(canCallWaveEarly({ ...base, wave: 9, takenDirectives: ['cryo_shatter', 'sky_watch'] }), false);
+  assert.equal(canCallWaveEarly({ ...base, wave: 3, takenDirectives: ['cryo_shatter'] }), true);
+  assert.equal(
+    canCallWaveEarly({ ...base, sectorId: DAILY_SECTOR_ID, totalWaves: DAILY_TOTAL_WAVES, wave: 3, takenDirectives: [] }),
+    false
+  );
+  assert.equal(
+    canCallWaveEarly({ ...base, sectorId: DAILY_SECTOR_ID, totalWaves: DAILY_TOTAL_WAVES, wave: 4, takenDirectives: ['cryo_shatter'] }),
+    true
+  );
+  assert.equal(
+    canCallWaveEarly({ ...base, sectorId: DAILY_SECTOR_ID, totalWaves: DAILY_TOTAL_WAVES, wave: 12, takenDirectives: ['cryo_shatter', 'sky_watch', 'range_optics'] }),
+    false
+  );
+  assert.equal(
+    canCallWaveEarly({ ...base, sectorId: 0, totalWaves: Infinity, wave: 12, takenDirectives: ['cryo_shatter', 'sky_watch', 'range_optics'] }),
+    false
+  );
+  assert.equal(
+    canCallWaveEarly({
+      ...base,
+      sectorId: 0,
+      totalWaves: Infinity,
+      wave: 12,
+      takenDirectives: ['cryo_shatter', 'sky_watch', 'range_optics', 'emp_surge'],
+    }),
+    true
+  );
 });
+
+test('Daily Sector generates deterministic valid maps across 30 dates and merges dailyBest safely', async () => {
+  const d1 = generateDailySector('2026-12-23');
+  const d1Repeat = generateDailySector('2026-12-23');
+  assert.equal(d1.seed, d1Repeat.seed);
+  assert.equal(d1.biomeKey, d1Repeat.biomeKey);
+  assert.deepEqual(d1.config.obstacles, d1Repeat.config.obstacles);
+  assert.deepEqual(d1.powerNodes, d1Repeat.powerNodes);
+  assert.equal(d1.config.id, DAILY_SECTOR_ID);
+  assert.equal(d1.config.totalWaves, DAILY_TOTAL_WAVES);
+
+  // Deterministic draft queue, draft levels, and directive RNG
+  assert.deepEqual(rollDailyDraftQueue('2026-12-23', 1), rollDailyDraftQueue('2026-12-23', 1));
+  assert.deepEqual(rollDailyDraftLevels('2026-12-23', 2, 0.3), rollDailyDraftLevels('2026-12-23', 2, 0.3));
+  const rngA = getDailyDirectiveRng('2026-12-23', 3);
+  const rngB = getDailyDirectiveRng('2026-12-23', 3);
+  assert.deepEqual([rngA(), rngA(), rngA()], [rngB(), rngB(), rngB()]);
+
+  // 30 distinct UTC dates invariant check
+  const biomesSeen = new Set<string>();
+  for (let day = 1; day <= 30; day++) {
+    const dateStr = `2026-12-${String(day).padStart(2, '0')}`;
+    const spec = generateDailySector(dateStr);
+    biomesSeen.add(spec.biomeKey);
+    const obsCount = spec.config.obstacles.length;
+    assert.ok(obsCount >= 10 && obsCount <= 14, `${dateStr} obstacles=${obsCount} out of 10..14`);
+    assert.ok(
+      spec.powerNodes.length >= 2 && spec.powerNodes.length <= 3,
+      `${dateStr} powerNodes=${spec.powerNodes.length} out of 2..3`
+    );
+
+    const obsSet = new Set(spec.config.obstacles.map((p) => `${p.c},${p.r}`));
+    for (const node of spec.powerNodes) {
+      assert.ok(node.c >= 0 && node.c < COLS && node.r >= 0 && node.r < ROWS);
+      assert.ok(!(node.c === SPAWN.c && node.r === SPAWN.r), `${dateStr} node collided with SPAWN`);
+      assert.ok(!(node.c === EXIT.c && node.r === EXIT.r), `${dateStr} node collided with EXIT`);
+      assert.ok(!obsSet.has(`${node.c},${node.r}`), `${dateStr} node collided with obstacle`);
+    }
+
+    const grid = createGridForSector(DAILY_SECTOR_ID, dateStr);
+    const dist = computeDistanceField(grid);
+    assert.ok(Number.isFinite(dist[SPAWN.r][SPAWN.c]), `${dateStr} BFS unreachable`);
+    const path = reconstructPath(dist, SPAWN.c, SPAWN.r);
+    assert.ok(path && path.length - 1 >= 16, `${dateStr} pathLen=${path ? path.length - 1 : -1} < 16`);
+  }
+  assert.ok(biomesSeen.size >= 3, 'Expected diverse biomes across 30 dates');
+
+  // mergeCampaignData dailyBest: newer date wins; equal date compares stars -> wave -> pathLen
+  const newerDate = mergeCampaignData(
+    { stars: {}, endlessBest: 1, dailyBest: { date: '2026-12-22', wave: 12, stars: 3, pathLen: 60 }, updatedAt: 10 },
+    { stars: {}, endlessBest: 1, dailyBest: { date: '2026-12-23', wave: 4, stars: 0, pathLen: 22 }, updatedAt: 20 }
+  );
+  assert.deepEqual(newerDate.merged.dailyBest, { date: '2026-12-23', wave: 4, stars: 0, pathLen: 22 });
+
+  const sameDateBetterStars = mergeCampaignData(
+    { stars: {}, endlessBest: 1, dailyBest: { date: '2026-12-23', wave: 12, stars: 2, pathLen: 70 }, updatedAt: 10 },
+    { stars: {}, endlessBest: 1, dailyBest: { date: '2026-12-23', wave: 12, stars: 3, pathLen: 40 }, updatedAt: 20 }
+  );
+  assert.equal(sameDateBetterStars.merged.dailyBest?.stars, 3);
+
+  const sameDateBetterWave = mergeCampaignData(
+    { stars: {}, endlessBest: 1, dailyBest: { date: '2026-12-23', wave: 7, stars: 0, pathLen: 50 }, updatedAt: 10 },
+    { stars: {}, endlessBest: 1, dailyBest: { date: '2026-12-23', wave: 9, stars: 0, pathLen: 30 }, updatedAt: 20 }
+  );
+  assert.equal(sameDateBetterWave.merged.dailyBest?.wave, 9);
+
+  const sameDateBetterPath = mergeCampaignData(
+    { stars: {}, endlessBest: 1, dailyBest: { date: '2026-12-23', wave: 12, stars: 3, pathLen: 44 }, updatedAt: 10 },
+    { stars: {}, endlessBest: 1, dailyBest: { date: '2026-12-23', wave: 12, stars: 3, pathLen: 55 }, updatedAt: 20 }
+  );
+  assert.equal(sameDateBetterPath.merged.dailyBest?.pathLen, 55);
+
+  const resetClearsDaily = mergeCampaignData(
+    { stars: {}, endlessBest: 1, dailyBest: { date: '2026-12-23', wave: 12, stars: 3, pathLen: 50 }, updatedAt: 100 },
+    { stars: {}, endlessBest: 1, resetAt: 500, updatedAt: 500 }
+  );
+  assert.equal(resetClearsDaily.merged.dailyBest, undefined);
+
+  // ProgressStore persists dailyBest locally and to cloud
+  let clock = 2000;
+  const mem = createMemStorage();
+  const cloud = createMockCloud();
+  const store = createProgressStore({ storage: mem, cloud, debounceMs: 10, now: () => ++clock });
+  store.saveDailyBest({ date: '2026-12-23', wave: 12, stars: 3, pathLen: 52 });
+  await store.flushPending();
+  const cloudSaved = JSON.parse(cloud.data.get(CAMPAIGN_KEY) ?? '{}');
+  assert.deepEqual(cloudSaved.dailyBest, { date: '2026-12-23', wave: 12, stars: 3, pathLen: 52 });
+});
+
+test('Combat contracts unlock accurately across all 10 conditions and union-merge in cloud', async () => {
+  assert.equal(CONTRACT_IDS.length, 10);
+
+  // Single campaign victory with 3 stars, no sell, long maze, 4 fusions, 3 early calls
+  const allStars: Record<number, number> = {};
+  for (let s = 1; s <= 10; s++) allStars[s] = 2;
+
+  const unlockedCampaign = evaluateContracts({
+    event: 'victory',
+    sectorId: 1,
+    wave: 10,
+    starsEarned: 3,
+    pathLen: 52,
+    fusionsCount: 4,
+    soldTowersCount: 0,
+    earlyCalls: 3,
+    campaign: { stars: allStars, endlessBest: 20 },
+  });
+  for (const id of [
+    'first_clear',
+    'perfect_defense',
+    'maze_architect',
+    'fusion_master',
+    'no_sell_clear',
+    'early_bird',
+    'endless_survivor',
+    'star_collector',
+    'campaign_veteran',
+  ] as ContractId[]) {
+    assert.ok(unlockedCampaign.includes(id), `Expected contract ${id} to unlock`);
+  }
+  assert.ok(!unlockedCampaign.includes('daily_commander'));
+
+  // Selling a tower blocks no_sell_clear; Daily victory unlocks daily_commander
+  const dailyUnlocked = evaluateContracts({
+    event: 'victory',
+    sectorId: DAILY_SECTOR_ID,
+    wave: DAILY_TOTAL_WAVES,
+    starsEarned: 2,
+    pathLen: 30,
+    fusionsCount: 1,
+    soldTowersCount: 2,
+    earlyCalls: 0,
+    campaign: { stars: {}, endlessBest: 1, contracts: ['first_clear'] },
+  });
+  assert.deepEqual(dailyUnlocked, ['daily_commander']);
+
+  // Already unlocked contracts are never duplicated
+  const repeat = evaluateContracts({
+    event: 'victory',
+    sectorId: 2,
+    wave: 10,
+    starsEarned: 3,
+    pathLen: 55,
+    fusionsCount: 5,
+    soldTowersCount: 0,
+    earlyCalls: 4,
+    campaign: { stars: allStars, endlessBest: 25, contracts: CONTRACT_IDS.slice() },
+  });
+  assert.deepEqual(repeat, []);
+
+  // mergeContracts union-merge
+  const mergedSet = mergeContracts(['first_clear', 'early_bird'], ['daily_commander', 'first_clear']);
+  assert.deepEqual(mergedSet, ['first_clear', 'early_bird', 'daily_commander']);
+
+  // mergeCampaignData union-merges contracts and clears on resetAt
+  const mergedCloud = mergeCampaignData(
+    { stars: {}, endlessBest: 1, contracts: ['first_clear', 'maze_architect'], updatedAt: 100 },
+    { stars: {}, endlessBest: 1, contracts: ['daily_commander', 'first_clear'], updatedAt: 50 }
+  );
+  assert.deepEqual(mergedCloud.merged.contracts, ['first_clear', 'maze_architect', 'daily_commander']);
+  assert.equal(mergedCloud.writeToLocal, true);
+  assert.equal(mergedCloud.pushToCloud, true);
+
+  const resetCloud = mergeCampaignData(
+    { stars: {}, endlessBest: 1, contracts: ['first_clear'], updatedAt: 100 },
+    { stars: {}, endlessBest: 1, resetAt: 500, updatedAt: 500 }
+  );
+  assert.equal(resetCloud.merged.contracts, undefined);
+
+  // ProgressStore unlockContracts persists locally + cloud
+  let clock = 3000;
+  const mem = createMemStorage();
+  const cloud = createMockCloud();
+  const store = createProgressStore({ storage: mem, cloud, debounceMs: 10, now: () => ++clock });
+  const added = store.unlockContracts(['maze_architect', 'early_bird']);
+  assert.deepEqual(added, ['maze_architect', 'early_bird']);
+  assert.deepEqual(store.unlockContracts(['early_bird']), []);
+  await store.flushPending();
+  const cloudSaved = JSON.parse(cloud.data.get(CAMPAIGN_KEY) ?? '{}');
+  assert.deepEqual(cloudSaved.contracts, ['maze_architect', 'early_bird']);
+});
+
+test('Share result formatting, share URLs, and launch mode work for Campaign, Endless, and Daily in EN/UK', () => {
+  const prevLang = getLang();
+  try {
+    setLang('en');
+    const dailyEn = formatShareResultText({
+      sectorId: DAILY_SECTOR_ID,
+      dailyDate: '2026-12-23',
+      victory: true,
+      stars: 3,
+      wave: 12,
+      totalWaves: 12,
+      pathLen: 52,
+      mvpType: 'railgun',
+    });
+    assert.ok(dailyEn.includes('2026-12-23'));
+    assert.ok(dailyEn.includes('★★★'));
+    assert.ok(dailyEn.includes('12/12'));
+    assert.ok(dailyEn.includes('52'));
+
+    const endlessEn = formatShareResultText({
+      sectorId: 0,
+      victory: false,
+      stars: 0,
+      wave: 17,
+      totalWaves: Infinity,
+      pathLen: 41,
+      mvpType: 'plasma',
+    });
+    assert.ok(endlessEn.includes('17'));
+    assert.ok(endlessEn.includes('41'));
+
+    setLang('uk');
+    const campaignUk = formatShareResultText({
+      sectorId: 1,
+      victory: true,
+      stars: 2,
+      wave: 10,
+      totalWaves: 10,
+      pathLen: 38,
+      mvpType: 'orbital_strike',
+    });
+    assert.ok(campaignUk.includes('★★☆'));
+    assert.ok(campaignUk.includes('10/10'));
+    assert.ok(campaignUk.includes('38'));
+  } finally {
+    setLang(prevLang);
+  }
+
+  assert.equal(buildShareUrl('https://example.com/sector_zero/?foo=1#bar', 'daily'), 'https://example.com/sector_zero/?mode=daily');
+  assert.equal(buildShareUrl('https://example.com/sector_zero/?mode=daily', 'campaign'), 'https://example.com/sector_zero/');
+  const tgLink = buildTelegramShareLink('https://example.com/sector_zero/?mode=daily', 'Hello Sector!');
+  assert.ok(tgLink.startsWith('https://t.me/share/url?url='));
+  assert.ok(tgLink.includes(encodeURIComponent('Hello Sector!')));
+
+  assert.equal(getLaunchMode('?mode=daily', null), 'daily');
+  assert.equal(getLaunchMode('?tgWebAppStartParam=daily', null), 'daily');
+  assert.equal(getLaunchMode('', { initDataUnsafe: { start_param: 'daily' } } as TelegramWebApp), 'daily');
+  assert.equal(getLaunchMode('?mode=other', null), null);
+});
+
+test('Tutorial flag persists and resets cleanly; compact v2 codec preserves Daily Sector dd and sc within 4096 bytes', () => {
+  const mem = createMemStorage();
+  assert.equal(loadTutorialDone(mem), false);
+  saveTutorialDone(true, mem);
+  assert.equal(mem.getItem(TUTORIAL_DONE_KEY), '1');
+  assert.equal(loadTutorialDone(mem), true);
+  resetAllProgress(mem);
+  assert.equal(loadTutorialDone(mem), false);
+  assert.equal(mem.getItem(TUTORIAL_DONE_KEY), null);
+
+  const grid = createGridForSector(DAILY_SECTOR_ID, '2026-12-23');
+  const mission: SavedMission = {
+    sectorId: DAILY_SECTOR_ID,
+    dailyDate: '2026-12-23',
+    phase: 'BUILD_READY',
+    wave: 6,
+    lives: 18,
+    maxLives: 22,
+    gold: 130,
+    kills: 44,
+    speed: 2,
+    grid,
+    towers: Array.from({ length: 80 }, (_, i) => ({
+      c: i % COLS,
+      r: Math.floor(i / COLS),
+      type: 'orbital_strike' as const,
+      level: 3,
+      isTemp: false,
+      priority: 'strong' as const,
+      totalDamage: 12500,
+      kills: 42,
+    })),
+    draftQueue: ['plasma', 'cryo', 'mortar', 'gatling', 'laser'],
+    draftLevels: [2, 1, 2, 1, 1],
+    draftIndex: 5,
+    directives: ['cryo_shatter'],
+    soldTowersCount: 2,
+    earlyCalls: 1,
+    fusionsCount: 3,
+    totalDamageDealt: 19000,
+    draftStartPathLen: 26,
+    updatedAt: 1700000299000,
+  };
+  const encoded = serializeMissionForCloud(mission);
+  assert.ok(
+    encoded.length <= CLOUD_VALUE_LIMIT,
+    `Daily 80-tower mission exceeded ${CLOUD_VALUE_LIMIT}: ${encoded.length}`
+  );
+  const decoded = deserializeMissionEnvelope(encoded);
+  assert.equal(decoded.mission?.sectorId, DAILY_SECTOR_ID);
+  assert.equal(decoded.mission?.dailyDate, '2026-12-23');
+  assert.equal(decoded.mission?.soldTowersCount, 2);
+});
+
 

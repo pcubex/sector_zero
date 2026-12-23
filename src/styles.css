@@ -886,6 +886,7 @@ button:disabled {
 
 .sector-card {
   width: 100%;
+  flex-shrink: 0;
   text-align: left;
   padding: 12px;
   border-radius: 4px;
@@ -2948,6 +2949,419 @@ html.tg-fullscreen .menu-emblem svg {
     font-size: 10px;
   }
 }
+
+/* ==================================================================
+   v2.8 Sprint 3: Daily Sector, Tutorial, Share, Combat Contracts
+   ================================================================== */
+
+.menu-btn-contracts {
+  gap: 6px;
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+.contracts-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+
+.menu-btn-settings-row {
+  min-height: 40px;
+}
+
+@media (max-height: 700px) {
+  #menu-screen {
+    padding-top: 10px;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .menu-hero {
+    gap: 6px;
+    padding: 6px 0 4px;
+  }
+
+  .menu-emblem svg {
+    width: 66px;
+    height: 66px;
+  }
+
+  .menu-title {
+    font-size: 27px;
+  }
+
+  .menu-actions {
+    gap: 7px;
+    margin: 4px 0;
+  }
+
+  .menu-btn {
+    min-height: 40px;
+  }
+
+  .menu-btn-primary {
+    min-height: 44px;
+  }
+
+  .menu-btn-continue {
+    min-height: 42px;
+  }
+
+  .menu-btn-sub {
+    min-height: 38px;
+  }
+
+  .menu-btn-settings-row {
+    min-height: 36px;
+  }
+}
+
+/* Tutorial banner (flex item between canvas and dock, zero overlap) */
+.tutorial-banner {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px calc(12px + var(--safe-right)) 6px calc(12px + var(--safe-left));
+  background: linear-gradient(180deg, #1f2833 0%, #151c24 100%);
+  border-top: 1px solid rgba(245, 158, 11, 0.55);
+  border-bottom: 1px solid rgba(245, 158, 11, 0.25);
+  box-shadow: inset 0 1px 0 rgba(253, 230, 138, 0.2);
+}
+
+.tutorial-step-pill {
+  flex-shrink: 0;
+  padding: 2px 5px;
+  border-radius: 3px;
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid rgba(245, 158, 11, 0.65);
+  color: #fde68a;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.tutorial-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--text-primary);
+}
+
+.tutorial-skip-btn {
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 3px;
+  border: 1px solid var(--border-strong);
+  background: #10151c;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.tutorial-skip-btn:hover {
+  border-color: var(--accent-amber);
+  color: var(--text-primary);
+}
+
+/* Contract unlocked toast */
+.contract-toast {
+  position: absolute;
+  top: calc(10px + var(--safe-top) + var(--content-top));
+  left: 50%;
+  transform: translateX(-50%) translateY(-14px);
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 28px);
+  padding: 8px 12px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #1d2a22 0%, #111815 100%);
+  border: 1px solid #4ade80;
+  box-shadow: inset 0 1px 0 rgba(187, 247, 208, 0.3), 0 8px 24px rgba(0, 0, 0, 0.65);
+  color: #f0fdf4;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.contract-toast.visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.contract-toast-icon {
+  color: #fbbf24;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+.contract-toast-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Daily Sector Card & Sector Contracts shortcut */
+.daily-sector-card {
+  background: linear-gradient(135deg, #1f252d 0%, #181f28 60%, #1c1914 100%);
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  box-shadow: inset 0 1px 0 rgba(186, 230, 253, 0.2), 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.daily-sector-card.daily-highlight {
+  border-color: #fde047;
+  box-shadow:
+    inset 0 1px 0 rgba(254, 240, 138, 0.35),
+    0 0 0 2px rgba(250, 204, 21, 0.4),
+    0 0 18px rgba(56, 189, 248, 0.32);
+}
+
+.daily-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.daily-pill {
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(56, 189, 248, 0.2);
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  color: #bae6fd;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  flex-shrink: 0;
+}
+
+.daily-record {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: #fde68a;
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sector-contracts-bar {
+  width: 100%;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 4px;
+  background: #141a22;
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.sector-contracts-bar:hover {
+  border-color: #38bdf8;
+  background: #1b232e;
+}
+
+/* Share button on Victory / GameOver */
+.btn-share {
+  background: linear-gradient(180deg, #1b2836 0%, #121b25 100%);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+}
+
+.btn-share:hover {
+  border-color: #7dd3fc;
+  filter: brightness(1.08);
+}
+
+.btn-share.copied {
+  background: rgba(34, 197, 94, 0.2);
+  border-color: #4ade80;
+  color: #bbf7d0;
+}
+
+/* Contracts modal */
+.contracts-progress-wrap {
+  width: 100%;
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.contracts-progress-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  color: #7dd3fc;
+  text-align: left;
+}
+
+.contracts-progress-bar {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: #0d1218;
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.contracts-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #0ea5e9 0%, #22c55e 100%);
+  transition: width 220ms ease;
+}
+
+.contracts-list {
+  width: 100%;
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow-y: auto;
+  min-height: 0;
+  text-align: left;
+}
+
+.contract-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 4px;
+  background: #141a22;
+  border: 1px solid var(--border-subtle);
+  opacity: 0.72;
+}
+
+.contract-card.unlocked {
+  opacity: 1;
+  background: linear-gradient(180deg, #1b242f 0%, #141b23 100%);
+  border-color: rgba(74, 222, 128, 0.45);
+  box-shadow: inset 0 1px 0 rgba(187, 247, 208, 0.14);
+}
+
+.contract-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 4px;
+  background: #0d1218;
+  border: 1px solid var(--border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.contract-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.contract-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.contract-desc {
+  font-size: 10.5px;
+  line-height: 1.25;
+  color: var(--text-secondary);
+}
+
+.contract-status {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: #0d1218;
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+}
+
+.contract-card.unlocked .contract-status {
+  background: rgba(34, 197, 94, 0.18);
+  border-color: rgba(74, 222, 128, 0.55);
+  color: #86efac;
+}
+
+@media (max-width: 380px) {
+  .tutorial-banner {
+    gap: 6px;
+    padding-left: calc(8px + var(--safe-left));
+    padding-right: calc(8px + var(--safe-right));
+  }
+
+  .tutorial-text {
+    font-size: 10px;
+  }
+
+  .tutorial-skip-btn {
+    padding: 0 6px;
+    font-size: 9px;
+  }
+
+  .menu-btn-contracts {
+    gap: 4px;
+    padding: 0 8px;
+    font-size: 10.5px;
+  }
+
+  .menu-btn-endless {
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    padding: 6px 10px;
+  }
+
+  #menu-endless-best {
+    white-space: nowrap;
+    font-size: 9.5px;
+  }
+}
+
 
 
 

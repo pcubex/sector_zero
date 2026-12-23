@@ -17,6 +17,8 @@ import {
   isAirWave,
   isPowerNode,
 } from './config.ts';
+import { CONTRACT_DEFS, CONTRACT_IDS, sanitizeContracts } from './contracts.ts';
+import { generateDailySector, getUtcDateString } from './daily.ts';
 import {
   DIRECTIVE_DEFS,
   computeDirectiveModifiers,
@@ -59,8 +61,10 @@ import {
   CELL_EMPTY,
   CELL_OBSTACLE,
   CELL_WALL,
+  DAILY_SECTOR_ID,
   PODS_PER_DRAFT,
   type CampaignData,
+  type ContractId,
   type DirectiveId,
   type EnemyKind,
   type GameScreen,
@@ -95,6 +99,11 @@ export interface GameDOM {
   ctx: CanvasRenderingContext2D;
   fontSans: string;
 
+  tutorialBanner: HTMLElement;
+  tutorialStepPill: HTMLElement;
+  tutorialText: HTMLElement;
+  btnTutorialSkip: HTMLButtonElement;
+
   inspectorIcon: HTMLElement;
   inspectorTitle: HTMLElement;
   inspectorSub: HTMLElement;
@@ -126,6 +135,8 @@ export interface GameDOM {
   btnMenuSectors: HTMLButtonElement;
   btnMenuLab: HTMLButtonElement;
   menuLabBadge: HTMLElement;
+  btnMenuContracts: HTMLButtonElement;
+  menuContractsBadge: HTMLElement;
   btnMenuCodex: HTMLButtonElement;
   btnMenuSettings: HTMLButtonElement;
   btnMenuEndless: HTMLButtonElement;
@@ -179,6 +190,7 @@ export interface GameDOM {
   vicEarly: HTMLElement;
   vicDamage: HTMLElement;
   btnVictoryNext: HTMLButtonElement;
+  btnVictoryShare: HTMLButtonElement;
   btnVictorySectors: HTMLButtonElement;
 
   gameOverModal: HTMLElement;
@@ -193,6 +205,7 @@ export interface GameDOM {
   goEarly: HTMLElement;
   goDamage: HTMLElement;
   btnGameOverRetry: HTMLButtonElement;
+  btnGameOverShare: HTMLButtonElement;
   btnGameOverSectors: HTMLButtonElement;
 
   labModal: HTMLElement;
@@ -208,6 +221,16 @@ export interface GameDOM {
   directivesListModal: HTMLElement;
   btnCloseDirectivesList: HTMLButtonElement;
   directivesActiveList: HTMLElement;
+
+  contractsModal: HTMLElement;
+  btnCloseContracts: HTMLButtonElement;
+  contractsProgressLabel: HTMLElement;
+  contractsProgressFill: HTMLElement;
+  contractsList: HTMLElement;
+
+  contractToast: HTMLElement;
+  contractToastIcon: HTMLElement;
+  contractToastText: HTMLElement;
 }
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -246,6 +269,11 @@ export function queryGameDOM(): GameDOM {
     ctx,
     fontSans: getComputedStyle(document.body).fontFamily || 'sans-serif',
 
+    tutorialBanner: byId('tutorial-banner'),
+    tutorialStepPill: byId('tutorial-step-pill'),
+    tutorialText: byId('tutorial-text'),
+    btnTutorialSkip: byId<HTMLButtonElement>('btn-tutorial-skip'),
+
     inspectorIcon: byId('inspector-icon'),
     inspectorTitle: byId('inspector-title'),
     inspectorSub: byId('inspector-sub'),
@@ -277,6 +305,8 @@ export function queryGameDOM(): GameDOM {
     btnMenuSectors: byId<HTMLButtonElement>('btn-menu-sectors'),
     btnMenuLab: byId<HTMLButtonElement>('btn-menu-lab'),
     menuLabBadge: byId('menu-lab-badge'),
+    btnMenuContracts: byId<HTMLButtonElement>('btn-menu-contracts'),
+    menuContractsBadge: byId('menu-contracts-badge'),
     btnMenuCodex: byId<HTMLButtonElement>('btn-menu-codex'),
     btnMenuSettings: byId<HTMLButtonElement>('btn-menu-settings'),
     btnMenuEndless: byId<HTMLButtonElement>('btn-menu-endless'),
@@ -330,6 +360,7 @@ export function queryGameDOM(): GameDOM {
     vicEarly: byId('vic-early'),
     vicDamage: byId('vic-damage'),
     btnVictoryNext: byId<HTMLButtonElement>('btn-victory-next'),
+    btnVictoryShare: byId<HTMLButtonElement>('btn-victory-share'),
     btnVictorySectors: byId<HTMLButtonElement>('btn-victory-sectors'),
 
     gameOverModal: byId('gameover-modal'),
@@ -344,6 +375,7 @@ export function queryGameDOM(): GameDOM {
     goEarly: byId('go-early'),
     goDamage: byId('go-damage'),
     btnGameOverRetry: byId<HTMLButtonElement>('btn-gameover-retry'),
+    btnGameOverShare: byId<HTMLButtonElement>('btn-gameover-share'),
     btnGameOverSectors: byId<HTMLButtonElement>('btn-gameover-sectors'),
 
     labModal: byId('lab-modal'),
@@ -359,6 +391,16 @@ export function queryGameDOM(): GameDOM {
     directivesListModal: byId('directives-list-modal'),
     btnCloseDirectivesList: byId<HTMLButtonElement>('btn-close-directives-list'),
     directivesActiveList: byId('directives-active-list'),
+
+    contractsModal: byId('contracts-modal'),
+    btnCloseContracts: byId<HTMLButtonElement>('btn-close-contracts'),
+    contractsProgressLabel: byId('contracts-progress-label'),
+    contractsProgressFill: byId('contracts-progress-fill'),
+    contractsList: byId('contracts-list'),
+
+    contractToast: byId('contract-toast'),
+    contractToastIcon: byId('contract-toast-icon'),
+    contractToastText: byId('contract-toast-text'),
   };
 }
 
@@ -384,6 +426,11 @@ function updateLabBadges(dom: GameDOM, campaign: CampaignData): void {
   dom.sectorsLabBadge.textContent = String(free);
 }
 
+function updateContractsBadge(dom: GameDOM, campaign: CampaignData): void {
+  const unlockedCount = sanitizeContracts(campaign.contracts).length;
+  dom.menuContractsBadge.textContent = `${unlockedCount}/${CONTRACT_IDS.length}`;
+}
+
 export function renderMenuScreen(
   dom: GameDOM,
   campaign: CampaignData,
@@ -395,9 +442,10 @@ export function renderMenuScreen(
   dom.menuEndlessBest.textContent = t('endless.best', { n: campaign.endlessBest });
   dom.btnMenuLang.textContent = t('lang.name');
   updateLabBadges(dom, campaign);
+  updateContractsBadge(dom, campaign);
 
   if (saved) {
-    const sec = getSectorConfig(saved.sectorId);
+    const sec = getSectorConfig(saved.sectorId, saved.dailyDate);
     dom.btnMenuContinue.style.display = 'flex';
     dom.menuContinueLabel.textContent = t('resume.label', {
       name: sectorName(sec.id).toUpperCase(),
@@ -411,11 +459,61 @@ export function renderMenuScreen(
 export function renderSectorScreen(
   dom: GameDOM,
   campaign: CampaignData,
-  saved: SavedMission | null
+  saved: SavedMission | null,
+  highlightDaily = false
 ): void {
   const maxStars = SECTORS.length * 3;
   let earnedTotal = 0;
-  let html = '';
+
+  const today = getUtcDateString();
+  const daily = generateDailySector(today);
+  const dailyCfg = daily.config;
+  const biomeLabel = t(`daily.biome.${daily.biomeKey}` as TKey);
+  const todayBest =
+    campaign.dailyBest && campaign.dailyBest.date === today ? campaign.dailyBest : null;
+  let dailyRecordText = t('daily.notPlayed');
+  if (todayBest) {
+    if (todayBest.stars > 0) {
+      dailyRecordText = t('daily.best', {
+        stars: '★'.repeat(todayBest.stars) + '☆'.repeat(3 - todayBest.stars),
+        w: todayBest.wave,
+        p: todayBest.pathLen,
+      });
+    } else {
+      dailyRecordText = t('daily.bestWave', {
+        w: todayBest.wave,
+        p: todayBest.pathLen,
+      });
+    }
+  }
+  const dailyActive = saved && saved.sectorId === DAILY_SECTOR_ID ? ' active-mission' : '';
+  const dailyHl = highlightDaily ? ' daily-highlight' : '';
+  const unlockedContracts = sanitizeContracts(campaign.contracts).length;
+
+  let html = `
+    <button id="daily-sector-card" type="button" class="sector-card daily-sector-card${dailyActive}${dailyHl}" data-sector="${DAILY_SECTOR_ID}">
+      <div class="sector-left">
+        <div class="sector-swatch" style="background-color: ${dailyCfg.bgColor}; color: ${dailyCfg.accent}; border-color: ${dailyCfg.accent}88;">
+          ${dailyCfg.code}
+        </div>
+        <div class="sector-meta">
+          <div class="daily-title-row">
+            <div class="sector-name">${t('daily.title')}</div>
+            <span class="daily-pill">${t('daily.badge')}</span>
+          </div>
+          <div class="sector-detail">${t('daily.meta', { biome: biomeLabel, date: today })}</div>
+          <div class="daily-record tabular-nums">${dailyRecordText}</div>
+        </div>
+      </div>
+      <div class="sector-right">
+        <span class="sector-deploy-tag">${t('deploy.tag')}</span>
+      </div>
+    </button>
+    <button type="button" class="sector-contracts-bar" data-open-contracts="true">
+      <span>★ ${t('menu.contracts')}</span>
+      <span class="contracts-badge tabular-nums">${unlockedContracts}/${CONTRACT_IDS.length}</span>
+    </button>
+  `;
 
   for (let i = 0; i < SECTORS.length; i++) {
     const s = SECTORS[i];
@@ -449,9 +547,10 @@ export function renderSectorScreen(
   dom.totalStarsLabel.textContent = `★ ${earnedTotal}/${maxStars}`;
   dom.endlessBestLabel.textContent = t('endless.best', { n: campaign.endlessBest });
   updateLabBadges(dom, campaign);
+  updateContractsBadge(dom, campaign);
 
   if (saved) {
-    const sec = getSectorConfig(saved.sectorId);
+    const sec = getSectorConfig(saved.sectorId, saved.dailyDate);
     dom.sectorResumeWrap.classList.add('visible');
     dom.resumeLabel.textContent = t('resume.label', { name: sectorName(sec.id).toUpperCase(), n: saved.wave });
   } else {
@@ -848,6 +947,48 @@ function renderRunSummary(
   damageEl.textContent = formatDamage(state.totalDamageDealt);
 }
 
+export function getTutorialStep(state: GameState): 1 | 2 | 3 | null {
+  if (state.screen !== 'playing' || state.sectorId !== 1 || state.tutorialDone) {
+    return null;
+  }
+  if (state.phase === 'BUILD_DRAFT') {
+    const hasFusion = getAvailableFusions(state.towers, getSelectedHostKey(state)).length > 0;
+    return hasFusion ? 3 : 1;
+  }
+  if (state.phase === 'KEEP_SELECT') {
+    return 2;
+  }
+  if (state.phase === 'BUILD_READY') {
+    return 3;
+  }
+  return null;
+}
+
+export function renderContractsModal(dom: GameDOM, campaign: CampaignData): void {
+  const unlocked = new Set<ContractId>(sanitizeContracts(campaign.contracts));
+  const doneCount = unlocked.size;
+  const total = CONTRACT_IDS.length;
+  dom.contractsProgressLabel.textContent = t('contracts.progress', { n: doneCount, total });
+  dom.contractsProgressFill.style.width = `${Math.round((doneCount / total) * 100)}%`;
+
+  let html = '';
+  for (const id of CONTRACT_IDS) {
+    const def = CONTRACT_DEFS[id];
+    const isDone = unlocked.has(id);
+    html += `
+      <div class="contract-card${isDone ? ' unlocked' : ''}">
+        <div class="contract-icon" style="color: ${isDone ? def.accent : '#64748b'}; border-color: ${isDone ? `${def.accent}77` : ''};" aria-hidden="true">${def.icon}</div>
+        <div class="contract-meta">
+          <div class="contract-name">${t(`contracts.${id}.name` as TKey)}</div>
+          <div class="contract-desc">${t(`contracts.${id}.desc` as TKey)}</div>
+        </div>
+        <span class="contract-status">${isDone ? t('contracts.unlocked') : t('contracts.locked')}</span>
+      </div>
+    `;
+  }
+  dom.contractsList.innerHTML = html;
+}
+
 export function updateVictoryModalUI(
   dom: GameDOM,
   sec: SectorConfig,
@@ -865,6 +1006,8 @@ export function updateVictoryModalUI(
   dom.vicLives.textContent = String(lives);
   dom.vicKills.textContent = String(kills);
   dom.vicWaves.textContent = String(sec.totalWaves);
+  dom.btnVictoryShare.textContent = t('btn.share');
+  dom.btnVictoryShare.classList.remove('copied');
   renderRunSummary(
     dom.vicMvpIcon,
     dom.vicMvpName,
@@ -876,7 +1019,9 @@ export function updateVictoryModalUI(
     state
   );
 
-  if (sec.id < SECTORS.length) {
+  if (sec.id === DAILY_SECTOR_ID) {
+    dom.btnVictoryNext.textContent = t('daily.replay');
+  } else if (sec.id > 0 && sec.id < SECTORS.length) {
     const nextSec = getSectorConfig(sec.id + 1);
     dom.btnVictoryNext.textContent = t('victory.nextSector', { code: nextSec.code });
   } else {
@@ -894,6 +1039,8 @@ export function updateGameOverModalUI(
   dom.goWave.textContent = String(wave);
   dom.goKills.textContent = String(kills);
   dom.goBest.textContent = String(endlessBest);
+  dom.btnGameOverShare.textContent = t('btn.share');
+  dom.btnGameOverShare.classList.remove('copied');
   renderRunSummary(
     dom.goMvpIcon,
     dom.goMvpName,
@@ -909,8 +1056,8 @@ export function updateGameOverModalUI(
 export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuses): void {
   const bonuses = labBonuses ?? computeLabBonuses(undefined);
   const dirMods = computeDirectiveModifiers(state.directives);
-  const sec = getSectorConfig(state.sectorId);
-  dom.hudWave.textContent = sec.id > 0 ? `${state.wave}/${sec.totalWaves}` : String(state.wave);
+  const sec = getSectorConfig(state.sectorId, state.dailyDate);
+  dom.hudWave.textContent = sec.id !== 0 ? `${state.wave}/${sec.totalWaves}` : String(state.wave);
   dom.hudLives.textContent = String(Math.max(0, state.lives));
   dom.hudLives.classList.toggle('lives-low', state.lives <= 5);
   dom.hudGold.textContent = String(state.gold);
@@ -920,6 +1067,15 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
 
   dom.btnAutoWave.classList.toggle('on', state.autoWave);
   dom.btnAutoWave.setAttribute('aria-pressed', state.autoWave ? 'true' : 'false');
+
+  const tutStep = getTutorialStep(state);
+  if (tutStep !== null) {
+    dom.tutorialBanner.style.display = 'flex';
+    dom.tutorialStepPill.textContent = t('tut.step', { i: tutStep });
+    dom.tutorialText.textContent = t(`tut.${tutStep}` as TKey);
+  } else {
+    dom.tutorialBanner.style.display = 'none';
+  }
 
   if (state.directives.length > 0) {
     dom.btnDirectivesHud.style.display = 'inline-flex';
@@ -954,6 +1110,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     sectorId: state.sectorId,
     totalWaves: sec.totalWaves,
     pendingDirectivesCount: state.pendingDirectives.length,
+    takenDirectives: state.directives,
   });
   if (earlyAvailable) {
     dom.btnEarlyWave.style.display = 'inline-flex';
@@ -994,7 +1151,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     }
   } else if (state.phase === 'WAVE_COMBAT') {
     const alive = aliveEnemies + state.spawnQueue.length;
-    const isBoss = sec.id > 0 ? state.wave === sec.totalWaves : state.wave % 5 === 0;
+    const isBoss = sec.id !== 0 ? state.wave === sec.totalWaves : state.wave % 5 === 0;
     const badge = isBoss ? ` · ${t('phase.matriarch')}` : nextIsAir ? ` · ${t('phase.airWave')}` : '';
     dom.phaseText.textContent = `${t('phase.wave', { n: state.wave })}${badge}`;
     dom.phaseSub.textContent = t('phase.left', { n: alive });
@@ -1116,7 +1273,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
       if (adj.rateMul > 1) {
         buffPills.push(`<span class="buff-pill">+${Math.round((adj.rateMul - 1) * 100)}% ${t('unit.spd')}</span>`);
       }
-      if (isPowerNode(state.sectorId, selTower.c, selTower.r)) {
+      if (isPowerNode(state.sectorId, selTower.c, selTower.r, state.dailyDate)) {
         buffPills.push(`<span class="buff-pill power-node">⚡ +20% ${t('unit.spd')}</span>`);
       }
       if (buffPills.length > 0) {

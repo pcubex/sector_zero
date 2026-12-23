@@ -5,6 +5,7 @@ export const EXIT = { c: 5, r: 14 } as const;
 export const MAX_LIVES = 20;
 export const WALL_REMOVE_COST = 3;
 export const PODS_PER_DRAFT = 5;
+export const DAILY_SECTOR_ID = -1;
 
 export const CELL_EMPTY = 0;
 export const CELL_WALL = 1;
@@ -24,6 +25,7 @@ export const BGM_MUTE_KEY = 'sector_zero_bgm_muted_v1';
 export const SFX_MUTE_KEY = 'sector_zero_sfx_muted_v1';
 export const SYNC_META_KEY = 'sector_zero_sync_meta_v1';
 export const AUTO_WAVE_KEY = 'sector_zero_autowave_v1';
+export const TUTORIAL_DONE_KEY = 'sector_zero_tutorial_v1';
 export const AUTO_WAVE_DELAY_SEC = 1.2;
 export const MAX_SIM_STEP = 1 / 60;
 
@@ -44,6 +46,25 @@ export type LabPerkId =
   | 'fusion_yield';
 
 export type LabAllocations = Partial<Record<LabPerkId, number>>;
+
+export type ContractId =
+  | 'first_clear'
+  | 'perfect_defense'
+  | 'maze_architect'
+  | 'fusion_master'
+  | 'no_sell_clear'
+  | 'early_bird'
+  | 'endless_survivor'
+  | 'daily_commander'
+  | 'star_collector'
+  | 'campaign_veteran';
+
+export interface DailyBestRecord {
+  date: string;
+  wave: number;
+  stars: number;
+  pathLen: number;
+}
 
 export type DirectiveId =
   | 'cryo_shatter'
@@ -343,6 +364,7 @@ export interface SavedTower {
 
 export interface SavedMission {
   sectorId: number;
+  dailyDate?: string;
   phase: GamePhase;
   wave: number;
   lives: number;
@@ -362,6 +384,7 @@ export interface SavedMission {
   pendingDirectives?: DirectiveId[];
   earlyCalls?: number;
   draftLevels?: number[];
+  soldTowersCount?: number;
 }
 
 export interface CampaignData {
@@ -371,6 +394,8 @@ export interface CampaignData {
   resetAt?: number;
   lab?: LabAllocations;
   labUpdatedAt?: number;
+  dailyBest?: DailyBestRecord;
+  contracts?: ContractId[];
 }
 
 export interface CanvasLayout {
@@ -383,6 +408,7 @@ export interface CanvasLayout {
 export interface GameState {
   screen: GameScreen;
   sectorId: number;
+  dailyDate?: string;
   phase: GamePhase;
   wave: number;
   lives: number;
@@ -402,6 +428,8 @@ export interface GameState {
   directives: DirectiveId[];
   pendingDirectives: DirectiveId[];
   earlyCalls: number;
+  soldTowersCount: number;
+  tutorialDone: boolean;
   autoWave: boolean;
   autoWaveTimer: number;
   autoWaveCancelled: boolean;

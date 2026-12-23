@@ -1,3 +1,7 @@
+import { sectorName, t, towerShort } from './i18n.ts';
+import { SECTORS } from './levels.ts';
+import { DAILY_SECTOR_ID, type TowerId } from './types.ts';
+
 export interface TelegramHapticFeedback {
   notificationOccurred(kind: 'error' | 'success' | 'warning'): void;
   impactOccurred(style: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft'): void;
@@ -44,6 +48,7 @@ export interface TelegramWebApp {
   contentSafeAreaInset?: TelegramSafeAreaInset;
   isVersionAtLeast?: (version: string) => boolean;
   initDataUnsafe?: {
+    start_param?: string;
     user?: {
       id?: number;
       first_name?: string;
@@ -53,6 +58,7 @@ export interface TelegramWebApp {
   };
   ready(): void;
   expand(): void;
+  openTelegramLink?: (url: string) => void;
   disableVerticalSwipes?: () => void;
   setHeaderColor?: (color: string) => void;
   setBackgroundColor?: (color: string) => void;
@@ -64,13 +70,16 @@ export interface TelegramWebApp {
 }
 
 export type HapticKind = 'error' | 'success' | 'warning' | 'light' | 'medium' | 'heavy';
+export type ShareOutcome = 'telegram' | 'webshare' | 'clipboard' | 'failed';
 
 export interface TelegramBridge {
   webApp: TelegramWebApp | null;
   isTelegram: boolean;
+  launchMode: 'daily' | null;
   haptic: (kind: HapticKind) => void;
   cloudStorage: CloudStorageLike | null;
   bindViewport: (onLayoutChange?: () => void) => () => void;
+  shareResult: (text: string, shareUrl: string) => Promise<ShareOutcome>;
 }
 
 type TelegramWindow = Window & {
@@ -333,13 +342,146 @@ export function createHaptic(tg: TelegramWebApp | null): (kind: HapticKind) => v
   };
 }
 
+export interface ShareResultInput {
+  sectorId: number;
+  dailyDate?: string;
+  victory: boolean;
+  stars: number;
+  wave: number;
+  totalWaves: number;
+  pathLen: number;
+  mvpType?: TowerId | null;
+}
+
+export function formatShareResultText(input: ShareResultInput): string {
+  const parts: string[] = [];
+  if (input.sectorId === DAILY_SECTOR_ID) {
+    parts.push(t('share.dailyHeader', { date: input.dailyDate ?? '' }).trim());
+  } else if (input.sectorId === 0) {
+    parts.push(t('share.endlessHeader'));
+  } else {
+    const sec = SECTORS.find((s) => s.id === input.sectorId);
+    parts.push(
+      t('share.campaignHeader', {
+        code: sec?.code ?? String(input.sectorId).padStart(2, '0'),
+        name: sectorName(input.sectorId),
+      })
+    );
+  }
+
+  if (input.victory && input.sectorId !== 0) {
+    const clampedStars = Math.max(0, Math.min(3, Math.floor(input.stars)));
+    parts.push('★'.repeat(clampedStars) + '☆'.repeat(3 - clampedStars));
+  } else if (!input.victory) {
+    parts.push(t('share.defeat'));
+  }
+
+  if (input.sectorId === 0 || !Number.isFinite(input.totalWaves)) {
+    parts.push(t('share.waveEndless', { n: input.wave }));
+  } else {
+    parts.push(t('share.waveFinite', { n: input.wave, total: input.totalWaves }));
+  }
+
+  parts.push(t('share.path', { n: Math.max(0, Math.round(input.pathLen)) }));
+
+  if (input.mvpType) {
+    parts.push(t('share.mvp', { name: towerShort(input.mvpType) }));
+  }
+
+  return parts.join(' | ');
+}
+
+export function buildShareUrl(baseHref: string, mode: 'campaign' | 'endless' | 'daily'): string {
+  try {
+    const url = new URL(baseHref);
+    url.search = '';
+    url.hash = '';
+    if (mode === 'daily') {
+      url.searchParams.set('mode', 'daily');
+    }
+    return url.toString();
+  } catch (_err) {
+    const clean = baseHref.split('#')[0].split('?')[0];
+    return mode === 'daily' ? `${clean}?mode=daily` : clean;
+  }
+}
+
+export function buildTelegramShareLink(shareUrl: string, text: string): string {
+  return `https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(text)}`;
+}
+
+export function getLaunchMode(search: string, tg: TelegramWebApp | null): 'daily' | null {
+  try {
+    const params = new URLSearchParams(search);
+    if (params.get('mode') === 'daily') return 'daily';
+    if (params.get('tgWebAppStartParam') === 'daily') return 'daily';
+  } catch (_err) {
+    // Ignore malformed search string
+  }
+  if (tg?.initDataUnsafe?.start_param === 'daily') return 'daily';
+  return null;
+}
+
+async function copyTextFallback(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (_err) {
+      // Fall through to execCommand fallback
+    }
+  }
+  if (typeof document === 'undefined' || !document.body) return false;
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    ta.style.pointerEvents = 'none';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = typeof document.execCommand === 'function' && document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch (_err) {
+    return false;
+  }
+}
+
 export function createTelegramBridge(): TelegramBridge {
   const webApp = initTelegram();
+  const inTg = isTelegramContext(webApp);
+  const search = typeof window !== 'undefined' ? window.location.search : '';
   return {
     webApp,
-    isTelegram: isTelegramContext(webApp),
+    isTelegram: inTg,
+    launchMode: getLaunchMode(search, webApp),
     haptic: createHaptic(webApp),
     cloudStorage: createCloudStorageAdapter(webApp),
     bindViewport: (onLayoutChange) => bindTelegramViewport(webApp, onLayoutChange),
+    async shareResult(text: string, shareUrl: string): Promise<ShareOutcome> {
+      if (inTg && typeof webApp?.openTelegramLink === 'function') {
+        try {
+          webApp.openTelegramLink(buildTelegramShareLink(shareUrl, text));
+          return 'telegram';
+        } catch (_err) {
+          // Fall through to browser share / clipboard
+        }
+      }
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        try {
+          await navigator.share({ title: 'Sector Zero', text, url: shareUrl });
+          return 'webshare';
+        } catch (err) {
+          if (err instanceof Error && err.name === 'AbortError') {
+            return 'failed';
+          }
+          // Fall through to clipboard
+        }
+      }
+      const copied = await copyTextFallback(`${text}\n${shareUrl}`);
+      return copied ? 'clipboard' : 'failed';
+    },
   };
 }

@@ -127,6 +127,13 @@
         <canvas id="game-canvas" data-testid="game-canvas" aria-label="Outpost Tactical Grid" data-i18n-aria="canvas.aria"></canvas>
       </main>
 
+      <!-- Compact 3-step Tutorial Banner (Sector 1 first run) -->
+      <div id="tutorial-banner" class="tutorial-banner" role="status" aria-live="polite" style="display: none;">
+        <span id="tutorial-step-pill" class="tutorial-step-pill tabular-nums">STEP 1/3</span>
+        <span id="tutorial-text" class="tutorial-text"></span>
+        <button id="btn-tutorial-skip" type="button" class="tutorial-skip-btn" data-i18n="tut.skip">SKIP</button>
+      </div>
+
       <!-- 4. Bottom Command Dock -->
       <footer id="bottom-dock">
         <div id="inspector-row">
@@ -249,7 +256,7 @@
         </div>
 
         <div class="menu-hero">
-          <div class="menu-badge" data-i18n="menu.badge">TACTICAL DEFENSE · v2.7</div>
+          <div class="menu-badge" data-i18n="menu.badge">TACTICAL DEFENSE · v2.8</div>
           <div class="menu-emblem">
             <svg width="84" height="84" viewBox="0 0 88 88" fill="none" aria-hidden="true">
               <polygon points="26,4 62,4 84,26 84,62 62,84 26,84 4,62 4,26" fill="#090d11" stroke="#475569" stroke-width="2.5" />
@@ -289,16 +296,20 @@
             </button>
           </div>
           <div class="menu-row-2">
+            <button id="btn-menu-contracts" type="button" class="menu-btn menu-btn-sub menu-btn-contracts">
+              <span data-i18n="menu.contracts">CONTRACTS</span>
+              <span id="menu-contracts-badge" class="contracts-badge tabular-nums">0/10</span>
+            </button>
             <button id="btn-menu-codex" type="button" class="menu-btn menu-btn-sub" data-i18n="menu.codex">
               CODEX / ARMORY
-            </button>
-            <button id="btn-menu-settings" type="button" class="menu-btn menu-btn-sub" data-i18n="menu.settings">
-              SETTINGS
             </button>
           </div>
           <button id="btn-menu-endless" type="button" class="menu-btn menu-btn-endless">
             <span data-i18n="menu.endless">ENDLESS BREACH</span>
             <span id="menu-endless-best" class="tabular-nums">BEST WAVE 1</span>
+          </button>
+          <button id="btn-menu-settings" type="button" class="menu-btn menu-btn-sub menu-btn-settings-row" data-i18n="menu.settings">
+            SETTINGS
           </button>
         </div>
 
@@ -481,6 +492,9 @@
             <button id="btn-victory-next" type="button" class="modal-btn-primary" data-start="true">
               NEXT SECTOR
             </button>
+            <button id="btn-victory-share" type="button" class="modal-btn-secondary btn-share" data-i18n="btn.share">
+              SHARE RESULT
+            </button>
             <button id="btn-victory-sectors" type="button" class="modal-btn-secondary" data-i18n="btn.sectors">
               SECTORS
             </button>
@@ -539,6 +553,9 @@
             <button id="btn-gameover-retry" type="button" class="modal-btn-primary" data-start="true" data-i18n="gameover.retry">
               RETRY SECTOR
             </button>
+            <button id="btn-gameover-share" type="button" class="modal-btn-secondary btn-share" data-i18n="btn.share">
+              SHARE RESULT
+            </button>
             <button id="btn-gameover-sectors" type="button" class="modal-btn-secondary" data-i18n="btn.sectors">
               SECTORS
             </button>
@@ -588,6 +605,32 @@
           </div>
           <div id="directives-active-list" class="directive-choices"></div>
         </div>
+      </div>
+
+      <!-- Combat Contracts (Achievements) Modal -->
+      <div id="contracts-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="contracts-heading">
+        <div class="modal-card modal-card-wide">
+          <div class="modal-head-row">
+            <div>
+              <h2 id="contracts-heading" class="modal-title" data-i18n="contracts.title">COMBAT CONTRACTS</h2>
+              <p class="modal-subtitle left" data-i18n="contracts.sub">Tactical milestones synced with your campaign profile</p>
+            </div>
+            <button id="btn-close-contracts" type="button" class="drawer-close-btn" aria-label="Close Contracts" data-i18n-aria="contracts.close">✕</button>
+          </div>
+          <div class="contracts-progress-wrap">
+            <div id="contracts-progress-label" class="contracts-progress-label tabular-nums">0/10 COMPLETED</div>
+            <div class="contracts-progress-bar">
+              <div id="contracts-progress-fill" class="contracts-progress-fill"></div>
+            </div>
+          </div>
+          <div id="contracts-list" class="contracts-list"></div>
+        </div>
+      </div>
+
+      <!-- Contract Unlocked Toast -->
+      <div id="contract-toast" class="contract-toast" role="status" aria-live="polite" aria-hidden="true">
+        <span id="contract-toast-icon" class="contract-toast-icon" aria-hidden="true">★</span>
+        <span id="contract-toast-text" class="contract-toast-text"></span>
       </div>
     </div>
 
