@@ -5,9 +5,10 @@ import {
   buildWaveQueue,
   calculateStars,
   canAutoStartWave,
+  canCallWaveEarly,
   canTargetEnemy,
+  computeEarlyWaveBonus,
   EMP_BASE_DMG,
-  EMP_COOLDOWN_SEC,
   EMP_FREEZE_SEC,
   POWER_NODE_RATE_MUL,
   TARGET_PRIORITIES,
@@ -22,8 +23,23 @@ import {
   undoLastDraftPod,
   isAirWave,
 } from './config.ts';
+import {
+  computeDirectiveModifiers,
+  getEffectiveTowerRange,
+  getFortifiedWallDamageMul,
+  rollDirectiveChoices,
+  shouldOfferDirective,
+} from './directives.ts';
 import { SECTORS, createGridForSector, getSectorConfig } from './levels.ts';
 import { initLang, onLangChange, t as tr, toggleLang, towerShort } from './i18n.ts';
+import {
+  computeLabBonuses,
+  getAvailableStars,
+  getEffectiveEmpCooldown,
+  getEffectiveWallRemoveCost,
+  getSpentStars,
+  type LabBonuses,
+} from './meta.ts';
 import { checkPlacement, computeDistanceField, getEnemyExitDistance, reconstructPath } from './pathfinding.ts';
 import { createCanvasLayout, renderCanvas, resizeCanvas, screenToGrid } from './renderer.ts';
 import { createAudioController } from './audio.ts';
@@ -51,8 +67,8 @@ import {
   PODS_PER_DRAFT,
   ROWS,
   SPAWN,
-  WALL_REMOVE_COST,
   type BaseElement,
+  type DirectiveId,
   type Enemy,
   type EnemySpec,
   type FloatingText,
@@ -61,6 +77,7 @@ import {
   type GameSpeed,
   type GameState,
   type GridPoint,
+  type LabPerkId,
   type Particle,
   type SavedMission,
   type Tower,
@@ -73,7 +90,10 @@ import {
   getSelectedHostKey,
   openDrawerUI,
   queryGameDOM,
+  renderActiveDirectivesModal,
   renderCodexModal,
+  renderDirectiveModal,
+  renderLabModal,
   renderMenuScreen,
   renderRecipesDrawer,
   renderSectorScreen,
@@ -99,6 +119,7 @@ declare global {
         phase: GameState['phase'];
         wave: number;
         lives: number;
+        maxLives: number;
         gold: number;
         speed: GameSpeed;
         draftIndex: number;
@@ -109,6 +130,12 @@ declare global {
         autoWaveTimer: number;
         fusionsCount: number;
         totalDamageDealt: number;
+        earlyCalls: number;
+        canEarlyCall: boolean;
+        directives: DirectiveId[];
+        pendingDirectives: DirectiveId[];
+        availableLabStars: number;
+        spentLabStars: number;
         towerCount: number;
         enemyCount: number;
         syncStatus: CloudSyncState;
@@ -124,6 +151,14 @@ function rollDraftQueue(): BaseElement[] {
     q.push(BASE_ELEMENTS[Math.floor(Math.random() * BASE_ELEMENTS.length)]);
   }
   return q;
+}
+
+function rollDraftLevels(bonuses: LabBonuses): number[] {
+  const lv: number[] = [];
+  for (let i = 0; i < PODS_PER_DRAFT; i++) {
+    lv.push(bonuses.podVeteranChance > 0 && Math.random() < bonuses.podVeteranChance ? 2 : 1);
+  }
+  return lv;
 }
 
 // ------------------------------------------------------------------
@@ -208,6 +243,7 @@ export function bootGame(): void {
     phase: 'BUILD_DRAFT',
     wave: 1,
     lives: MAX_LIVES,
+    maxLives: MAX_LIVES,
     gold: 55,
     kills: 0,
     speed: 1,
@@ -216,9 +252,13 @@ export function bootGame(): void {
     distField: null,
     currentPath: [],
     draftQueue: [],
+    draftLevels: [],
     draftIndex: 0,
     draftStartPathLen: 0,
     draftStack: [],
+    directives: [],
+    pendingDirectives: [],
+    earlyCalls: 0,
     autoWave: loadAutoWavePref(),
     autoWaveTimer: 0,
     autoWaveCancelled: false,
@@ -239,6 +279,14 @@ export function bootGame(): void {
 
   let nextEnemyId = 1;
   let pendingSpawns: Enemy[] | null = null;
+
+  function getLabBonuses(): LabBonuses {
+    return computeLabBonuses(progress.loadCampaign().lab);
+  }
+
+  function getDirectiveMods() {
+    return computeDirectiveModifiers(state.directives);
+  }
 
   function prefersReducedMotion(): boolean {
     try {
@@ -286,15 +334,52 @@ export function bootGame(): void {
   }
 
   function updateUI(): void {
-    updateHUD(dom, state);
+    updateHUD(dom, state, getLabBonuses());
+  }
+
+  function openLabModal(): void {
+    renderLabModal(dom, progress.loadCampaign());
+    dom.labModal.classList.add('visible');
+    haptic('light');
+  }
+
+  function closeLabModal(): void {
+    dom.labModal.classList.remove('visible');
+  }
+
+  function openDirectiveModal(): void {
+    if (state.pendingDirectives.length === 0) return;
+    cancelAutoWaveCountdown();
+    renderDirectiveModal(dom, state.pendingDirectives);
+    dom.directiveModal.classList.add('visible');
+    haptic('medium');
+  }
+
+  function closeDirectiveModal(): void {
+    dom.directiveModal.classList.remove('visible');
+  }
+
+  function openDirectivesListModal(): void {
+    renderActiveDirectivesModal(dom, state.directives);
+    dom.directivesListModal.classList.add('visible');
+    haptic('light');
+  }
+
+  function closeDirectivesListModal(): void {
+    dom.directivesListModal.classList.remove('visible');
   }
 
   function runCloudSync(): void {
     if (!progress.hasCloud) return;
     void progress.syncFromCloud().then(({ campaignChanged, missionChanged }) => {
       if (campaignChanged || missionChanged) {
-        renderMenuScreen(dom, progress.loadCampaign(), progress.loadMission());
-        renderSectorScreen(dom, progress.loadCampaign(), progress.loadMission());
+        const campaign = progress.loadCampaign();
+        const saved = progress.loadMission();
+        renderMenuScreen(dom, campaign, saved);
+        renderSectorScreen(dom, campaign, saved);
+        if (dom.labModal.classList.contains('visible')) {
+          renderLabModal(dom, campaign);
+        }
       }
     });
   }
@@ -328,6 +413,7 @@ export function bootGame(): void {
       phase: state.phase,
       wave: state.wave,
       lives: state.lives,
+      maxLives: state.maxLives,
       gold: state.gold,
       kills: state.kills,
       speed: state.speed,
@@ -343,7 +429,11 @@ export function bootGame(): void {
         kills: t.kills ?? 0,
       })),
       draftQueue: state.draftQueue,
+      draftLevels: state.draftLevels.slice(),
       draftIndex: state.draftIndex,
+      directives: state.directives.slice(),
+      pendingDirectives: state.pendingDirectives.slice(),
+      earlyCalls: state.earlyCalls,
       fusionsCount: state.fusionsCount,
       totalDamageDealt: Math.round(state.totalDamageDealt),
       draftStartPathLen: state.draftStartPathLen,
@@ -354,17 +444,23 @@ export function bootGame(): void {
   function startSector(sectorId: number): void {
     progress.clearMission();
     const sec = getSectorConfig(sectorId);
+    const bonuses = getLabBonuses();
     state.sectorId = sec.id;
     state.phase = 'BUILD_DRAFT';
     state.wave = 1;
-    state.lives = MAX_LIVES;
-    state.gold = sec.startGold;
+    state.maxLives = MAX_LIVES + bonuses.maxLivesBonus;
+    state.lives = state.maxLives;
+    state.gold = sec.startGold + bonuses.startingGoldBonus;
     state.kills = 0;
     state.grid = createGridForSector(sec.id);
     state.towers = [];
     state.draftQueue = rollDraftQueue();
+    state.draftLevels = rollDraftLevels(bonuses);
     state.draftIndex = 0;
     state.draftStack = [];
+    state.directives = [];
+    state.pendingDirectives = [];
+    state.earlyCalls = 0;
     state.autoWaveTimer = 0;
     state.autoWaveCancelled = false;
     state.fusionsCount = 0;
@@ -381,6 +477,8 @@ export function bootGame(): void {
     state.effects = [];
     state.empCooldown = 0;
     closeDrawer();
+    closeDirectiveModal();
+    closeDirectivesListModal();
     for (let i = 0; i < MAX_PARTICLES; i++) particlePool[i].active = false;
     for (let i = 0; i < MAX_FLOATING_TEXT; i++) floatPool[i].active = false;
     refreshPath();
@@ -394,7 +492,11 @@ export function bootGame(): void {
     state.sectorId = typeof saved.sectorId === 'number' ? saved.sectorId : 1;
     state.phase = saved.phase || 'BUILD_DRAFT';
     state.wave = saved.wave || 1;
-    state.lives = saved.lives || MAX_LIVES;
+    state.maxLives =
+      typeof saved.maxLives === 'number' && Number.isFinite(saved.maxLives) && saved.maxLives > 0
+        ? Math.round(saved.maxLives)
+        : MAX_LIVES;
+    state.lives = Math.min(state.maxLives, saved.lives || state.maxLives);
     state.gold = typeof saved.gold === 'number' ? saved.gold : 55;
     state.kills = saved.kills || 0;
     state.speed = saved.speed === 3 ? 3 : saved.speed === 2 ? 2 : 1;
@@ -418,8 +520,20 @@ export function bootGame(): void {
       Array.isArray(saved.draftQueue) && saved.draftQueue.length === PODS_PER_DRAFT
         ? saved.draftQueue.slice()
         : rollDraftQueue();
+    state.draftLevels =
+      Array.isArray(saved.draftLevels) && saved.draftLevels.length === PODS_PER_DRAFT
+        ? saved.draftLevels.map((lv) => (lv === 2 ? 2 : 1))
+        : new Array<number>(PODS_PER_DRAFT).fill(1);
     state.draftIndex = typeof saved.draftIndex === 'number' ? saved.draftIndex : 0;
     state.draftStack = state.towers.filter((t) => t.isTemp).map((t) => ({ c: t.c, r: t.r }));
+    state.directives = Array.isArray(saved.directives) ? saved.directives.slice() : [];
+    state.pendingDirectives = Array.isArray(saved.pendingDirectives)
+      ? saved.pendingDirectives.slice()
+      : [];
+    state.earlyCalls =
+      typeof saved.earlyCalls === 'number' && Number.isFinite(saved.earlyCalls)
+        ? Math.max(0, Math.round(saved.earlyCalls))
+        : 0;
     state.autoWaveTimer = 0;
     state.autoWaveCancelled = true;
     state.fusionsCount = typeof saved.fusionsCount === 'number' ? Math.max(0, Math.round(saved.fusionsCount)) : 0;
@@ -437,12 +551,18 @@ export function bootGame(): void {
     state.effects = [];
     state.empCooldown = 0;
     closeDrawer();
+    closeDirectivesListModal();
     refreshPath();
     state.draftStartPathLen =
       typeof saved.draftStartPathLen === 'number' && Number.isFinite(saved.draftStartPathLen)
         ? Math.max(0, Math.round(saved.draftStartPathLen))
         : Math.max(0, state.currentPath.length - 1);
     setScreen('playing');
+    if (state.pendingDirectives.length > 0) {
+      openDirectiveModal();
+    } else {
+      closeDirectiveModal();
+    }
     updateUI();
   }
 
@@ -463,12 +583,13 @@ export function bootGame(): void {
     }
 
     const type: BaseElement = state.draftQueue[state.draftIndex] || 'plasma';
+    const level = state.draftLevels[state.draftIndex] === 2 ? 2 : 1;
     state.grid[r][c] = CELL_TEMP;
     state.towers.push({
       c,
       r,
       type,
-      level: 1,
+      level,
       isTemp: true,
       cooldown: 0,
       totalDamage: 0,
@@ -483,7 +604,10 @@ export function bootGame(): void {
     state.selectedCell = null;
     state.draftIndex++;
     refreshPath();
-    spawnParticles(c + 0.5, r + 0.5, TOWER_DEFS[type].color, 12, 2.3);
+    spawnParticles(c + 0.5, r + 0.5, level >= 2 ? '#fde047' : TOWER_DEFS[type].color, level >= 2 ? 16 : 12, 2.3);
+    if (level >= 2) {
+      spawnFloatingText(c + 0.5, r + 0.15, tr('tag.mk', { n: 2 }), '#fde047');
+    }
     haptic('light');
     audio.sfxPlace();
 
@@ -567,10 +691,11 @@ export function bootGame(): void {
     if (!state.selectedCell || state.phase === 'WAVE_COMBAT') return;
     const { c, r } = state.selectedCell;
     if (state.grid[r][c] !== CELL_WALL) return;
-    if (state.gold < WALL_REMOVE_COST) return;
+    const wallCost = getEffectiveWallRemoveCost(getLabBonuses());
+    if (state.gold < wallCost) return;
 
     if (state.phase === 'BUILD_READY') cancelAutoWaveCountdown();
-    state.gold -= WALL_REMOVE_COST;
+    state.gold -= wallCost;
     state.grid[r][c] = CELL_EMPTY;
     state.selectedCell = null;
     refreshPath();
@@ -590,7 +715,7 @@ export function bootGame(): void {
     if (tower.isTemp) return;
 
     if (state.phase === 'BUILD_READY') cancelAutoWaveCountdown();
-    const refund = getTowerSellValue(tower);
+    const refund = getTowerSellValue(tower, getLabBonuses().sellRefundBonus);
     state.towers.splice(idx, 1);
     state.grid[r][c] = CELL_EMPTY;
     state.gold += refund;
@@ -619,7 +744,9 @@ export function bootGame(): void {
     if (state.phase !== 'WAVE_COMBAT') return;
     if ((state.empCooldown ?? 0) > 0) return;
     if (!state.enemies.some((e) => !e.dead)) return;
-    state.empCooldown = EMP_COOLDOWN_SEC;
+    const bonuses = getLabBonuses();
+    const dirMods = getDirectiveMods();
+    state.empCooldown = getEffectiveEmpCooldown(bonuses);
     triggerScreenShake(3.2, 0.22);
     state.effects.push({
       type: 'ring',
@@ -633,7 +760,7 @@ export function bootGame(): void {
     for (let i = 0; i < state.enemies.length; i++) {
       const e = state.enemies[i];
       if (e.dead) continue;
-      e.freezeTimer = Math.max(e.freezeTimer, EMP_FREEZE_SEC);
+      e.freezeTimer = Math.max(e.freezeTimer, EMP_FREEZE_SEC + dirMods.empFreezeBonusSec);
       damageEnemy(e, EMP_BASE_DMG + state.wave * 2, '#38bdf8');
       spawnParticles(e.x, e.y, '#38bdf8', 5, 2.2);
     }
@@ -649,12 +776,14 @@ export function bootGame(): void {
     if (!result) return;
     if (state.phase === 'BUILD_READY') cancelAutoWaveCountdown();
     state.fusionsCount += 1;
-    if (result.refundGold > 0) {
-      state.gold += result.refundGold;
+    const totalRefund =
+      result.refundGold + getLabBonuses().fusionGoldBonus + getDirectiveMods().fusionBonusGold;
+    if (totalRefund > 0) {
+      state.gold += totalRefund;
       spawnFloatingText(
         result.host.c + 0.5,
         result.host.r - 0.15,
-        `+${result.refundGold}${tr('unit.gold')}`,
+        `+${totalRefund}${tr('unit.gold')}`,
         '#fbbf24'
       );
     }
@@ -681,6 +810,58 @@ export function bootGame(): void {
     updateUI();
   }
 
+  function handleSelectDirective(id: DirectiveId): void {
+    if (!state.pendingDirectives.includes(id) || state.directives.includes(id)) return;
+    state.directives.push(id);
+    state.pendingDirectives = [];
+    closeDirectiveModal();
+    if (id === 'emp_surge') {
+      state.empCooldown = 0;
+      spawnFloatingText(COLS / 2, ROWS / 2, tr('emp.ready'), '#7dd3fc');
+    } else if (id === 'field_repair') {
+      const healed = Math.min(state.maxLives - state.lives, 3);
+      state.lives = Math.min(state.maxLives, state.lives + 3);
+      if (healed > 0) {
+        spawnFloatingText(EXIT.c + 0.5, EXIT.r - 0.1, `+${healed} ❤`, '#4ade80');
+      }
+    }
+    haptic('medium');
+    audio.sfxUpgrade();
+    saveMissionState();
+    updateUI();
+  }
+
+  function handleEarlyWaveCall(): void {
+    const sec = getSectorConfig(state.sectorId);
+    const aliveEnemies = state.enemies.filter((e) => !e.dead).length;
+    if (
+      !canCallWaveEarly({
+        phase: state.phase,
+        spawnQueueLength: state.spawnQueue.length,
+        aliveEnemies,
+        wave: state.wave,
+        sectorId: state.sectorId,
+        totalWaves: sec.totalWaves,
+        pendingDirectivesCount: state.pendingDirectives.length,
+      })
+    ) {
+      return;
+    }
+    const bonus = computeEarlyWaveBonus(aliveEnemies);
+    state.gold += bonus;
+    state.earlyCalls += 1;
+    if (sec.id === 0) progress.saveEndlessBest(state.wave);
+    state.wave += 1;
+    state.spawnQueue.push(...buildWaveQueue(state.wave, state.sectorId));
+    if (state.spawnTimer <= 0) state.spawnTimer = 0.25;
+    const isBoss = sec.id > 0 ? state.wave === sec.totalWaves : state.wave % 5 === 0;
+    const isAir = isAirWave(state.wave, state.sectorId);
+    spawnFloatingText(SPAWN.c + 0.5, SPAWN.r + 0.6, tr('float.earlyWave', { n: bonus }), '#fbbf24');
+    haptic(isBoss ? 'warning' : 'medium');
+    audio.sfxWaveStart(isAir, isBoss);
+    updateUI();
+  }
+
   function startWave(): void {
     if (state.phase !== 'BUILD_READY') return;
     state.autoWaveTimer = 0;
@@ -698,7 +879,16 @@ export function bootGame(): void {
   }
 
   function handleGridTap(c: number, r: number): void {
-    if (state.screen !== 'playing' || state.drawerOpen) return;
+    if (
+      state.screen !== 'playing' ||
+      state.drawerOpen ||
+      state.pendingDirectives.length > 0 ||
+      dom.labModal.classList.contains('visible') ||
+      dom.directiveModal.classList.contains('visible') ||
+      dom.directivesListModal.classList.contains('visible')
+    ) {
+      return;
+    }
 
     const cellVal = state.grid[r][c];
     const tappedTower = getTowerAt(c, r);
@@ -810,11 +1000,25 @@ export function bootGame(): void {
 
   /** Single place that handles every enemy death caused by damage (direct hit or burn). */
   function killEnemy(enemy: Enemy, particleColor: string, textYOffset: number): void {
+    const dirMods = getDirectiveMods();
     enemy.dead = true;
     state.gold += enemy.reward;
     state.kills += 1;
+    if (dirMods.bountyKillInterval > 0 && state.kills % dirMods.bountyKillInterval === 0) {
+      state.gold += dirMods.bountyKillGold;
+      spawnFloatingText(
+        enemy.x,
+        enemy.y - textYOffset - 0.18,
+        `+${dirMods.bountyKillGold}${tr('unit.gold')}`,
+        '#fde047'
+      );
+    }
     if (enemy.kind === 'boss') {
       triggerScreenShake(4.2, 0.3);
+      if (dirMods.bossHealLives > 0 && state.lives < state.maxLives) {
+        state.lives = Math.min(state.maxLives, state.lives + dirMods.bossHealLives);
+        spawnFloatingText(EXIT.c + 0.5, EXIT.r - 0.1, `+${dirMods.bossHealLives} ❤`, '#4ade80');
+      }
     }
     spawnParticles(enemy.x, enemy.y, particleColor, enemy.kind === 'boss' ? 28 : 10, 2.8);
     audio.sfxEnemyDie(enemy.kind === 'boss' || enemy.kind === 'juggernaut' || enemy.kind === 'drake');
@@ -847,8 +1051,16 @@ export function bootGame(): void {
 
   function damageEnemy(enemy: Enemy, dmg: number, color?: string, sourceTower?: Tower): void {
     if (enemy.dead) return;
+    const dirMods = getDirectiveMods();
+    let effDmg = dmg;
+    if ((enemy.slowTimer > 0 || enemy.freezeTimer > 0) && dirMods.cryoShatterMul > 1) {
+      effDmg *= dirMods.cryoShatterMul;
+    }
+    if (enemy.flying && dirMods.airDamageMul > 1) {
+      effDmg *= dirMods.airDamageMul;
+    }
     const prevHp = Math.max(0, enemy.hp);
-    const actual = Math.max(1, Math.round(dmg - enemy.armor));
+    const actual = Math.max(1, Math.round(effDmg - enemy.armor));
     const dealt = Math.min(prevHp, actual);
     enemy.hp -= actual;
     enemy.hitFlash = 0.08;
@@ -862,6 +1074,7 @@ export function bootGame(): void {
   }
 
   function applyTowerEffects(towerStats: TowerStats, target: Enemy, sourceTower?: Tower): void {
+    const dirMods = getDirectiveMods();
     if (towerStats.slow > 0) {
       if (towerStats.slow >= target.slowFactor || target.slowTimer <= 0) {
         target.slowFactor = towerStats.slow;
@@ -873,11 +1086,13 @@ export function bootGame(): void {
       spawnFloatingText(target.x, target.y - 0.35, tr('float.stun'), '#38bdf8');
     }
     if (towerStats.burn > 0) {
-      if (towerStats.burn >= target.burnDps || target.burnTimer <= 0) {
-        target.burnDps = towerStats.burn;
+      const burnDps = towerStats.burn * dirMods.burnDpsMul;
+      const burnDur = 3.0 * dirMods.burnDurMul;
+      if (burnDps >= target.burnDps || target.burnTimer <= 0) {
+        target.burnDps = burnDps;
         target.burnSource = sourceTower;
       }
-      target.burnTimer = Math.max(target.burnTimer, 3.0);
+      target.burnTimer = Math.max(target.burnTimer, burnDur);
     }
   }
 
@@ -1053,7 +1268,7 @@ export function bootGame(): void {
   function triggerVictory(): void {
     progress.clearMission();
     const sec = getSectorConfig(state.sectorId);
-    const stars = calculateStars(state.lives, MAX_LIVES);
+    const stars = calculateStars(state.lives, state.maxLives);
     progress.saveStar(sec.id, stars);
     updateVictoryModalUI(dom, sec, stars, state.lives, state.kills, state);
     haptic('success');
@@ -1083,6 +1298,7 @@ export function bootGame(): void {
       }
     }
 
+    const dirMods = getDirectiveMods();
     let lifeLost = false;
     for (let i = 0; i < state.enemies.length; i++) {
       const e = state.enemies[i];
@@ -1092,7 +1308,13 @@ export function bootGame(): void {
 
       if (e.burnTimer > 0) {
         const prevHp = Math.max(0, e.hp);
-        const burnDmg = e.burnDps * simDt;
+        let burnDmg = e.burnDps * simDt;
+        if ((e.slowTimer > 0 || e.freezeTimer > 0) && dirMods.cryoShatterMul > 1) {
+          burnDmg *= dirMods.cryoShatterMul;
+        }
+        if (e.flying && dirMods.airDamageMul > 1) {
+          burnDmg *= dirMods.airDamageMul;
+        }
         const dealt = Math.min(prevHp, burnDmg);
         e.burnTimer -= simDt;
         e.hp -= burnDmg;
@@ -1233,7 +1455,8 @@ export function bootGame(): void {
         const e = state.enemies[j];
         if (e.dead) continue;
         if (!canTargetEnemy(stats.targets, e.flying)) continue;
-        if (Math.hypot(e.x - tx, e.y - ty) <= stats.range) {
+        const effRange = getEffectiveTowerRange(stats.range, stats.targets, dirMods, e.flying);
+        if (Math.hypot(e.x - tx, e.y - ty) <= effRange) {
           inRange.push(e);
         }
       }
@@ -1264,10 +1487,11 @@ export function bootGame(): void {
 
         if (t.cooldown <= 0) {
           const buffs = getAdjacencyBuffs(t, state.towers);
+          const wallMul = getFortifiedWallDamageMul(state.grid, t.c, t.r, dirMods);
           const mut = getWaveMutator(state.wave);
           const nodeMul = isPowerNode(state.sectorId, t.c, t.r) ? POWER_NODE_RATE_MUL : 1;
-          fireTower(t, inRange, buffs.dmgMul);
-          t.cooldown = 1 / (stats.fireRate * buffs.rateMul * mut.towerRateMul * nodeMul);
+          fireTower(t, inRange, buffs.dmgMul * wallMul);
+          t.cooldown = 1 / (stats.fireRate * buffs.rateMul * mut.towerRateMul * nodeMul * dirMods.fireRateMul);
         }
       }
     }
@@ -1332,12 +1556,14 @@ export function bootGame(): void {
         triggerVictory();
         return;
       }
-      const bonus = 15 + state.wave * 3;
+      const clearedWave = state.wave;
+      const bonus = 15 + clearedWave * 3;
       state.gold += bonus;
-      if (sec.id === 0) progress.saveEndlessBest(state.wave);
+      if (sec.id === 0) progress.saveEndlessBest(clearedWave);
       state.wave += 1;
       state.phase = 'BUILD_DRAFT';
       state.draftQueue = rollDraftQueue();
+      state.draftLevels = rollDraftLevels(getLabBonuses());
       state.draftIndex = 0;
       state.draftStack = [];
       state.draftStartPathLen = Math.max(0, state.currentPath.length - 1);
@@ -1348,6 +1574,10 @@ export function bootGame(): void {
         state.towers[i].fireAnimTimer = 0;
         state.towers[i].muzzleFlash = 0;
         state.towers[i].recoil = 0;
+      }
+      if (shouldOfferDirective(clearedWave, sec.id, sec.totalWaves, state.directives)) {
+        state.pendingDirectives = rollDirectiveChoices(state.directives, 3);
+        openDirectiveModal();
       }
       spawnFloatingText(EXIT.c + 0.5, 1.5, tr('float.clear', { n: bonus }), '#4ade80');
       haptic('success');
@@ -1395,6 +1625,56 @@ export function bootGame(): void {
   });
 
   dom.btnUndo.addEventListener('click', handleUndoDraftPod);
+  dom.btnEarlyWave.addEventListener('click', handleEarlyWaveCall);
+  dom.btnDirectivesHud.addEventListener('click', openDirectivesListModal);
+  dom.btnCloseDirectivesList.addEventListener('click', closeDirectivesListModal);
+  dom.directivesListModal.addEventListener('click', (e) => {
+    if (e.target === dom.directivesListModal) closeDirectivesListModal();
+  });
+  dom.directiveChoices.addEventListener('click', (e) => {
+    const card = e.target instanceof Element ? e.target.closest('[data-directive]') : null;
+    const id = card?.getAttribute('data-directive') as DirectiveId | null;
+    if (id) handleSelectDirective(id);
+  });
+
+  dom.btnMenuLab.addEventListener('click', () => {
+    audio.unlock();
+    openLabModal();
+  });
+  dom.btnSectorsLab.addEventListener('click', () => {
+    audio.unlock();
+    openLabModal();
+  });
+  dom.btnCloseLab.addEventListener('click', closeLabModal);
+  dom.labModal.addEventListener('click', (e) => {
+    if (e.target === dom.labModal) closeLabModal();
+  });
+  dom.labPerksList.addEventListener('click', (e) => {
+    const btn = e.target instanceof Element ? e.target.closest('[data-lab-upgrade]') : null;
+    if (!btn || btn.hasAttribute('disabled')) return;
+    const perkId = btn.getAttribute('data-lab-upgrade') as LabPerkId | null;
+    if (!perkId) return;
+    const updated = progress.upgradeLabPerk(perkId);
+    if (!updated) return;
+    const saved = progress.loadMission();
+    renderLabModal(dom, updated);
+    renderMenuScreen(dom, updated, saved);
+    renderSectorScreen(dom, updated, saved);
+    haptic('medium');
+    audio.sfxUpgrade();
+    updateUI();
+  });
+  dom.btnLabRespec.addEventListener('click', () => {
+    const updated = progress.respecLab();
+    const saved = progress.loadMission();
+    renderLabModal(dom, updated);
+    renderMenuScreen(dom, updated, saved);
+    renderSectorScreen(dom, updated, saved);
+    haptic('light');
+    audio.sfxClick();
+    updateUI();
+  });
+
   dom.btnAutoWave.addEventListener('click', toggleAutoWave);
   dom.btnCancelAutoWave.addEventListener('click', () => {
     cancelAutoWaveCountdown();
@@ -1672,7 +1952,19 @@ export function bootGame(): void {
   window.addEventListener('keydown', (e) => {
     const codexOpen = dom.codexModal.classList.contains('visible');
     const settingsOpen = dom.settingsModal.classList.contains('visible');
+    const labOpen = dom.labModal.classList.contains('visible');
+    const directiveOpen = dom.directiveModal.classList.contains('visible');
+    const directivesListOpen = dom.directivesListModal.classList.contains('visible');
     if (e.key === 'Escape') {
+      if (directiveOpen) return;
+      if (labOpen) {
+        closeLabModal();
+        return;
+      }
+      if (directivesListOpen) {
+        closeDirectivesListModal();
+        return;
+      }
       if (codexOpen) {
         closeCodex();
         return;
@@ -1690,7 +1982,7 @@ export function bootGame(): void {
       }
       return;
     }
-    if (codexOpen || settingsOpen) return;
+    if (codexOpen || settingsOpen || labOpen || directiveOpen || directivesListOpen) return;
 
     if (state.screen === 'title' && (e.key === 'Enter' || e.key === ' ')) {
       if (document.activeElement instanceof HTMLButtonElement) return;
@@ -1738,7 +2030,11 @@ export function bootGame(): void {
       if (state.autoWaveTimer > 0) {
         const modalOpen =
           dom.codexModal.classList.contains('visible') ||
-          dom.settingsModal.classList.contains('visible');
+          dom.settingsModal.classList.contains('visible') ||
+          dom.labModal.classList.contains('visible') ||
+          dom.directiveModal.classList.contains('visible') ||
+          dom.directivesListModal.classList.contains('visible') ||
+          state.pendingDirectives.length > 0;
         if (
           canAutoStartWave({
             autoWave: state.autoWave,
@@ -1820,9 +2116,16 @@ export function bootGame(): void {
   });
   onLangChange(() => {
     syncLangButton();
-    renderMenuScreen(dom, progress.loadCampaign(), progress.loadMission());
-    renderSectorScreen(dom, progress.loadCampaign(), progress.loadMission());
+    const campaign = progress.loadCampaign();
+    const saved = progress.loadMission();
+    renderMenuScreen(dom, campaign, saved);
+    renderSectorScreen(dom, campaign, saved);
     renderCodexModal(dom, activeCodexTab);
+    renderLabModal(dom, campaign);
+    if (state.pendingDirectives.length > 0) {
+      renderDirectiveModal(dom, state.pendingDirectives);
+    }
+    renderActiveDirectivesModal(dom, state.directives);
     updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted, state.autoWave);
     updateCloudSyncUI(dom, progress.status, progress.hasCloud);
     renderRecipesDrawer(dom, state);
@@ -1831,13 +2134,12 @@ export function bootGame(): void {
       updateVictoryModalUI(
         dom,
         sec,
-        calculateStars(state.lives, MAX_LIVES),
+        calculateStars(state.lives, state.maxLives),
         state.lives,
         state.kills,
         state
       );
     } else if (state.screen === 'gameover') {
-      const campaign = progress.loadCampaign();
       updateGameOverModalUI(dom, state.wave, state.kills, campaign.endlessBest, state);
     }
     updateUI();
@@ -1869,27 +2171,47 @@ export function bootGame(): void {
   runCloudSync();
 
   window.__SECTOR_ZERO__ = {
-    getState: () => ({
-      screen: state.screen,
-      sectorId: state.sectorId,
-      phase: state.phase,
-      wave: state.wave,
-      lives: state.lives,
-      gold: state.gold,
-      speed: state.speed,
-      draftIndex: state.draftIndex,
-      draftUndoCount: state.draftStack.length,
-      pathLength: state.currentPath.length,
-      pathDelta: Math.max(0, state.currentPath.length - 1) - state.draftStartPathLen,
-      autoWave: state.autoWave,
-      autoWaveTimer: Number(state.autoWaveTimer.toFixed(2)),
-      fusionsCount: state.fusionsCount,
-      totalDamageDealt: Math.round(state.totalDamageDealt),
-      towerCount: state.towers.length,
-      enemyCount: state.enemies.length,
-      syncStatus: progress.status,
-      hasCloud: progress.hasCloud,
-    }),
+    getState: () => {
+      const sec = getSectorConfig(state.sectorId);
+      const campaign = progress.loadCampaign();
+      const aliveEnemies = state.enemies.filter((e) => !e.dead).length;
+      return {
+        screen: state.screen,
+        sectorId: state.sectorId,
+        phase: state.phase,
+        wave: state.wave,
+        lives: state.lives,
+        maxLives: state.maxLives,
+        gold: state.gold,
+        speed: state.speed,
+        draftIndex: state.draftIndex,
+        draftUndoCount: state.draftStack.length,
+        pathLength: state.currentPath.length,
+        pathDelta: Math.max(0, state.currentPath.length - 1) - state.draftStartPathLen,
+        autoWave: state.autoWave,
+        autoWaveTimer: Number(state.autoWaveTimer.toFixed(2)),
+        fusionsCount: state.fusionsCount,
+        totalDamageDealt: Math.round(state.totalDamageDealt),
+        earlyCalls: state.earlyCalls,
+        canEarlyCall: canCallWaveEarly({
+          phase: state.phase,
+          spawnQueueLength: state.spawnQueue.length,
+          aliveEnemies,
+          wave: state.wave,
+          sectorId: state.sectorId,
+          totalWaves: sec.totalWaves,
+          pendingDirectivesCount: state.pendingDirectives.length,
+        }),
+        directives: state.directives.slice(),
+        pendingDirectives: state.pendingDirectives.slice(),
+        availableLabStars: getAvailableStars(campaign),
+        spentLabStars: getSpentStars(campaign.lab),
+        towerCount: state.towers.length,
+        enemyCount: state.enemies.length,
+        syncStatus: progress.status,
+        hasCloud: progress.hasCloud,
+      };
+    },
   };
 
   requestAnimationFrame(frame);

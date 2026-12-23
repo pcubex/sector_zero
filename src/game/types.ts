@@ -35,6 +35,28 @@ export interface ScreenShake {
   maxTimer: number;
 }
 
+export type LabPerkId =
+  | 'starting_gold'
+  | 'pod_veteran'
+  | 'emp_overclock'
+  | 'salvage_ops'
+  | 'outpost_armor'
+  | 'fusion_yield';
+
+export type LabAllocations = Partial<Record<LabPerkId, number>>;
+
+export type DirectiveId =
+  | 'cryo_shatter'
+  | 'fortified_fire'
+  | 'kinetic_overdrive'
+  | 'sky_watch'
+  | 'fusion_rebate'
+  | 'bounty_hunter'
+  | 'thermal_burn'
+  | 'emp_surge'
+  | 'field_repair'
+  | 'range_optics';
+
 export type CellValue =
   | typeof CELL_EMPTY
   | typeof CELL_WALL
@@ -335,6 +357,11 @@ export interface SavedMission {
   fusionsCount?: number;
   totalDamageDealt?: number;
   draftStartPathLen?: number;
+  maxLives?: number;
+  directives?: DirectiveId[];
+  pendingDirectives?: DirectiveId[];
+  earlyCalls?: number;
+  draftLevels?: number[];
 }
 
 export interface CampaignData {
@@ -342,6 +369,8 @@ export interface CampaignData {
   endlessBest: number;
   updatedAt?: number;
   resetAt?: number;
+  lab?: LabAllocations;
+  labUpdatedAt?: number;
 }
 
 export interface CanvasLayout {
@@ -357,6 +386,7 @@ export interface GameState {
   phase: GamePhase;
   wave: number;
   lives: number;
+  maxLives: number;
   gold: number;
   kills: number;
   speed: GameSpeed;
@@ -365,9 +395,13 @@ export interface GameState {
   distField: number[][] | null;
   currentPath: GridPoint[];
   draftQueue: BaseElement[];
+  draftLevels: number[];
   draftIndex: number;
   draftStartPathLen: number;
   draftStack: GridPoint[];
+  directives: DirectiveId[];
+  pendingDirectives: DirectiveId[];
+  earlyCalls: number;
   autoWave: boolean;
   autoWaveTimer: number;
   autoWaveCancelled: boolean;

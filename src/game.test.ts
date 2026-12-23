@@ -15,6 +15,7 @@ import {
   MISSION_SAVE_KEY,
   ROWS,
   SPAWN,
+  type CampaignData,
   type GridPoint,
   type SavedMission,
   type Tower,
@@ -47,7 +48,9 @@ import {
   buildWaveQueue,
   calculateStars,
   canAutoStartWave,
+  canCallWaveEarly,
   canTargetEnemy,
+  computeEarlyWaveBonus,
   getAdjacencyBuffs,
   getAvailableFusions,
   getMvpTower,
@@ -63,6 +66,25 @@ import {
   getHpScale,
   isAirWave,
 } from './game/config.ts';
+import {
+  DIRECTIVE_IDS,
+  computeDirectiveModifiers,
+  getEffectiveTowerRange,
+  getFortifiedWallDamageMul,
+  rollDirectiveChoices,
+  shouldOfferDirective,
+} from './game/directives.ts';
+import {
+  computeLabBonuses,
+  getAvailableStars,
+  getEarnedStarsTotal,
+  getEffectiveEmpCooldown,
+  getEffectiveWallRemoveCost,
+  getSpentStars,
+  respecLab,
+  sanitizeLabAllocations,
+  upgradeLabPerk,
+} from './game/meta.ts';
 import { createGridForSector, getSectorConfig } from './game/levels.ts';
 import {
   getLang,
@@ -1014,3 +1036,248 @@ test('all EN and UK i18n keys exist, are non-empty, and share matching placehold
     );
   }
 });
+
+test('Command Lab tracks star budget, upgrades/respecs perks, computes bonuses, and merges cloud labUpdatedAt safely', async () => {
+  const base: CampaignData = {
+    stars: { 1: 3, 2: 3 },
+    endlessBest: 4,
+  };
+  assert.equal(getEarnedStarsTotal(base.stars), 6);
+  assert.equal(getSpentStars(base.lab), 0);
+  assert.equal(getAvailableStars(base), 6);
+
+  // Upgrade starting_gold 0 -> 1 (1★) -> 2 (2★) -> 3 (3★) = 6★ spent
+  const lv1 = upgradeLabPerk(base, 'starting_gold', 100);
+  assert.ok(lv1);
+  assert.equal(getAvailableStars(lv1), 5);
+  assert.equal(lv1.labUpdatedAt, 100);
+
+  const lv2 = upgradeLabPerk(lv1, 'starting_gold', 200);
+  assert.ok(lv2);
+  assert.equal(getAvailableStars(lv2), 3);
+
+  const lv3 = upgradeLabPerk(lv2, 'starting_gold', 300);
+  assert.ok(lv3);
+  assert.equal(getAvailableStars(lv3), 0);
+  assert.equal(getSpentStars(lv3.lab), 6);
+
+  // Max level and insufficient stars rejected
+  assert.equal(upgradeLabPerk(lv3, 'starting_gold', 400), null);
+  assert.equal(upgradeLabPerk(lv3, 'outpost_armor', 400), null);
+
+  // Bonuses check
+  const maxBonuses = computeLabBonuses({
+    starting_gold: 3,
+    pod_veteran: 3,
+    emp_overclock: 3,
+    salvage_ops: 3,
+    outpost_armor: 3,
+    fusion_yield: 3,
+  });
+  assert.equal(maxBonuses.startingGoldBonus, 35);
+  assert.equal(maxBonuses.podVeteranChance, 0.3);
+  assert.equal(maxBonuses.empCooldownReduction, 0.35);
+  assert.equal(getEffectiveEmpCooldown(maxBonuses), 23);
+  assert.equal(getEffectiveWallRemoveCost(maxBonuses), 0);
+  assert.equal(maxBonuses.sellRefundBonus, 0.15);
+  assert.equal(maxBonuses.maxLivesBonus, 6);
+  assert.equal(maxBonuses.fusionGoldBonus, 20);
+
+  const tw: Tower = {
+    c: 1,
+    r: 1,
+    type: 'plasma',
+    level: 1,
+    isTemp: false,
+    cooldown: 0,
+    totalDamage: 0,
+    kills: 0,
+  };
+  assert.equal(getTowerSellValue(tw, 0), 15);
+  assert.equal(getTowerSellValue(tw, maxBonuses.sellRefundBonus), 19);
+
+  // Respec returns all stars and bumps labUpdatedAt
+  const reset = respecLab(lv3, 500);
+  assert.deepEqual(reset.lab, {});
+  assert.equal(getAvailableStars(reset), 6);
+  assert.equal(reset.labUpdatedAt, 500);
+
+  // Overspend trim sanitizer
+  const trimmed = sanitizeLabAllocations({ starting_gold: 3, fusion_yield: 3 }, 7);
+  assert.ok(getSpentStars(trimmed) <= 7);
+
+  // mergeCampaignData keeps newer labUpdatedAt and trims overspent levels against merged stars
+  const mergedNewerCloud = mergeCampaignData(
+    { stars: { 1: 3 }, endlessBest: 2, lab: { starting_gold: 1 }, labUpdatedAt: 100, updatedAt: 100 },
+    { stars: { 1: 3, 2: 3 }, endlessBest: 5, lab: { starting_gold: 2, outpost_armor: 1 }, labUpdatedAt: 200, updatedAt: 200 }
+  );
+  assert.equal(mergedNewerCloud.merged.labUpdatedAt, 200);
+  assert.deepEqual(mergedNewerCloud.merged.lab, { starting_gold: 2, outpost_armor: 1 });
+  assert.equal(mergedNewerCloud.writeToLocal, true);
+
+  // Conflict trim when cloud lab claims more stars than merged star budget
+  const mergedTrimmed = mergeCampaignData(
+    { stars: { 1: 2 }, endlessBest: 1, lab: {}, labUpdatedAt: 50, updatedAt: 50 },
+    { stars: { 1: 2 }, endlessBest: 1, lab: { starting_gold: 3, fusion_yield: 3 }, labUpdatedAt: 300, updatedAt: 300 }
+  );
+  assert.ok(getSpentStars(mergedTrimmed.merged.lab) <= 2);
+
+  // resetAt clears lab allocations too
+  const mergedReset = mergeCampaignData(
+    { stars: { 1: 3 }, endlessBest: 1, lab: { starting_gold: 2 }, labUpdatedAt: 100, updatedAt: 100 },
+    { stars: {}, endlessBest: 1, resetAt: 500, updatedAt: 500 }
+  );
+  assert.deepEqual(mergedReset.merged.stars, {});
+  assert.equal(getSpentStars(mergedReset.merged.lab), 0);
+
+  // ProgressStore upgradeLabPerk + respecLab persist to local + cloud
+  let clock = 1000;
+  const mem = createMemStorage();
+  const cloud = createMockCloud({
+    [CAMPAIGN_KEY]: JSON.stringify({ stars: { 1: 3, 2: 3 }, endlessBest: 1, updatedAt: 900 }),
+  });
+  const store = createProgressStore({
+    storage: mem,
+    cloud,
+    debounceMs: 10,
+    now: () => ++clock,
+  });
+  await store.syncFromCloud();
+  const bought = store.upgradeLabPerk('salvage_ops');
+  assert.ok(bought);
+  assert.equal(bought.lab?.salvage_ops, 1);
+  await store.flushPending();
+  const cloudSaved = JSON.parse(cloud.data.get(CAMPAIGN_KEY) ?? '{}');
+  assert.equal(cloudSaved.lab?.salvage_ops, 1);
+  assert.ok(cloudSaved.labUpdatedAt > 0);
+
+  const afterRespec = store.respecLab();
+  assert.deepEqual(afterRespec.lab, {});
+  await store.flushPending();
+  const cloudRespec = JSON.parse(cloud.data.get(CAMPAIGN_KEY) ?? '{}');
+  assert.deepEqual(cloudRespec.lab, {});
+});
+
+test('Roguelite directives roll 3 unique cards, apply modifiers cleanly, and round-trip in compact v2 cloud save', () => {
+  // Wave gating including early-call catch-up & never on final campaign wave
+  assert.equal(shouldOfferDirective(2, 1, 10, []), false);
+  assert.equal(shouldOfferDirective(3, 1, 10, []), true);
+  assert.equal(shouldOfferDirective(4, 1, 10, []), true, 'Early-called wave 3 still offers directive after wave 4');
+  assert.equal(shouldOfferDirective(4, 1, 10, ['cryo_shatter']), false);
+  assert.equal(shouldOfferDirective(6, 1, 10, ['cryo_shatter']), true);
+  assert.equal(shouldOfferDirective(9, 1, 10, ['cryo_shatter', 'sky_watch']), true);
+  assert.equal(shouldOfferDirective(10, 1, 10, ['cryo_shatter', 'sky_watch']), false);
+  assert.equal(shouldOfferDirective(12, 0, 999, ['cryo_shatter', 'sky_watch', 'range_optics']), true);
+
+  // 3 unique cards excluding already-taken
+  const taken = ['cryo_shatter', 'fortified_fire', 'kinetic_overdrive'] as const;
+  const choices = rollDirectiveChoices(taken, 3, () => 0.37);
+  assert.equal(choices.length, 3);
+  assert.equal(new Set(choices).size, 3);
+  for (const c of choices) {
+    assert.ok(!taken.includes(c as (typeof taken)[number]));
+  }
+
+  // All 10 directives compute expected modifiers
+  const allMods = computeDirectiveModifiers(DIRECTIVE_IDS);
+  assert.equal(allMods.cryoShatterMul, 1.2);
+  assert.equal(allMods.fortifiedWallDmgPerWall, 0.06);
+  assert.equal(allMods.fortifiedWallMaxBonus, 0.24);
+  assert.equal(allMods.fireRateMul, 1.15);
+  assert.equal(allMods.airRangeMul, 1.2);
+  assert.equal(allMods.airDamageMul, 1.15);
+  assert.equal(allMods.fusionBonusGold, 15);
+  assert.equal(allMods.bountyKillInterval, 3);
+  assert.equal(allMods.bountyKillGold, 1);
+  assert.equal(allMods.burnDurMul, 1.5);
+  assert.equal(allMods.burnDpsMul, 1.25);
+  assert.equal(allMods.empFreezeBonusSec, 0.8);
+  assert.equal(allMods.bossHealLives, 1);
+  assert.equal(allMods.rangeMul, 1.12);
+
+  // Fortified fire adjacent barricade cap (+6% per wall up to +24%)
+  const grid = createGridForSector(1);
+  grid[3][3] = CELL_WALL;
+  grid[3][5] = CELL_WALL;
+  grid[2][4] = CELL_WALL;
+  grid[4][4] = CELL_WALL;
+  assert.ok(Math.abs(getFortifiedWallDamageMul(grid, 4, 3, allMods) - 1.24) < 1e-9);
+  const twoWallsGrid = createGridForSector(1);
+  twoWallsGrid[3][3] = CELL_WALL;
+  twoWallsGrid[3][5] = CELL_WALL;
+  assert.ok(Math.abs(getFortifiedWallDamageMul(twoWallsGrid, 4, 3, allMods) - 1.12) < 1e-9);
+
+  // Range optics + sky watch
+  assert.ok(Math.abs(getEffectiveTowerRange(3, 'ground', allMods, false) - 3 * 1.12) < 1e-9);
+  assert.ok(Math.abs(getEffectiveTowerRange(3, 'air', allMods, true) - 3 * 1.12 * 1.2) < 1e-9);
+
+  // Compact v2 serialization round-trips maxLives, directives, pendingDirectives, earlyCalls, draftLevels
+  const mission: SavedMission = {
+    sectorId: 4,
+    phase: 'BUILD_DRAFT',
+    wave: 7,
+    lives: 22,
+    maxLives: 26,
+    gold: 180,
+    kills: 55,
+    speed: 3,
+    grid,
+    towers: Array.from({ length: 80 }, (_, i) => ({
+      c: i % COLS,
+      r: Math.floor(i / COLS),
+      type: 'orbital_strike' as const,
+      level: 3,
+      isTemp: false,
+      priority: 'strong' as const,
+      totalDamage: 12500,
+      kills: 42,
+    })),
+    draftQueue: ['plasma', 'cryo', 'mortar', 'gatling', 'laser'],
+    draftLevels: [2, 1, 2, 1, 1],
+    draftIndex: 1,
+    directives: ['cryo_shatter', 'fortified_fire'],
+    pendingDirectives: ['sky_watch', 'range_optics', 'emp_surge'],
+    earlyCalls: 3,
+    fusionsCount: 4,
+    totalDamageDealt: 25000,
+    draftStartPathLen: 28,
+    updatedAt: 1700000199000,
+  };
+  const encoded = serializeMissionForCloud(mission);
+  assert.ok(
+    encoded.length <= CLOUD_VALUE_LIMIT,
+    `Sprint 2 80-tower mission exceeded ${CLOUD_VALUE_LIMIT}: ${encoded.length}`
+  );
+  const decoded = deserializeMissionEnvelope(encoded);
+  assert.equal(decoded.mission?.maxLives, 26);
+  assert.deepEqual(decoded.mission?.directives, ['cryo_shatter', 'fortified_fire']);
+  assert.deepEqual(decoded.mission?.pendingDirectives, ['sky_watch', 'range_optics', 'emp_surge']);
+  assert.equal(decoded.mission?.earlyCalls, 3);
+  assert.deepEqual(decoded.mission?.draftLevels, [2, 1, 2, 1, 1]);
+});
+
+test('Early Wave Call bonus clamps deterministically and availability gates correctly', () => {
+  assert.equal(computeEarlyWaveBonus(0), 6);
+  assert.equal(computeEarlyWaveBonus(1), 6);
+  assert.equal(computeEarlyWaveBonus(4), 12);
+  assert.equal(computeEarlyWaveBonus(10), 24);
+  assert.equal(computeEarlyWaveBonus(50), 24);
+
+  const base = {
+    phase: 'WAVE_COMBAT' as const,
+    spawnQueueLength: 0,
+    aliveEnemies: 3,
+    wave: 2,
+    sectorId: 1,
+    totalWaves: 10,
+    pendingDirectivesCount: 0,
+  };
+  assert.equal(canCallWaveEarly(base), true);
+  assert.equal(canCallWaveEarly({ ...base, phase: 'BUILD_READY' }), false);
+  assert.equal(canCallWaveEarly({ ...base, spawnQueueLength: 1 }), false);
+  assert.equal(canCallWaveEarly({ ...base, aliveEnemies: 0 }), false);
+  assert.equal(canCallWaveEarly({ ...base, wave: 10 }), false);
+  assert.equal(canCallWaveEarly({ ...base, sectorId: 0, wave: 25 }), true);
+  assert.equal(canCallWaveEarly({ ...base, pendingDirectivesCount: 3 }), false);
+});
+

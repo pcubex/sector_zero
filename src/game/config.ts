@@ -474,11 +474,33 @@ export function getTowerUpgradeRefund(tower: Tower): number {
 export const TOWER_BASE_COST_T1 = 30;
 export const TOWER_BASE_COST_T2 = 60;
 
-export function getTowerSellValue(tower: Tower): number {
+export function getTowerSellValue(tower: Tower, sellRefundBonus = 0): number {
   const def = TOWER_DEFS[tower.type];
   if (!def) return 0;
   const baseCost = def.tier >= 2 ? TOWER_BASE_COST_T2 : TOWER_BASE_COST_T1;
-  return Math.floor((baseCost + getTowerUpgradeRefund(tower)) * 0.5);
+  return Math.floor((baseCost + getTowerUpgradeRefund(tower)) * (0.5 + sellRefundBonus));
+}
+
+export function computeEarlyWaveBonus(aliveEnemies: number): number {
+  return Math.max(6, Math.min(24, 4 + Math.max(0, Math.floor(aliveEnemies)) * 2));
+}
+
+export function canCallWaveEarly(input: {
+  phase: GamePhase;
+  spawnQueueLength: number;
+  aliveEnemies: number;
+  wave: number;
+  sectorId: number;
+  totalWaves: number;
+  pendingDirectivesCount: number;
+}): boolean {
+  return (
+    input.phase === 'WAVE_COMBAT' &&
+    input.spawnQueueLength === 0 &&
+    input.aliveEnemies > 0 &&
+    input.pendingDirectivesCount === 0 &&
+    (input.sectorId === 0 || input.wave < input.totalWaves)
+  );
 }
 
 export const EMP_COOLDOWN_SEC = 35;

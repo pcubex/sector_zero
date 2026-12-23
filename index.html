@@ -97,6 +97,16 @@
       <div id="phase-banner">
         <span id="phase-text">DROP · Pod 1/5</span>
         <div class="phase-right">
+          <button
+            id="btn-directives-hud"
+            type="button"
+            class="directives-pill tabular-nums"
+            aria-label="Active Directives" data-i18n-aria="dir.hud.aria"
+            title="Active Directives" data-i18n-title="dir.hud.aria"
+            style="display: none;"
+          >
+            ◈ 0
+          </button>
           <span id="path-len-badge" class="path-len-badge tabular-nums" style="display: none;">Path: 14</span>
           <span id="phase-sub"></span>
           <button
@@ -176,6 +186,16 @@
             </svg>
             <span data-i18n="btn.undo">UNDO</span>
           </button>
+          <button
+            id="btn-early-wave"
+            type="button"
+            class="btn-early-wave tabular-nums"
+            aria-label="Call next wave early" data-i18n-aria="btn.earlyWave.aria"
+            title="Call next wave early" data-i18n-title="btn.earlyWave.aria"
+            style="display: none;"
+          >
+            CALL (+6g)
+          </button>
           <button id="btn-primary-cta" type="button" class="btn-primary-cta" disabled>
             SELECT TILE
           </button>
@@ -229,7 +249,7 @@
         </div>
 
         <div class="menu-hero">
-          <div class="menu-badge" data-i18n="menu.badge">TACTICAL DEFENSE · v2.6</div>
+          <div class="menu-badge" data-i18n="menu.badge">TACTICAL DEFENSE · v2.7</div>
           <div class="menu-emblem">
             <svg width="84" height="84" viewBox="0 0 88 88" fill="none" aria-hidden="true">
               <polygon points="26,4 62,4 84,26 84,62 62,84 26,84 4,62 4,26" fill="#090d11" stroke="#475569" stroke-width="2.5" />
@@ -259,9 +279,15 @@
           <button id="btn-menu-play" type="button" class="menu-btn menu-btn-primary" data-i18n="menu.play">
             PLAY CAMPAIGN
           </button>
-          <button id="btn-menu-sectors" type="button" class="menu-btn" data-i18n="menu.sectors">
-            SECTORS (10)
-          </button>
+          <div class="menu-row-2">
+            <button id="btn-menu-sectors" type="button" class="menu-btn menu-btn-sub" data-i18n="menu.sectors">
+              SECTORS (10)
+            </button>
+            <button id="btn-menu-lab" type="button" class="menu-btn menu-btn-sub menu-btn-lab">
+              <span data-i18n="menu.lab">COMMAND LAB</span>
+              <span id="menu-lab-badge" class="star-badge tabular-nums" style="display: none;">0</span>
+            </button>
+          </div>
           <div class="menu-row-2">
             <button id="btn-menu-codex" type="button" class="menu-btn menu-btn-sub" data-i18n="menu.codex">
               CODEX / ARMORY
@@ -305,6 +331,10 @@
         <div id="sector-list"></div>
 
         <div class="sector-footer">
+          <button id="btn-sectors-lab" type="button" class="btn-sectors-lab">
+            <span data-i18n="menu.lab">COMMAND LAB</span>
+            <span id="sectors-lab-badge" class="star-badge tabular-nums" style="display: none;">0</span>
+          </button>
           <button id="btn-endless-mode" type="button" class="btn-endless" data-start="true">
             <span data-i18n="endless.title">ENDLESS BREACH</span>
             <span id="endless-best-label" class="tabular-nums">BEST WAVE 1</span>
@@ -438,6 +468,10 @@
                 <span class="summary-lbl" data-i18n="summary.fusions">FUSIONS</span>
               </div>
               <div class="summary-cell">
+                <span id="vic-early" class="summary-val tabular-nums">0</span>
+                <span class="summary-lbl" data-i18n="summary.early">EARLY</span>
+              </div>
+              <div class="summary-cell">
                 <span id="vic-damage" class="summary-val tabular-nums">0</span>
                 <span class="summary-lbl" data-i18n="summary.totalDmg">TOTAL DMG</span>
               </div>
@@ -492,6 +526,10 @@
                 <span class="summary-lbl" data-i18n="summary.fusions">FUSIONS</span>
               </div>
               <div class="summary-cell">
+                <span id="go-early" class="summary-val tabular-nums">0</span>
+                <span class="summary-lbl" data-i18n="summary.early">EARLY</span>
+              </div>
+              <div class="summary-cell">
                 <span id="go-damage" class="summary-val tabular-nums">0</span>
                 <span class="summary-lbl" data-i18n="summary.totalDmg">TOTAL DMG</span>
               </div>
@@ -505,6 +543,50 @@
               SECTORS
             </button>
           </div>
+        </div>
+      </div>
+
+      <!-- Command Lab Meta-Progression Modal -->
+      <div id="lab-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="lab-heading">
+        <div class="modal-card modal-card-wide">
+          <div class="modal-head-row">
+            <div>
+              <h2 id="lab-heading" class="modal-title" data-i18n="lab.title">COMMAND LAB</h2>
+              <p class="modal-subtitle left" data-i18n="lab.sub">Permanent upgrades funded by earned sector stars</p>
+            </div>
+            <button id="btn-close-lab" type="button" class="drawer-close-btn" aria-label="Close Command Lab" data-i18n-aria="lab.close">✕</button>
+          </div>
+          <div class="lab-budget-bar">
+            <div class="lab-budget-nums tabular-nums">
+              <span id="lab-stars-free" class="lab-stars-free">FREE: 0★</span>
+              <span id="lab-stars-spent" class="lab-stars-spent">SPENT: 0★</span>
+            </div>
+            <button id="btn-lab-respec" type="button" class="lab-respec-btn" data-i18n="lab.respec">RESPEC</button>
+          </div>
+          <div id="lab-perks-list" class="lab-perks-list"></div>
+        </div>
+      </div>
+
+      <!-- Roguelite Field Directive Choice Modal (1 of 3) -->
+      <div id="directive-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="directive-heading">
+        <div class="modal-card modal-card-wide">
+          <h2 id="directive-heading" class="modal-title directive-title" data-i18n="dir.title">FIELD DIRECTIVE</h2>
+          <p class="modal-subtitle" data-i18n="dir.sub">Choose 1 tactical upgrade for this run</p>
+          <div id="directive-choices" class="directive-choices"></div>
+        </div>
+      </div>
+
+      <!-- Active Directives List Modal -->
+      <div id="directives-list-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="directives-list-heading">
+        <div class="modal-card modal-card-wide">
+          <div class="modal-head-row">
+            <div>
+              <h2 id="directives-list-heading" class="modal-title" data-i18n="dir.activeTitle">ACTIVE DIRECTIVES</h2>
+              <p class="modal-subtitle left" data-i18n="dir.activeSub">Bonuses active for the current mission</p>
+            </div>
+            <button id="btn-close-directives-list" type="button" class="drawer-close-btn" aria-label="Close Directives" data-i18n-aria="dir.close">✕</button>
+          </div>
+          <div id="directives-active-list" class="directive-choices"></div>
         </div>
       </div>
     </div>

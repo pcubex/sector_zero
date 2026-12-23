@@ -1,5 +1,6 @@
 import { t } from './i18n.ts';
 import { TOWER_DEFS, getPowerNodes, getTowerStats } from './config.ts';
+import { computeDirectiveModifiers, getEffectiveTowerRange } from './directives.ts';
 import { getSectorConfig } from './levels.ts';
 import { getSprites } from './sprites.ts';
 import {
@@ -1465,6 +1466,7 @@ export function renderCanvas(
   }
 
   // 8. Selected Tile Highlight & Range Ring
+  const directiveMods = computeDirectiveModifiers(state.directives);
   if (state.selectedCell) {
     const { c, r } = state.selectedCell;
     ctx.save();
@@ -1474,8 +1476,9 @@ export function renderCanvas(
     const tw = state.towers.find((x) => x.c === c && x.r === r) || null;
     if (tw) {
       const stats = getTowerStats(tw.type, tw.level);
+      const effRange = getEffectiveTowerRange(stats.range, stats.targets, directiveMods);
       ctx.beginPath();
-      ctx.arc((c + 0.5) * cell, (r + 0.5) * cell, stats.range * cell, 0, Math.PI * 2);
+      ctx.arc((c + 0.5) * cell, (r + 0.5) * cell, effRange * cell, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(245, 158, 11, 0.08)';
       ctx.fill();
       ctx.strokeStyle = 'rgba(245, 158, 11, 0.52)';
@@ -1494,9 +1497,11 @@ export function renderCanvas(
     ctx.save();
     if (valid) {
       const nextEl = state.draftQueue[state.draftIndex] || 'plasma';
+      const nextLv = state.draftLevels[state.draftIndex] === 2 ? 2 : 1;
       const def = TOWER_DEFS[nextEl];
+      const effRange = getEffectiveTowerRange(def.range, def.targets, directiveMods);
       ctx.beginPath();
-      ctx.arc(cx, cy, def.range * cell, 0, Math.PI * 2);
+      ctx.arc(cx, cy, effRange * cell, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(34, 197, 94, 0.1)';
       ctx.fill();
       ctx.strokeStyle = 'rgba(34, 197, 94, 0.6)';
@@ -1506,7 +1511,7 @@ export function renderCanvas(
       ctx.globalAlpha = 0.72;
       drawTurret(ctx, cx, cy, cell, {
         type: nextEl,
-        level: 1,
+        level: nextLv,
         angle: -Math.PI / 2,
         recoil: 0,
         muzzleFlash: 0,

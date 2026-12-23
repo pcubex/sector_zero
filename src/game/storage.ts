@@ -1,3 +1,13 @@
+import { DIRECTIVE_IDS } from './directives.ts';
+import {
+  LAB_PERK_IDS,
+  getEarnedStarsTotal,
+  getPerkLevel,
+  getSpentStars,
+  respecLab as respecLabData,
+  sanitizeLabAllocations,
+  upgradeLabPerk as upgradeLabPerkData,
+} from './meta.ts';
 import type { CloudStorageLike } from './telegram.ts';
 import {
   AUTO_WAVE_KEY,
@@ -5,14 +15,18 @@ import {
   COLS,
   LEGACY_CAMPAIGN_KEY,
   LEGACY_MISSION_SAVE_KEY,
+  MAX_LIVES,
   MISSION_SAVE_KEY,
   ROWS,
   SYNC_META_KEY,
   type BaseElement,
   type CampaignData,
   type CellValue,
+  type DirectiveId,
   type GamePhase,
   type GameSpeed,
+  type LabAllocations,
+  type LabPerkId,
   type SavedMission,
   type SavedTower,
   type TargetPriority,
@@ -55,6 +69,11 @@ interface CompactMissionV2 {
   fc?: number;
   td?: number;
   dp?: number;
+  ml?: number;
+  dr?: number[];
+  pd?: number[];
+  ec?: number;
+  dl?: number[];
 }
 
 function resolveStorage(storage?: StorageLike): StorageLike | null {
@@ -67,8 +86,9 @@ function resolveStorage(storage?: StorageLike): StorageLike | null {
 }
 
 function sanitizeCampaignObject(parsed: Partial<CampaignData>): CampaignData {
+  const stars = parsed.stars && typeof parsed.stars === 'object' ? { ...parsed.stars } : {};
   const result: CampaignData = {
-    stars: parsed.stars && typeof parsed.stars === 'object' ? { ...parsed.stars } : {},
+    stars,
     endlessBest: Number.isFinite(parsed.endlessBest) ? Math.max(1, parsed.endlessBest as number) : 1,
   };
   if (typeof parsed.updatedAt === 'number' && Number.isFinite(parsed.updatedAt)) {
@@ -76,6 +96,13 @@ function sanitizeCampaignObject(parsed: Partial<CampaignData>): CampaignData {
   }
   if (typeof parsed.resetAt === 'number' && Number.isFinite(parsed.resetAt)) {
     result.resetAt = parsed.resetAt;
+  }
+  if (parsed.lab && typeof parsed.lab === 'object') {
+    const cleanLab = sanitizeLabAllocations(parsed.lab, getEarnedStarsTotal(stars));
+    result.lab = cleanLab;
+  }
+  if (typeof parsed.labUpdatedAt === 'number' && Number.isFinite(parsed.labUpdatedAt)) {
+    result.labUpdatedAt = parsed.labUpdatedAt;
   }
   return result;
 }
@@ -316,6 +343,31 @@ export function serializeMissionForCloud(mission: SavedMission): string {
   ) {
     compact.dp = Math.round(mission.draftStartPathLen);
   }
+  if (typeof mission.maxLives === 'number' && Number.isFinite(mission.maxLives) && mission.maxLives !== MAX_LIVES) {
+    compact.ml = Math.max(1, Math.round(mission.maxLives));
+  }
+  if (Array.isArray(mission.directives) && mission.directives.length > 0) {
+    const idxs: number[] = [];
+    for (const d of mission.directives) {
+      const idx = DIRECTIVE_IDS.indexOf(d);
+      if (idx >= 0 && !idxs.includes(idx)) idxs.push(idx);
+    }
+    if (idxs.length > 0) compact.dr = idxs;
+  }
+  if (Array.isArray(mission.pendingDirectives) && mission.pendingDirectives.length > 0) {
+    const idxs: number[] = [];
+    for (const d of mission.pendingDirectives) {
+      const idx = DIRECTIVE_IDS.indexOf(d);
+      if (idx >= 0 && !idxs.includes(idx)) idxs.push(idx);
+    }
+    if (idxs.length > 0) compact.pd = idxs;
+  }
+  if (typeof mission.earlyCalls === 'number' && Number.isFinite(mission.earlyCalls) && mission.earlyCalls > 0) {
+    compact.ec = Math.round(mission.earlyCalls);
+  }
+  if (Array.isArray(mission.draftLevels) && mission.draftLevels.some((lv) => lv > 1)) {
+    compact.dl = mission.draftLevels.map((lv) => (lv >= 2 ? 2 : 1));
+  }
   let encoded = JSON.stringify(compact);
   if (encoded.length > CLOUD_VALUE_LIMIT) {
     // Strip optional per-tower telemetry tuples first so Telegram CloudStorage saves still fit
@@ -323,6 +375,18 @@ export function serializeMissionForCloud(mission: SavedMission): string {
     encoded = JSON.stringify(compact);
   }
   return encoded;
+}
+
+function decodeDirectiveIndices(raw: unknown): DirectiveId[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: DirectiveId[] = [];
+  for (const v of raw) {
+    if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < DIRECTIVE_IDS.length) {
+      const id = DIRECTIVE_IDS[v];
+      if (!out.includes(id)) out.push(id);
+    }
+  }
+  return out.length > 0 ? out : undefined;
 }
 
 export function deserializeMissionEnvelope(
@@ -419,6 +483,19 @@ export function deserializeMissionEnvelope(
       if (typeof parsed.dp === 'number' && Number.isFinite(parsed.dp) && parsed.dp >= 0) {
         mission.draftStartPathLen = Math.round(parsed.dp);
       }
+      if (typeof parsed.ml === 'number' && Number.isFinite(parsed.ml) && parsed.ml > 0) {
+        mission.maxLives = Math.round(parsed.ml);
+      }
+      const dr = decodeDirectiveIndices(parsed.dr);
+      if (dr) mission.directives = dr;
+      const pd = decodeDirectiveIndices(parsed.pd);
+      if (pd) mission.pendingDirectives = pd;
+      if (typeof parsed.ec === 'number' && Number.isFinite(parsed.ec) && parsed.ec >= 0) {
+        mission.earlyCalls = Math.round(parsed.ec);
+      }
+      if (Array.isArray(parsed.dl)) {
+        mission.draftLevels = parsed.dl.map((lv) => (lv === 2 ? 2 : 1));
+      }
       return { mission, clearedAt: 0 };
     }
 
@@ -445,6 +522,13 @@ function starsEqual(a: Record<number, number>, b: Record<number, number>): boole
   return true;
 }
 
+function labEqual(a: LabAllocations | undefined, b: LabAllocations | undefined): boolean {
+  for (const id of LAB_PERK_IDS) {
+    if (getPerkLevel(a, id) !== getPerkLevel(b, id)) return false;
+  }
+  return true;
+}
+
 export function mergeCampaignData(
   local: CampaignData,
   cloud: CampaignData | null,
@@ -452,12 +536,16 @@ export function mergeCampaignData(
 ): { merged: CampaignData; pushToCloud: boolean; writeToLocal: boolean } {
   const localResetAt = Math.max(local.resetAt ?? 0, localMetaResetAt);
   const cloudResetAt = cloud?.resetAt ?? 0;
-  const localUpdated = local.updatedAt ?? 0;
-  const cloudUpdated = cloud?.updatedAt ?? 0;
+  const localUpdated = Math.max(local.updatedAt ?? 0, local.labUpdatedAt ?? 0);
+  const cloudUpdated = Math.max(cloud?.updatedAt ?? 0, cloud?.labUpdatedAt ?? 0);
 
   // Case 1: cloud is empty
   if (cloud === null) {
-    const hasLocalProgress = Object.keys(local.stars).length > 0 || local.endlessBest > 1;
+    const hasLocalProgress =
+      Object.keys(local.stars).length > 0 ||
+      local.endlessBest > 1 ||
+      getSpentStars(local.lab) > 0 ||
+      (local.labUpdatedAt ?? 0) > 0;
     return {
       merged: local,
       pushToCloud: hasLocalProgress || localResetAt > 0,
@@ -471,8 +559,14 @@ export function mergeCampaignData(
     const localHasNewer = localUpdated > effectiveResetAt;
     const cloudHasNewer = cloudUpdated > effectiveResetAt;
     if (!localHasNewer && !cloudHasNewer) {
-      const localHasData = Object.keys(local.stars).length > 0 || (local.endlessBest || 1) > 1;
-      const cloudHasData = Object.keys(cloud.stars).length > 0 || (cloud.endlessBest || 1) > 1;
+      const localHasData =
+        Object.keys(local.stars).length > 0 ||
+        (local.endlessBest || 1) > 1 ||
+        getSpentStars(local.lab) > 0;
+      const cloudHasData =
+        Object.keys(cloud.stars).length > 0 ||
+        (cloud.endlessBest || 1) > 1 ||
+        getSpentStars(cloud.lab) > 0;
       return {
         merged: {
           stars: {},
@@ -490,6 +584,8 @@ export function mergeCampaignData(
           stars: { ...local.stars },
           endlessBest: local.endlessBest || 1,
           updatedAt: localUpdated,
+          ...(local.lab ? { lab: sanitizeLabAllocations(local.lab, getEarnedStarsTotal(local.stars)) } : {}),
+          ...(local.labUpdatedAt ? { labUpdatedAt: local.labUpdatedAt } : {}),
         },
         pushToCloud: true,
         writeToLocal: false,
@@ -501,6 +597,8 @@ export function mergeCampaignData(
           stars: { ...cloud.stars },
           endlessBest: cloud.endlessBest || 1,
           updatedAt: cloudUpdated,
+          ...(cloud.lab ? { lab: sanitizeLabAllocations(cloud.lab, getEarnedStarsTotal(cloud.stars)) } : {}),
+          ...(cloud.labUpdatedAt ? { labUpdatedAt: cloud.labUpdatedAt } : {}),
         },
         pushToCloud: false,
         writeToLocal: true,
@@ -508,7 +606,7 @@ export function mergeCampaignData(
     }
   }
 
-  // Case 4: union-max merge across devices
+  // Case 4: union-max stars merge across devices; newer labUpdatedAt wins for Command Lab
   const mergedStars: Record<number, number> = {};
   const allIds = new Set([...Object.keys(local.stars), ...Object.keys(cloud.stars)]);
   for (const k of allIds) {
@@ -517,21 +615,50 @@ export function mergeCampaignData(
     if (best > 0) mergedStars[id] = best;
   }
   const mergedBest = Math.max(local.endlessBest || 1, cloud.endlessBest || 1);
+  const earnedTotal = getEarnedStarsTotal(mergedStars);
+
+  const localLabTs = local.labUpdatedAt ?? 0;
+  const cloudLabTs = cloud.labUpdatedAt ?? 0;
+  const hasAnyLab = local.lab !== undefined || cloud.lab !== undefined || localLabTs > 0 || cloudLabTs > 0;
+  let chosenRawLab: LabAllocations | undefined;
+  let chosenLabTs = 0;
+  if (hasAnyLab) {
+    if (cloudLabTs > localLabTs) {
+      chosenRawLab = cloud.lab;
+      chosenLabTs = cloudLabTs;
+    } else if (localLabTs > cloudLabTs) {
+      chosenRawLab = local.lab;
+      chosenLabTs = localLabTs;
+    } else if (getSpentStars(cloud.lab) > getSpentStars(local.lab)) {
+      chosenRawLab = cloud.lab;
+      chosenLabTs = cloudLabTs;
+    } else {
+      chosenRawLab = local.lab;
+      chosenLabTs = localLabTs;
+    }
+  }
+  const mergedLab = hasAnyLab ? sanitizeLabAllocations(chosenRawLab, earnedTotal) : undefined;
   const mergedUpdated = Math.max(localUpdated, cloudUpdated) || Date.now();
   const merged: CampaignData = {
     stars: mergedStars,
     endlessBest: mergedBest,
     updatedAt: mergedUpdated,
   };
+  if (hasAnyLab) {
+    merged.lab = mergedLab;
+    if (chosenLabTs > 0) merged.labUpdatedAt = chosenLabTs;
+  }
 
   const writeToLocal =
     !starsEqual(mergedStars, local.stars) ||
     mergedBest !== (local.endlessBest || 1) ||
-    (Boolean(local.resetAt) && (Object.keys(mergedStars).length > 0 || mergedBest > 1));
+    (hasAnyLab && (!labEqual(mergedLab, local.lab) || (chosenLabTs > 0 && chosenLabTs !== localLabTs))) ||
+    (Boolean(local.resetAt) && (Object.keys(mergedStars).length > 0 || mergedBest > 1 || getSpentStars(mergedLab) > 0));
   const pushToCloud =
     !starsEqual(mergedStars, cloud.stars) ||
     mergedBest !== (cloud.endlessBest || 1) ||
-    (Boolean(cloud.resetAt) && (Object.keys(mergedStars).length > 0 || mergedBest > 1));
+    (hasAnyLab && (!labEqual(mergedLab, cloud.lab) || (chosenLabTs > 0 && chosenLabTs !== cloudLabTs))) ||
+    (Boolean(cloud.resetAt) && (Object.keys(mergedStars).length > 0 || mergedBest > 1 || getSpentStars(mergedLab) > 0));
 
   return { merged, pushToCloud, writeToLocal };
 }
@@ -661,6 +788,8 @@ export interface ProgressStore {
   loadCampaign(): CampaignData;
   saveStar(sectorId: number, starsEarned: number): void;
   saveEndlessBest(wave: number): void;
+  upgradeLabPerk(perkId: LabPerkId): CampaignData | null;
+  respecLab(): CampaignData;
   loadMission(): SavedMission | null;
   saveMission(payload: SavedMission): void;
   clearMission(): void;
@@ -751,6 +880,14 @@ export function createProgressStore(options: ProgressStoreOptions = {}): Progres
     }
   };
 
+  const clearMetaResetIfNeeded = (): void => {
+    const meta = readSyncMeta(storage);
+    if (meta.resetAt !== undefined) {
+      delete meta.resetAt;
+      writeSyncMeta(meta, storage);
+    }
+  };
+
   return {
     get hasCloud(): boolean {
       return cloud !== null;
@@ -772,11 +909,7 @@ export function createProgressStore(options: ProgressStoreOptions = {}): Progres
         data.updatedAt = now();
         delete data.resetAt;
         writeLocalCampaign(data);
-        const meta = readSyncMeta(storage);
-        if (meta.resetAt !== undefined) {
-          delete meta.resetAt;
-          writeSyncMeta(meta, storage);
-        }
+        clearMetaResetIfNeeded();
         campaignEpoch += 1;
         enqueueCampaign(JSON.stringify(data));
       }
@@ -789,14 +922,31 @@ export function createProgressStore(options: ProgressStoreOptions = {}): Progres
         data.updatedAt = now();
         delete data.resetAt;
         writeLocalCampaign(data);
-        const meta = readSyncMeta(storage);
-        if (meta.resetAt !== undefined) {
-          delete meta.resetAt;
-          writeSyncMeta(meta, storage);
-        }
+        clearMetaResetIfNeeded();
         campaignEpoch += 1;
         enqueueCampaign(JSON.stringify(data));
       }
+    },
+
+    upgradeLabPerk(perkId: LabPerkId): CampaignData | null {
+      const current = loadCampaignData(storage);
+      const next = upgradeLabPerkData(current, perkId, now());
+      if (!next) return null;
+      writeLocalCampaign(next);
+      clearMetaResetIfNeeded();
+      campaignEpoch += 1;
+      enqueueCampaign(JSON.stringify(next));
+      return next;
+    },
+
+    respecLab(): CampaignData {
+      const current = loadCampaignData(storage);
+      const next = respecLabData(current, now());
+      writeLocalCampaign(next);
+      clearMetaResetIfNeeded();
+      campaignEpoch += 1;
+      enqueueCampaign(JSON.stringify(next));
+      return next;
     },
 
     loadMission(): SavedMission | null {

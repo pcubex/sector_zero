@@ -4,6 +4,8 @@ import {
   ENEMY_BASE_STATS,
   FUSION_RECIPES,
   TOWER_DEFS,
+  canCallWaveEarly,
+  computeEarlyWaveBonus,
   findFusionPair,
   getAdjacencyBuffs,
   getAvailableFusions,
@@ -15,7 +17,27 @@ import {
   isAirWave,
   isPowerNode,
 } from './config.ts';
+import {
+  DIRECTIVE_DEFS,
+  computeDirectiveModifiers,
+  getEffectiveTowerRange,
+  getFortifiedWallDamageMul,
+} from './directives.ts';
 import { SECTORS, getSectorConfig } from './levels.ts';
+import {
+  LAB_MAX_LEVEL,
+  LAB_PERKS,
+  LAB_PERK_IDS,
+  canUpgradeLabPerk,
+  computeLabBonuses,
+  getAvailableStars,
+  getEarnedStarsTotal,
+  getEffectiveWallRemoveCost,
+  getPerkLevel,
+  getPerkNextCost,
+  getSpentStars,
+  type LabBonuses,
+} from './meta.ts';
 import {
   enemyDesc,
   enemyName,
@@ -38,11 +60,12 @@ import {
   CELL_OBSTACLE,
   CELL_WALL,
   PODS_PER_DRAFT,
-  WALL_REMOVE_COST,
   type CampaignData,
+  type DirectiveId,
   type EnemyKind,
   type GameScreen,
   type GameState,
+  type LabPerkId,
   type SavedMission,
   type SectorConfig,
   type TargetMode,
@@ -62,6 +85,7 @@ export interface GameDOM {
   btnMenu: HTMLButtonElement;
 
   phaseText: HTMLElement;
+  btnDirectivesHud: HTMLButtonElement;
   pathLenBadge: HTMLElement;
   phaseSub: HTMLElement;
   btnAutoWave: HTMLButtonElement;
@@ -83,6 +107,7 @@ export interface GameDOM {
   btnRecipes: HTMLButtonElement;
   fuseBadge: HTMLElement;
   btnUndo: HTMLButtonElement;
+  btnEarlyWave: HTMLButtonElement;
   btnPrimaryCta: HTMLButtonElement;
   btnCancelAutoWave: HTMLButtonElement;
 
@@ -99,6 +124,8 @@ export interface GameDOM {
   menuContinueLabel: HTMLElement;
   btnMenuPlay: HTMLButtonElement;
   btnMenuSectors: HTMLButtonElement;
+  btnMenuLab: HTMLButtonElement;
+  menuLabBadge: HTMLElement;
   btnMenuCodex: HTMLButtonElement;
   btnMenuSettings: HTMLButtonElement;
   btnMenuEndless: HTMLButtonElement;
@@ -112,6 +139,8 @@ export interface GameDOM {
   btnResumeMission: HTMLButtonElement;
   resumeLabel: HTMLElement;
   sectorList: HTMLElement;
+  btnSectorsLab: HTMLButtonElement;
+  sectorsLabBadge: HTMLElement;
   btnEndlessMode: HTMLButtonElement;
   endlessBestLabel: HTMLElement;
 
@@ -147,6 +176,7 @@ export interface GameDOM {
   vicMvpStats: HTMLElement;
   vicMaze: HTMLElement;
   vicFusions: HTMLElement;
+  vicEarly: HTMLElement;
   vicDamage: HTMLElement;
   btnVictoryNext: HTMLButtonElement;
   btnVictorySectors: HTMLButtonElement;
@@ -160,9 +190,24 @@ export interface GameDOM {
   goMvpStats: HTMLElement;
   goMaze: HTMLElement;
   goFusions: HTMLElement;
+  goEarly: HTMLElement;
   goDamage: HTMLElement;
   btnGameOverRetry: HTMLButtonElement;
   btnGameOverSectors: HTMLButtonElement;
+
+  labModal: HTMLElement;
+  btnCloseLab: HTMLButtonElement;
+  labStarsFree: HTMLElement;
+  labStarsSpent: HTMLElement;
+  btnLabRespec: HTMLButtonElement;
+  labPerksList: HTMLElement;
+
+  directiveModal: HTMLElement;
+  directiveChoices: HTMLElement;
+
+  directivesListModal: HTMLElement;
+  btnCloseDirectivesList: HTMLButtonElement;
+  directivesActiveList: HTMLElement;
 }
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -191,6 +236,7 @@ export function queryGameDOM(): GameDOM {
     btnMenu: byId<HTMLButtonElement>('btn-menu'),
 
     phaseText: byId('phase-text'),
+    btnDirectivesHud: byId<HTMLButtonElement>('btn-directives-hud'),
     pathLenBadge: byId('path-len-badge'),
     phaseSub: byId('phase-sub'),
     btnAutoWave: byId<HTMLButtonElement>('btn-autowave'),
@@ -212,6 +258,7 @@ export function queryGameDOM(): GameDOM {
     btnRecipes: byId<HTMLButtonElement>('btn-recipes'),
     fuseBadge: byId('fuse-count-badge'),
     btnUndo: byId<HTMLButtonElement>('btn-undo'),
+    btnEarlyWave: byId<HTMLButtonElement>('btn-early-wave'),
     btnPrimaryCta: byId<HTMLButtonElement>('btn-primary-cta'),
     btnCancelAutoWave: byId<HTMLButtonElement>('btn-cancel-autowave'),
 
@@ -228,6 +275,8 @@ export function queryGameDOM(): GameDOM {
     menuContinueLabel: byId('menu-continue-label'),
     btnMenuPlay: byId<HTMLButtonElement>('btn-menu-play'),
     btnMenuSectors: byId<HTMLButtonElement>('btn-menu-sectors'),
+    btnMenuLab: byId<HTMLButtonElement>('btn-menu-lab'),
+    menuLabBadge: byId('menu-lab-badge'),
     btnMenuCodex: byId<HTMLButtonElement>('btn-menu-codex'),
     btnMenuSettings: byId<HTMLButtonElement>('btn-menu-settings'),
     btnMenuEndless: byId<HTMLButtonElement>('btn-menu-endless'),
@@ -241,6 +290,8 @@ export function queryGameDOM(): GameDOM {
     btnResumeMission: byId<HTMLButtonElement>('btn-resume-mission'),
     resumeLabel: byId('resume-label'),
     sectorList: byId('sector-list'),
+    btnSectorsLab: byId<HTMLButtonElement>('btn-sectors-lab'),
+    sectorsLabBadge: byId('sectors-lab-badge'),
     btnEndlessMode: byId<HTMLButtonElement>('btn-endless-mode'),
     endlessBestLabel: byId('endless-best-label'),
 
@@ -276,6 +327,7 @@ export function queryGameDOM(): GameDOM {
     vicMvpStats: byId('vic-mvp-stats'),
     vicMaze: byId('vic-maze'),
     vicFusions: byId('vic-fusions'),
+    vicEarly: byId('vic-early'),
     vicDamage: byId('vic-damage'),
     btnVictoryNext: byId<HTMLButtonElement>('btn-victory-next'),
     btnVictorySectors: byId<HTMLButtonElement>('btn-victory-sectors'),
@@ -289,9 +341,24 @@ export function queryGameDOM(): GameDOM {
     goMvpStats: byId('go-mvp-stats'),
     goMaze: byId('go-maze'),
     goFusions: byId('go-fusions'),
+    goEarly: byId('go-early'),
     goDamage: byId('go-damage'),
     btnGameOverRetry: byId<HTMLButtonElement>('btn-gameover-retry'),
     btnGameOverSectors: byId<HTMLButtonElement>('btn-gameover-sectors'),
+
+    labModal: byId('lab-modal'),
+    btnCloseLab: byId<HTMLButtonElement>('btn-close-lab'),
+    labStarsFree: byId('lab-stars-free'),
+    labStarsSpent: byId('lab-stars-spent'),
+    btnLabRespec: byId<HTMLButtonElement>('btn-lab-respec'),
+    labPerksList: byId('lab-perks-list'),
+
+    directiveModal: byId('directive-modal'),
+    directiveChoices: byId('directive-choices'),
+
+    directivesListModal: byId('directives-list-modal'),
+    btnCloseDirectivesList: byId<HTMLButtonElement>('btn-close-directives-list'),
+    directivesActiveList: byId('directives-active-list'),
   };
 }
 
@@ -308,12 +375,13 @@ function targetBadgeHtml(mode: TargetMode): string {
   return `<span class="target-badge ${mode}">${targetModeLabel(mode)}</span>`;
 }
 
-function getTotalStarsEarned(campaign: CampaignData): number {
-  let earned = 0;
-  for (let i = 0; i < SECTORS.length; i++) {
-    earned += campaign.stars[SECTORS[i].id] || 0;
-  }
-  return earned;
+function updateLabBadges(dom: GameDOM, campaign: CampaignData): void {
+  const free = getAvailableStars(campaign);
+  const show = free > 0;
+  dom.menuLabBadge.style.display = show ? 'inline-flex' : 'none';
+  dom.menuLabBadge.textContent = String(free);
+  dom.sectorsLabBadge.style.display = show ? 'inline-flex' : 'none';
+  dom.sectorsLabBadge.textContent = String(free);
 }
 
 export function renderMenuScreen(
@@ -321,11 +389,12 @@ export function renderMenuScreen(
   campaign: CampaignData,
   saved: SavedMission | null
 ): void {
-  const earnedTotal = getTotalStarsEarned(campaign);
+  const earnedTotal = getEarnedStarsTotal(campaign.stars);
   const maxStars = SECTORS.length * 3;
   dom.menuStarsLabel.textContent = `★ ${earnedTotal}/${maxStars}`;
   dom.menuEndlessBest.textContent = t('endless.best', { n: campaign.endlessBest });
   dom.btnMenuLang.textContent = t('lang.name');
+  updateLabBadges(dom, campaign);
 
   if (saved) {
     const sec = getSectorConfig(saved.sectorId);
@@ -379,6 +448,7 @@ export function renderSectorScreen(
   dom.sectorList.innerHTML = html;
   dom.totalStarsLabel.textContent = `★ ${earnedTotal}/${maxStars}`;
   dom.endlessBestLabel.textContent = t('endless.best', { n: campaign.endlessBest });
+  updateLabBadges(dom, campaign);
 
   if (saved) {
     const sec = getSectorConfig(saved.sectorId);
@@ -631,6 +701,116 @@ export function updateSoundToggleUI(dom: GameDOM, allMuted: boolean): void {
   dom.iconSoundOff.style.display = allMuted ? 'block' : 'none';
 }
 
+function formatLabPerkValue(perkId: LabPerkId, level: number): string {
+  const lv = Math.max(0, Math.min(LAB_MAX_LEVEL, Math.floor(level)));
+  const goldUnit = t('unit.gold');
+  if (perkId === 'salvage_ops') {
+    if (lv === 0) return `0${goldUnit} / +0%`;
+    const disc = LAB_PERKS.salvage_ops.values[lv - 1];
+    const sellPct = lv * 5;
+    const wallTxt = lv >= LAB_MAX_LEVEL ? t('lab.freeCost') : `-${disc}${goldUnit}`;
+    return `${wallTxt} / +${sellPct}%`;
+  }
+  const val = lv > 0 ? LAB_PERKS[perkId].values[lv - 1] : 0;
+  if (perkId === 'starting_gold' || perkId === 'fusion_yield') {
+    return `+${val}${goldUnit}`;
+  }
+  if (perkId === 'outpost_armor') {
+    return `+${val}`;
+  }
+  if (perkId === 'emp_overclock') {
+    return `-${Math.round(val * 100)}%`;
+  }
+  return `${Math.round(val * 100)}%`;
+}
+
+export function renderLabModal(dom: GameDOM, campaign: CampaignData): void {
+  const free = getAvailableStars(campaign);
+  const spent = getSpentStars(campaign.lab);
+  dom.labStarsFree.textContent = t('lab.free', { n: free });
+  dom.labStarsSpent.textContent = t('lab.spent', { n: spent });
+  dom.btnLabRespec.disabled = spent <= 0;
+
+  let html = '';
+  for (const id of LAB_PERK_IDS) {
+    const def = LAB_PERKS[id];
+    const lv = getPerkLevel(campaign.lab, id);
+    const nextCost = getPerkNextCost(lv);
+    const canBuy = canUpgradeLabPerk(campaign, id);
+    let pips = '';
+    for (let i = 1; i <= LAB_MAX_LEVEL; i++) {
+      pips += `<span class="lab-pip${i <= lv ? ' filled' : ''}"></span>`;
+    }
+    const currVal = formatLabPerkValue(id, lv);
+    const bonusText =
+      lv < LAB_MAX_LEVEL
+        ? `${t('lab.bonusCurr', { v: currVal })} → ${t('lab.bonusNext', { v: formatLabPerkValue(id, lv + 1) })}`
+        : `${t('lab.bonusCurr', { v: currVal })} · ${t('lab.max')}`;
+    const btnLabel = nextCost === null ? t('lab.max') : `${nextCost}★`;
+    const btnCls = nextCost === null ? 'lab-upgrade-btn is-max' : 'lab-upgrade-btn';
+    html += `
+      <div class="lab-perk-card">
+        <div class="lab-perk-icon" style="color: ${def.accent}; border-color: ${def.accent}66;" aria-hidden="true">${def.icon}</div>
+        <div class="lab-perk-meta">
+          <div class="lab-perk-head">
+            <span class="lab-perk-name">${t(`lab.perk.${id}.name` as TKey)}</span>
+            <span class="lab-pips" aria-label="${t('lab.lv', { n: lv })}">${pips}</span>
+          </div>
+          <div class="lab-perk-desc">${t(`lab.perk.${id}.desc` as TKey)}</div>
+          <div class="lab-perk-bonus tabular-nums">${bonusText}</div>
+        </div>
+        <button
+          type="button"
+          class="${btnCls} tabular-nums"
+          data-lab-upgrade="${id}"
+          ${canBuy ? '' : 'disabled'}
+        >
+          ${btnLabel}
+        </button>
+      </div>
+    `;
+  }
+  dom.labPerksList.innerHTML = html;
+}
+
+export function renderDirectiveModal(dom: GameDOM, choices: readonly DirectiveId[]): void {
+  let html = '';
+  for (const id of choices) {
+    const def = DIRECTIVE_DEFS[id];
+    html += `
+      <button type="button" class="directive-card" data-directive="${id}" style="border-left-color: ${def.accent};">
+        <span class="directive-icon" style="color: ${def.accent};" aria-hidden="true">${def.icon}</span>
+        <span class="directive-meta">
+          <span class="directive-name">${t(`dir.${id}.name` as TKey)}</span>
+          <span class="directive-desc">${t(`dir.${id}.desc` as TKey)}</span>
+        </span>
+      </button>
+    `;
+  }
+  dom.directiveChoices.innerHTML = html;
+}
+
+export function renderActiveDirectivesModal(dom: GameDOM, active: readonly DirectiveId[]): void {
+  if (active.length === 0) {
+    dom.directivesActiveList.innerHTML = `<div class="directive-empty">${t('dir.empty')}</div>`;
+    return;
+  }
+  let html = '';
+  for (const id of active) {
+    const def = DIRECTIVE_DEFS[id];
+    html += `
+      <div class="directive-card readonly" style="border-left-color: ${def.accent};">
+        <span class="directive-icon" style="color: ${def.accent};" aria-hidden="true">${def.icon}</span>
+        <span class="directive-meta">
+          <span class="directive-name">${t(`dir.${id}.name` as TKey)}</span>
+          <span class="directive-desc">${t(`dir.${id}.desc` as TKey)}</span>
+        </span>
+      </div>
+    `;
+  }
+  dom.directivesActiveList.innerHTML = html;
+}
+
 function formatDamage(val: number): string {
   const n = Math.max(0, Math.round(val));
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -644,6 +824,7 @@ function renderRunSummary(
   statsEl: HTMLElement,
   mazeEl: HTMLElement,
   fusionsEl: HTMLElement,
+  earlyEl: HTMLElement,
   damageEl: HTMLElement,
   state: GameState
 ): void {
@@ -663,6 +844,7 @@ function renderRunSummary(
   const mazeLen = Math.max(0, state.currentPath.length - 1);
   mazeEl.textContent = String(mazeLen);
   fusionsEl.textContent = String(state.fusionsCount);
+  earlyEl.textContent = String(state.earlyCalls);
   damageEl.textContent = formatDamage(state.totalDamageDealt);
 }
 
@@ -689,6 +871,7 @@ export function updateVictoryModalUI(
     dom.vicMvpStats,
     dom.vicMaze,
     dom.vicFusions,
+    dom.vicEarly,
     dom.vicDamage,
     state
   );
@@ -717,12 +900,15 @@ export function updateGameOverModalUI(
     dom.goMvpStats,
     dom.goMaze,
     dom.goFusions,
+    dom.goEarly,
     dom.goDamage,
     state
   );
 }
 
-export function updateHUD(dom: GameDOM, state: GameState): void {
+export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuses): void {
+  const bonuses = labBonuses ?? computeLabBonuses(undefined);
+  const dirMods = computeDirectiveModifiers(state.directives);
   const sec = getSectorConfig(state.sectorId);
   dom.hudWave.textContent = sec.id > 0 ? `${state.wave}/${sec.totalWaves}` : String(state.wave);
   dom.hudLives.textContent = String(Math.max(0, state.lives));
@@ -734,6 +920,13 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
 
   dom.btnAutoWave.classList.toggle('on', state.autoWave);
   dom.btnAutoWave.setAttribute('aria-pressed', state.autoWave ? 'true' : 'false');
+
+  if (state.directives.length > 0) {
+    dom.btnDirectivesHud.style.display = 'inline-flex';
+    dom.btnDirectivesHud.textContent = `◈ ${state.directives.length}`;
+  } else {
+    dom.btnDirectivesHud.style.display = 'none';
+  }
 
   const pathLen = Math.max(0, state.currentPath.length - 1);
   const pathDelta = pathLen - state.draftStartPathLen;
@@ -750,6 +943,23 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
     }
   } else {
     dom.pathLenBadge.style.display = 'none';
+  }
+
+  const aliveEnemies = state.enemies.filter((e) => !e.dead).length;
+  const earlyAvailable = canCallWaveEarly({
+    phase: state.phase,
+    spawnQueueLength: state.spawnQueue.length,
+    aliveEnemies,
+    wave: state.wave,
+    sectorId: state.sectorId,
+    totalWaves: sec.totalWaves,
+    pendingDirectivesCount: state.pendingDirectives.length,
+  });
+  if (earlyAvailable) {
+    dom.btnEarlyWave.style.display = 'inline-flex';
+    dom.btnEarlyWave.textContent = t('btn.earlyWave', { n: computeEarlyWaveBonus(aliveEnemies) });
+  } else {
+    dom.btnEarlyWave.style.display = 'none';
   }
 
   dom.phaseSub.classList.remove('phase-air-warn');
@@ -783,7 +993,7 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
       dom.phaseSub.style.display = 'none';
     }
   } else if (state.phase === 'WAVE_COMBAT') {
-    const alive = state.enemies.filter((e) => !e.dead).length + state.spawnQueue.length;
+    const alive = aliveEnemies + state.spawnQueue.length;
     const isBoss = sec.id > 0 ? state.wave === sec.totalWaves : state.wave % 5 === 0;
     const badge = isBoss ? ` · ${t('phase.matriarch')}` : nextIsAir ? ` · ${t('phase.airWave')}` : '';
     dom.phaseText.textContent = `${t('phase.wave', { n: state.wave })}${badge}`;
@@ -831,13 +1041,17 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
 
   if (state.phase === 'BUILD_DRAFT' && state.previewCell) {
     const nextEl = state.draftQueue[state.draftIndex] || 'plasma';
+    const nextLv = state.draftLevels[state.draftIndex] === 2 ? 2 : 1;
     const def = TOWER_DEFS[nextEl];
+    const pStats = getTowerStats(nextEl, nextLv);
+    const effRange = Number(getEffectiveTowerRange(pStats.range, def.targets, dirMods).toFixed(1));
+    const vetTag = nextLv === 2 ? `<span class="veteran-pod-tag">${t('tag.veteranPod')}</span>` : '';
     dom.inspectorIcon.innerHTML = getTowerSvg(nextEl, 24);
     dom.inspectorIcon.style.display = 'flex';
     if (state.previewCell.valid && state.previewCell.path) {
       const newSteps = Math.max(0, state.previewCell.path.length - 1);
-      dom.inspectorTitle.innerHTML = `${t('insp.dropPreview', { name: towerName(nextEl) })} ${targetBadgeHtml(def.targets)}`;
-      dom.inspectorSub.textContent = t('insp.previewStats', { dmg: def.damage, rng: def.range, route: tn('phase.route', newSteps) });
+      dom.inspectorTitle.innerHTML = `${t('insp.dropPreview', { name: towerName(nextEl) })} ${targetBadgeHtml(def.targets)}${vetTag}`;
+      dom.inspectorSub.textContent = t('insp.previewStats', { dmg: pStats.damage, rng: effRange, route: tn('phase.route', newSteps) });
       dom.btnPrimaryCta.disabled = false;
       dom.btnPrimaryCta.textContent = t('cta.drop', { name: towerShort(nextEl).toUpperCase() });
     } else {
@@ -851,7 +1065,11 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
     const stats = getTowerStats(selTower.type, selTower.level);
     dom.inspectorIcon.innerHTML = getTowerSvg(selTower.type, 24);
     dom.inspectorIcon.style.display = 'flex';
-    const tag = selTower.isTemp ? t('tag.pod') : t('tag.mk', { n: stats.level });
+    const tag = selTower.isTemp
+      ? selTower.level >= 2
+        ? `${t('tag.pod')} ${t('tag.mk', { n: selTower.level })}`
+        : t('tag.pod')
+      : t('tag.mk', { n: stats.level });
     dom.inspectorTitle.innerHTML = `${towerName(selTower.type)} (${tag}) ${targetBadgeHtml(stats.targets)}`;
     dom.inspectorSub.textContent = t('insp.towerStats', { dmg: stats.damage, rate: stats.fireRate, role: towerRole(selTower.type) });
 
@@ -880,14 +1098,20 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
       }
       if (state.phase !== 'WAVE_COMBAT') {
         dom.btnInspectorSell.style.display = 'inline-flex';
-        dom.btnInspectorSell.textContent = t('btn.sell', { n: getTowerSellValue(selTower) });
+        dom.btnInspectorSell.textContent = t('btn.sell', {
+          n: getTowerSellValue(selTower, bonuses.sellRefundBonus),
+        });
       }
       dom.btnInspectorPrio.style.display = 'inline-flex';
       dom.btnInspectorPrio.textContent = t(`prio.${selTower.priority ?? 'first'}` as TKey);
       const adj = getAdjacencyBuffs(selTower, state.towers);
+      const wallMul = getFortifiedWallDamageMul(state.grid, selTower.c, selTower.r, dirMods);
       const buffPills: string[] = [];
       if (adj.dmgMul > 1) {
         buffPills.push(`<span class="buff-pill">+${Math.round((adj.dmgMul - 1) * 100)}% ${t('unit.dmg')}</span>`);
+      }
+      if (wallMul > 1) {
+        buffPills.push(`<span class="buff-pill fortified">⛨ +${Math.round((wallMul - 1) * 100)}% ${t('unit.dmg')}</span>`);
       }
       if (adj.rateMul > 1) {
         buffPills.push(`<span class="buff-pill">+${Math.round((adj.rateMul - 1) * 100)}% ${t('unit.spd')}</span>`);
@@ -904,6 +1128,7 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
       updateIdlePrimaryCta(dom, state);
     }
   } else if (selCellVal === CELL_WALL) {
+    const wallCost = getEffectiveWallRemoveCost(bonuses);
     dom.inspectorIcon.innerHTML = getTowerSvg('wall', 24);
     dom.inspectorIcon.style.display = 'flex';
     dom.inspectorTitle.textContent = t('wall.title');
@@ -911,8 +1136,9 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
     if (state.phase !== 'WAVE_COMBAT') {
       dom.inspectorActions.style.display = 'flex';
       dom.btnInspectorAction.style.display = 'inline-flex';
-      dom.btnInspectorAction.textContent = t('btn.salvage', { n: WALL_REMOVE_COST });
-      dom.btnInspectorAction.disabled = state.gold < WALL_REMOVE_COST;
+      dom.btnInspectorAction.textContent =
+        wallCost === 0 ? t('btn.salvageFree') : t('btn.salvage', { n: wallCost });
+      dom.btnInspectorAction.disabled = state.gold < wallCost;
       dom.btnInspectorAction.classList.add('remove-wall');
     }
     updateIdlePrimaryCta(dom, state);
@@ -925,10 +1151,12 @@ export function updateHUD(dom: GameDOM, state: GameState): void {
     dom.inspectorIcon.innerHTML = '';
     if (state.phase === 'BUILD_DRAFT') {
       const nextEl = state.draftQueue[state.draftIndex] || 'plasma';
+      const nextLv = state.draftLevels[state.draftIndex] === 2 ? 2 : 1;
       const def = TOWER_DEFS[nextEl];
+      const vetTag = nextLv === 2 ? `<span class="veteran-pod-tag">${t('tag.veteranPod')}</span>` : '';
       dom.inspectorIcon.innerHTML = getTowerSvg(nextEl, 24);
       dom.inspectorIcon.style.display = 'flex';
-      dom.inspectorTitle.innerHTML = `${t('idle.next', { name: towerName(nextEl) })} ${targetBadgeHtml(def.targets)}`;
+      dom.inspectorTitle.innerHTML = `${t('idle.next', { name: towerName(nextEl) })} ${targetBadgeHtml(def.targets)}${vetTag}`;
       dom.inspectorSub.textContent = t('idle.nextSub', { role: towerRole(nextEl) });
     } else if (state.phase === 'KEEP_SELECT') {
       dom.inspectorTitle.textContent = t('idle.select');
