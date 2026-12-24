@@ -1,5 +1,11 @@
 import { EMP_COOLDOWN_SEC } from './config.ts';
-import { WALL_REMOVE_COST, type CampaignData, type LabAllocations, type LabPerkId } from './types.ts';
+import {
+  CAMPAIGN_SECTOR_COUNT,
+  WALL_REMOVE_COST,
+  type CampaignData,
+  type LabAllocations,
+  type LabPerkId,
+} from './types.ts';
 
 export const LAB_MAX_LEVEL = 3;
 export const LAB_LEVEL_COSTS = [1, 2, 3] as const;
@@ -78,7 +84,7 @@ export function isLabPerkId(val: unknown): val is LabPerkId {
 export function getEarnedStarsTotal(stars: Record<number, number> | undefined): number {
   if (!stars || typeof stars !== 'object') return 0;
   let total = 0;
-  for (let id = 1; id <= 10; id++) {
+  for (let id = 1; id <= CAMPAIGN_SECTOR_COUNT; id++) {
     const raw = stars[id];
     if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
       total += Math.min(3, Math.floor(raw));

@@ -1,4 +1,9 @@
-import { DAILY_SECTOR_ID, type CampaignData, type ContractId } from './types.ts';
+import {
+  CAMPAIGN_SECTOR_COUNT,
+  DAILY_SECTOR_ID,
+  type CampaignData,
+  type ContractId,
+} from './types.ts';
 
 export const CONTRACT_IDS: readonly ContractId[] = [
   'first_clear',
@@ -78,7 +83,7 @@ export interface ContractEvalContext {
 function countEarnedCampaignStars(stars: Record<number, number> | undefined): number {
   if (!stars || typeof stars !== 'object') return 0;
   let total = 0;
-  for (let id = 1; id <= 10; id++) {
+  for (let id = 1; id <= CAMPAIGN_SECTOR_COUNT; id++) {
     const raw = stars[id];
     if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
       total += Math.min(3, Math.floor(raw));
@@ -89,7 +94,7 @@ function countEarnedCampaignStars(stars: Record<number, number> | undefined): nu
 
 function clearedAllCampaignSectors(stars: Record<number, number> | undefined): boolean {
   if (!stars || typeof stars !== 'object') return false;
-  for (let id = 1; id <= 10; id++) {
+  for (let id = 1; id <= CAMPAIGN_SECTOR_COUNT; id++) {
     if (!stars[id] || stars[id] <= 0) return false;
   }
   return true;
@@ -106,7 +111,7 @@ export function evaluateContracts(ctx: ContractEvalContext): ContractId[] {
   };
 
   const isVictory = ctx.event === 'victory';
-  const isCampaign = ctx.sectorId >= 1 && ctx.sectorId <= 10;
+  const isCampaign = ctx.sectorId >= 1 && ctx.sectorId <= CAMPAIGN_SECTOR_COUNT;
   const isDaily = ctx.sectorId === DAILY_SECTOR_ID;
   const isEndless = ctx.sectorId === 0;
 

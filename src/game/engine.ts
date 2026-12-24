@@ -12,6 +12,14 @@ import {
   selectAbilityInLoadout,
 } from './abilities.ts';
 import {
+  REVIVE_LIVES_RESTORED,
+  canRerollDirectives,
+  canUseRevive,
+  createAdsController,
+  rerollDirectiveChoices,
+  type AdPlatform,
+} from './ads.ts';
+import {
   TOWER_DEFS,
   applyFreezeToEnemy,
   applyFusion,
@@ -34,6 +42,7 @@ import {
   getAdjacencyBuffs,
   getHpScale,
   getMvpTower,
+  getNextWavePreview,
   getSectorSpeedScale,
   getStartingMaxLives,
   getTowerSellValue,
@@ -47,6 +56,7 @@ import {
   triggerBossPhase2IfReady,
   undoLastDraftPod,
   isAirWave,
+  type NextWavePreview,
 } from './config.ts';
 import { CONTRACT_DEFS, evaluateContracts, sanitizeContracts } from './contracts.ts';
 import {
@@ -196,7 +206,14 @@ declare global {
         enemyCount: number;
         syncStatus: CloudSyncState;
         hasCloud: boolean;
+        adPlatform: AdPlatform;
+        rewardedAvailable: boolean;
+        reviveUsed: boolean;
+        directiveRerollUsed: boolean;
+        nextWavePreview: NextWavePreview | null;
       };
+      debugTriggerGameOver?: () => void;
+      debugOpenDirectiveModal?: () => void;
     };
   }
 }
@@ -225,6 +242,17 @@ export function bootGame(): void {
   const { haptic } = telegram;
   initLang();
   const audio = createAudioController();
+  let adPausedSimulation = false;
+  const ads = createAdsController({
+    onAdStart: () => {
+      adPausedSimulation = true;
+      audio.setAdMuted(true);
+    },
+    onAdEnd: () => {
+      adPausedSimulation = false;
+      audio.setAdMuted(false);
+    },
+  });
   const dom: GameDOM = queryGameDOM();
   const progress = createProgressStore({
     cloud: telegram.cloudStorage,
@@ -343,6 +371,8 @@ export function bootGame(): void {
     effects: [],
     drawerOpen: false,
     animTime: 0,
+    reviveUsed: false,
+    directiveRerollUsed: false,
   };
 
   let nextEnemyId = 1;
@@ -527,10 +557,19 @@ export function bootGame(): void {
     dom.contractsModal.classList.remove('visible');
   }
 
-  function openDirectiveModal(): void {
+  function openDirectiveModal(resetReroll = false): void {
     if (state.pendingDirectives.length === 0) return;
+    if (resetReroll) {
+      state.directiveRerollUsed = false;
+    }
     cancelAutoWaveCountdown();
-    renderDirectiveModal(dom, state.pendingDirectives);
+    const canReroll = canRerollDirectives(
+      state.directiveRerollUsed,
+      ads.isRewardedAvailable(),
+      state.directives,
+      state.pendingDirectives
+    );
+    renderDirectiveModal(dom, state.pendingDirectives, canReroll);
     dom.directiveModal.classList.add('visible');
     haptic('medium');
   }
@@ -570,6 +609,11 @@ export function bootGame(): void {
   function setScreen(nextScreen: GameScreen): void {
     state.screen = nextScreen;
     applyScreenVisibility(dom, nextScreen);
+    if (nextScreen === 'playing') {
+      ads.notifyGameplayStart();
+    } else {
+      ads.notifyGameplayStop();
+    }
     if (nextScreen === 'title') {
       renderMenuScreen(dom, progress.loadCampaign(), progress.loadMission());
     } else if (nextScreen === 'sectors') {
@@ -593,12 +637,14 @@ export function bootGame(): void {
   function openDrawer(): void {
     state.drawerOpen = true;
     openDrawerUI(dom, state);
+    updateUI();
     haptic('light');
   }
 
   function closeDrawer(): void {
     state.drawerOpen = false;
     closeDrawerUI(dom);
+    updateUI();
   }
 
   function saveMissionState(): void {
@@ -613,6 +659,7 @@ export function bootGame(): void {
         [state.abilities[0]]: Math.max(0, Math.ceil(state.abilityCooldowns[state.abilities[0]] ?? 0)),
         [state.abilities[1]]: Math.max(0, Math.ceil(state.abilityCooldowns[state.abilities[1]] ?? 0)),
       },
+      reviveUsed: state.reviveUsed || undefined,
       phase: state.phase,
       wave: state.wave,
       lives: state.lives,
@@ -659,6 +706,8 @@ export function bootGame(): void {
     state.overclockTimer = 0;
     state.aegisShieldCharges = 0;
     state.aegisShieldTimer = 0;
+    state.reviveUsed = false;
+    state.directiveRerollUsed = false;
     state.phase = 'BUILD_DRAFT';
     state.wave = 1;
     state.maxLives = getStartingMaxLives(state.difficulty, bonuses.maxLivesBonus);
@@ -726,6 +775,8 @@ export function bootGame(): void {
     state.overclockTimer = 0;
     state.aegisShieldCharges = 0;
     state.aegisShieldTimer = 0;
+    state.reviveUsed = Boolean(saved.reviveUsed);
+    state.directiveRerollUsed = false;
     state.phase = saved.phase || 'BUILD_DRAFT';
     state.wave = saved.wave || 1;
     state.maxLives =
@@ -1168,7 +1219,7 @@ export function bootGame(): void {
     const bonus = computeEarlyWaveBonus(aliveEnemies);
     state.gold += bonus;
     state.earlyCalls += 1;
-    if (sec.id === 0) progress.saveEndlessBest(state.wave);
+    if (sec.id === 0) saveEndlessProgress(state.wave);
     state.wave += 1;
     state.spawnQueue.push(...buildWaveQueue(state.wave, state.sectorId, state.difficulty));
     if (state.spawnTimer <= 0) state.spawnTimer = 0.25;
@@ -1649,6 +1700,14 @@ export function bootGame(): void {
     });
   }
 
+  function saveEndlessProgress(wave: number): void {
+    const prevBest = progress.loadCampaign().endlessBest;
+    progress.saveEndlessBest(wave);
+    if (wave > prevBest) {
+      ads.notifyHappyTime();
+    }
+  }
+
   function triggerVictory(): void {
     progress.clearMission();
     const sec = getSectorConfig(state.sectorId, state.dailyDate);
@@ -1671,6 +1730,7 @@ export function bootGame(): void {
     updateVictoryModalUI(dom, sec, stars, state.lives, state.kills, state);
     haptic('success');
     audio.sfxVictory();
+    ads.notifyHappyTime();
     setScreen('victory');
   }
 
@@ -1679,7 +1739,7 @@ export function bootGame(): void {
     const sec = getSectorConfig(state.sectorId, state.dailyDate);
     const pathLen = Math.max(0, state.currentPath.length - 1);
     if (sec.id === 0) {
-      progress.saveEndlessBest(state.wave);
+      saveEndlessProgress(state.wave);
     } else if (sec.id === DAILY_SECTOR_ID) {
       progress.saveDailyBest({
         date: state.dailyDate ?? getUtcDateString(),
@@ -1691,7 +1751,14 @@ export function bootGame(): void {
     checkContracts('gameover', 0);
     const campaign = progress.loadCampaign();
     audio.sfxDefeat();
-    updateGameOverModalUI(dom, state.wave, state.kills, campaign.endlessBest, state);
+    updateGameOverModalUI(
+      dom,
+      state.wave,
+      state.kills,
+      campaign.endlessBest,
+      state,
+      canUseRevive(state.reviveUsed, ads.isRewardedAvailable())
+    );
     setScreen('gameover');
   }
 
@@ -2033,7 +2100,7 @@ export function bootGame(): void {
       const clearedWave = state.wave;
       const bonus = computeWaveClearGold(clearedWave, state.difficulty);
       state.gold += bonus;
-      if (sec.id === 0) progress.saveEndlessBest(clearedWave);
+      if (sec.id === 0) saveEndlessProgress(clearedWave);
       state.wave += 1;
       state.phase = 'BUILD_DRAFT';
       const isDaily = sec.id === DAILY_SECTOR_ID;
@@ -2062,7 +2129,7 @@ export function bootGame(): void {
       if (shouldOfferDirective(clearedWave, sec.id, sec.totalWaves, state.directives)) {
         const dirRng = isDaily ? getDailyDirectiveRng(dailyDate, clearedWave) : undefined;
         state.pendingDirectives = rollDirectiveChoices(state.directives, 3, dirRng);
-        openDirectiveModal();
+        openDirectiveModal(true);
       }
       checkContracts('wave_clear');
       spawnFloatingText(EXIT.c + 0.5, 1.5, tr('float.clear', { n: bonus }), '#4ade80');
@@ -2216,6 +2283,94 @@ export function bootGame(): void {
 
   dom.btnInspectorSell.addEventListener('click', handleSellSelectedTower);
   dom.btnInspectorPrio.addEventListener('click', handleCycleTowerPriority);
+  dom.btnInspectorClose.addEventListener('click', () => {
+    state.selectedCell = null;
+    state.previewCell = null;
+    state.flashInvalid = null;
+    haptic('light');
+    audio.sfxClick();
+    updateUI();
+  });
+
+  dom.btnGameOverRevive.addEventListener('click', () => {
+    if (!canUseRevive(state.reviveUsed, ads.isRewardedAvailable())) return;
+    dom.btnGameOverRevive.disabled = true;
+    dom.btnGameOverRevive.textContent = tr('ads.reviveLoading');
+    void ads.showRewardedAd('revive').then((res) => {
+      if (!res.rewarded) {
+        dom.btnGameOverRevive.disabled = false;
+        dom.btnGameOverRevive.textContent = tr('ads.revive', { n: REVIVE_LIVES_RESTORED });
+        return;
+      }
+      state.reviveUsed = true;
+      state.lives = Math.min(state.maxLives, REVIVE_LIVES_RESTORED);
+      state.enemies = [];
+      pendingSpawns = null;
+      state.spawnQueue = [];
+      state.spawnTimer = 0;
+      state.projectiles = [];
+      state.overclockTimer = 0;
+      state.aegisShieldTimer = 0;
+      state.aegisShieldCharges = 0;
+      state.selectedCell = null;
+      state.previewCell = null;
+      state.flashInvalid = null;
+      for (let i = 0; i < state.towers.length; i++) {
+        state.towers[i].stunTimer = 0;
+      }
+      state.phase = 'BUILD_READY';
+      state.autoWaveTimer = 0;
+      state.autoWaveCancelled = true;
+      setScreen('playing');
+      saveMissionState();
+      spawnFloatingText(
+        EXIT.c + 0.5,
+        EXIT.r - 0.2,
+        tr('float.revive', { n: state.lives }),
+        '#4ade80'
+      );
+      haptic('success');
+      audio.sfxUpgrade();
+      updateUI();
+    });
+  });
+
+  dom.btnDirectiveReroll.addEventListener('click', () => {
+    if (
+      !canRerollDirectives(
+        state.directiveRerollUsed,
+        ads.isRewardedAvailable(),
+        state.directives,
+        state.pendingDirectives
+      )
+    ) {
+      return;
+    }
+    dom.btnDirectiveReroll.disabled = true;
+    dom.btnDirectiveReroll.textContent = tr('ads.rerollLoading');
+    void ads.showRewardedAd('directive_reroll').then((res) => {
+      if (!res.rewarded) {
+        dom.btnDirectiveReroll.disabled = false;
+        dom.btnDirectiveReroll.textContent = tr('ads.reroll');
+        return;
+      }
+      state.directiveRerollUsed = true;
+      const rerollRng =
+        state.sectorId === DAILY_SECTOR_ID
+          ? getDailyDirectiveRng(state.dailyDate ?? getUtcDateString(), state.wave * 100 + 7)
+          : undefined;
+      state.pendingDirectives = rerollDirectiveChoices(
+        state.directives,
+        state.pendingDirectives,
+        3,
+        rerollRng
+      );
+      renderDirectiveModal(dom, state.pendingDirectives, false);
+      saveMissionState();
+      haptic('medium');
+      audio.sfxClick();
+    });
+  });
 
   dom.btnPrimaryCta.addEventListener('click', () => {
     if (state.phase === 'BUILD_DRAFT' && state.previewCell && state.previewCell.valid) {
@@ -2694,13 +2849,16 @@ export function bootGame(): void {
     const rawDt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
     lastTs = now;
 
-    if (state.screen === 'playing') {
+    if (state.screen === 'playing' && !adPausedSimulation) {
       state.animTime += rawDt;
       const simDt = rawDt * state.speed;
 
       if (state.flashInvalid && state.flashInvalid.timer > 0) {
         state.flashInvalid.timer = Math.max(0, state.flashInvalid.timer - rawDt);
-        if (state.flashInvalid.timer <= 0) state.flashInvalid = null;
+        if (state.flashInvalid.timer <= 0) {
+          state.flashInvalid = null;
+          updateUI();
+        }
       }
 
       if (state.screenShake && state.screenShake.timer > 0) {
@@ -2813,7 +2971,16 @@ export function bootGame(): void {
     renderLabModal(dom, campaign);
     renderContractsModal(dom, campaign);
     if (state.pendingDirectives.length > 0) {
-      renderDirectiveModal(dom, state.pendingDirectives);
+      renderDirectiveModal(
+        dom,
+        state.pendingDirectives,
+        canRerollDirectives(
+          state.directiveRerollUsed,
+          ads.isRewardedAvailable(),
+          state.directives,
+          state.pendingDirectives
+        )
+      );
     }
     renderActiveDirectivesModal(dom, state.directives);
     updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted, state.autoWave);
@@ -2830,7 +2997,14 @@ export function bootGame(): void {
         state
       );
     } else if (state.screen === 'gameover') {
-      updateGameOverModalUI(dom, state.wave, state.kills, campaign.endlessBest, state);
+      updateGameOverModalUI(
+        dom,
+        state.wave,
+        state.kills,
+        campaign.endlessBest,
+        state,
+        canUseRevive(state.reviveUsed, ads.isRewardedAvailable())
+      );
     }
     updateUI();
   });
@@ -2921,8 +3095,25 @@ export function bootGame(): void {
         enemyCount: state.enemies.length,
         syncStatus: progress.status,
         hasCloud: progress.hasCloud,
+        adPlatform: ads.platform,
+        rewardedAvailable: ads.isRewardedAvailable(),
+        reviveUsed: state.reviveUsed,
+        directiveRerollUsed: state.directiveRerollUsed,
+        nextWavePreview: getNextWavePreview(state),
       };
     },
+    ...(ads.platform === 'debug'
+      ? {
+          debugTriggerGameOver: () => {
+            state.lives = 0;
+            triggerGameOver();
+          },
+          debugOpenDirectiveModal: () => {
+            state.pendingDirectives = rollDirectiveChoices(state.directives, 3);
+            openDirectiveModal(true);
+          },
+        }
+      : {}),
   };
 
   requestAnimationFrame(frame);

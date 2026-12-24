@@ -27,6 +27,16 @@ import {
   type Tower,
 } from './game/types.ts';
 import {
+  REVIVE_LIVES_RESTORED,
+  canRerollDirectives,
+  canUseRevive,
+  createAdsController,
+  detectAdPlatform,
+  isDebugAdsAllowed,
+  rerollDirectiveChoices,
+  type AdsWindowLike,
+} from './game/ads.ts';
+import {
   AEGIS_DURATION_SEC,
   AEGIS_SHIELD_CHARGES,
   DEFAULT_ABILITY_LOADOUT,
@@ -101,7 +111,9 @@ import {
   getAdjacencyBuffs,
   getAvailableFusions,
   getDifficultyConfig,
+  getFeaturedElite,
   getMvpTower,
+  getNextWavePreview,
   getPowerNodes,
   getSectorSpeedScale,
   getStartingMaxLives,
@@ -157,8 +169,8 @@ import {
   reconstructPath,
 } from './game/pathfinding.ts';
 
-test('All 10 Campaign Sectors and Endless mode initialize with valid BFS paths around obstacles', () => {
-  for (const id of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+test('All 15 Campaign Sectors and Endless mode initialize with valid BFS paths around obstacles', () => {
+  for (const id of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]) {
     const grid = createGridForSector(id);
     const dist = computeDistanceField(grid);
     assert.ok(Number.isFinite(dist[SPAWN.r][SPAWN.c]), `Sector ${id} must have finite path`);
@@ -231,14 +243,18 @@ test('Tech Fusion transforms Tier 1 host into Tier 2 turret and partner into Bar
 
 test('Campaign wave structure and star calculations match specification', () => {
   // Sector lengths: 10 / 15 / 17 / 18 / 20 waves, boss only on the final one
-  const lengths: Record<number, number> = { 1: 10, 2: 15, 3: 17, 4: 18, 5: 20, 6: 15, 7: 16, 8: 17, 9: 18, 10: 22 };
+  const lengths: Record<number, number> = {
+    1: 10, 2: 15, 3: 17, 4: 18, 5: 20,
+    6: 15, 7: 16, 8: 17, 9: 18, 10: 22,
+    11: 14, 12: 15, 13: 16, 14: 17, 15: 18,
+  };
   for (const [id, total] of Object.entries(lengths)) {
     const sid = Number(id);
     assert.equal(getSectorConfig(sid).totalWaves, total);
     assert.equal(buildWaveQueue(total - 1, sid).some((e) => e.kind === 'boss'), false);
     assert.equal(
       buildWaveQueue(total, sid).filter((e) => e.kind === 'boss').length,
-      sid === 5 || sid === 10 ? 2 : 1
+      sid === 5 || sid === 10 || sid === 14 || sid === 15 ? 2 : 1
     );
   }
 
@@ -280,7 +296,7 @@ test('Rebalanced campaign HP curve scales late sectors strongly and every wave i
   assert.equal(s10Bosses.length, 2);
   const totalBossHp = s10Bosses.reduce((sum, b) => sum + b.hp, 0);
   assert.ok(totalBossHp >= 70000 && totalBossHp <= 90000, `S10 dual boss HP ${totalBossHp}`);
-  for (const id of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+  for (const id of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]) {
     const total = getSectorConfig(id).totalWaves;
     let prev = 0;
     for (let w = 1; w <= total; w++) {
@@ -300,7 +316,7 @@ test('Ukrainian localisation covers towers, sectors, placeholders and plurals', 
   for (const id of Object.keys(TOWER_DEFS)) {
     assert.notEqual(towerName(id), `tower.${id}.name`, `tower ${id} has a UK name`);
   }
-  for (const id of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+  for (const id of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]) {
     assert.ok(!sectorName(id).startsWith('sec.'), `sector ${id} has a UK name`);
   }
   // Ukrainian plural categories: 1 / 2-4 / 5-20 / 21 / 22
@@ -405,8 +421,8 @@ test('Wave mutators cycle deterministically on every 3rd wave', () => {
   assert.equal(getWaveMutator(12).id, 'armored_convoy');
 });
 
-test('Power nodes exist on all sectors 0-10 without colliding with obstacles, spawn, or exit', () => {
-  for (let s = 0; s <= 10; s++) {
+test('Power nodes exist on all sectors 0-15 without colliding with obstacles, spawn, or exit', () => {
+  for (let s = 0; s <= 15; s++) {
     const grid = createGridForSector(s);
     const nodes = getPowerNodes(s);
     assert.ok(nodes.length >= 2, `Sector ${s} should have at least 2 power nodes`);
@@ -1487,7 +1503,7 @@ test('Combat contracts unlock accurately across all 10 conditions and union-merg
 
   // Single campaign victory with 3 stars, no sell, long maze, 4 fusions, 3 early calls
   const allStars: Record<number, number> = {};
-  for (let s = 1; s <= 10; s++) allStars[s] = 2;
+  for (let s = 1; s <= 15; s++) allStars[s] = 2;
 
   const unlockedCampaign = evaluateContracts({
     event: 'victory',
@@ -1994,6 +2010,263 @@ test('Mixed ground-air waves and boss air escorts spawn in S4+ and Daily while S
   assert.ok(s1BossWave.some((e) => e.kind === 'boss'));
   assert.equal(s1BossWave.some((e) => e.flying), false, 'S1 boss wave stays ground-focused');
 });
+
+test('Sectors 11-15 trigger earlier air/elite/drake waves and progressive speed scaling', () => {
+  assert.equal(isAirWave(4, 11), true);
+  assert.equal(isAirWave(8, 11), true);
+  assert.equal(isAirWave(4, 10), false);
+
+  assert.equal(isMixedAirWave(6, 11), true);
+  assert.equal(isMixedAirWave(6, 10), false);
+
+  assert.equal(getFeaturedElite(3, 11)?.kind, 'armored');
+  assert.equal(getFeaturedElite(3, 10), null);
+
+  assert.ok(buildWaveQueue(8, 11, 'normal').some((e) => e.flying && e.kind === 'drake'));
+
+  assert.equal(getSectorSpeedScale(10, 'normal'), 1.21);
+  assert.equal(getSectorSpeedScale(11, 'normal'), 1.23);
+  assert.equal(getSectorSpeedScale(12, 'normal'), 1.25);
+  assert.equal(getSectorSpeedScale(13, 'normal'), 1.27);
+  assert.equal(getSectorSpeedScale(14, 'normal'), 1.29);
+  assert.equal(getSectorSpeedScale(15, 'normal'), 1.31);
+});
+
+test('getNextWavePreview accurately reports air, elite, boss, doubleBoss, and mutators across phases', () => {
+  const s1w1 = getNextWavePreview({ wave: 1, sectorId: 1, phase: 'BUILD_READY' })!;
+  assert.equal(s1w1.wave, 1);
+  assert.equal(s1w1.isBoss, false);
+  assert.equal(s1w1.hasAir, false);
+  assert.equal(s1w1.hasElite, false);
+  assert.equal(s1w1.mutator, 'none');
+
+  // Combat phase previews wave + 1
+  const s1w5Combat = getNextWavePreview({ wave: 5, sectorId: 1, phase: 'WAVE_COMBAT' })!;
+  assert.equal(s1w5Combat.wave, 6);
+  assert.equal(s1w5Combat.isPureAir, true);
+  assert.equal(s1w5Combat.hasAir, true);
+  assert.equal(s1w5Combat.hasElite, false);
+  assert.equal(s1w5Combat.mutator, 'ion_storm');
+
+  // Final campaign wave in combat returns null
+  assert.equal(getNextWavePreview({ wave: 10, sectorId: 1, phase: 'WAVE_COMBAT' }), null);
+
+  // Sector 15 final wave is dual boss with air escort and mutator
+  const s15Boss = getNextWavePreview({ wave: 18, sectorId: 15, phase: 'BUILD_READY' })!;
+  assert.equal(s15Boss.isBoss, true);
+  assert.equal(s15Boss.doubleBoss, true);
+  assert.equal(s15Boss.hasAir, true);
+  assert.equal(s15Boss.mutator, 'overclock_rush');
+
+  // Endless wave 5 is single boss
+  const endlessBoss = getNextWavePreview({ wave: 4, sectorId: 0, phase: 'WAVE_COMBAT' })!;
+  assert.equal(endlessBoss.wave, 5);
+  assert.equal(endlessBoss.isBoss, true);
+  assert.equal(endlessBoss.doubleBoss, false);
+  assert.equal(endlessBoss.hasElite, true);
+  assert.equal(endlessBoss.eliteKind, 'armored');
+});
+
+test('CloudStorage budget holds full 15-sector campaign and S15 80-tower mission with reviveUsed (rv)', () => {
+  const fullStars: Record<number, number> = {};
+  const fullDiffClears: Record<number, 'hard' | 'insane'> = {};
+  for (let s = 1; s <= 15; s++) {
+    fullStars[s] = 3;
+    fullDiffClears[s] = s % 2 === 0 ? 'insane' : 'hard';
+  }
+  assert.equal(getEarnedStarsTotal(fullStars), 45);
+
+  const fullCampaign: CampaignData = {
+    stars: fullStars,
+    endlessBest: 42,
+    lab: {
+      starting_gold: 3,
+      pod_veteran: 3,
+      emp_overclock: 3,
+      salvage_ops: 3,
+      outpost_armor: 3,
+      fusion_yield: 3,
+    },
+    labUpdatedAt: 1700000500000,
+    dailyBest: { date: '2026-12-24', wave: 12, stars: 3, pathLen: 58 },
+    contracts: [...CONTRACT_IDS],
+    difficultyClears: fullDiffClears,
+    updatedAt: 1700000500000,
+  };
+  const campaignJson = JSON.stringify(fullCampaign);
+  assert.ok(
+    campaignJson.length <= CLOUD_VALUE_LIMIT,
+    `15-sector campaign JSON exceeded ${CLOUD_VALUE_LIMIT}: ${campaignJson.length}`
+  );
+  const merged = mergeCampaignData(fullCampaign, {
+    stars: { 15: 2 },
+    endlessBest: 10,
+    difficultyClears: { 15: 'insane' },
+    updatedAt: 1700000600000,
+  });
+  assert.equal(merged.merged.difficultyClears?.[15], 'insane');
+  assert.equal(merged.merged.difficultyClears?.[1], 'hard');
+  assert.equal(merged.merged.stars[15], 3);
+
+  const grid = createGridForSector(15);
+  const mission: SavedMission = {
+    sectorId: 15,
+    difficulty: 'insane',
+    abilities: ['supply_drop', 'aegis_pulse'],
+    abilityCooldowns: { emp: 0, overclock: 0, supply_drop: 22, aegis_pulse: 35 },
+    reviveUsed: true,
+    phase: 'BUILD_READY',
+    wave: 16,
+    lives: REVIVE_LIVES_RESTORED,
+    maxLives: 12,
+    gold: 260,
+    kills: 190,
+    speed: 3,
+    grid,
+    towers: Array.from({ length: 80 }, (_, i) => ({
+      c: i % COLS,
+      r: Math.floor(i / COLS),
+      type: 'orbital_strike' as const,
+      level: 3,
+      isTemp: false,
+      priority: 'strong' as const,
+      totalDamage: 18500,
+      kills: 51,
+    })),
+    draftQueue: ['plasma', 'cryo', 'mortar', 'gatling', 'laser'],
+    draftLevels: [2, 2, 1, 1, 2],
+    draftIndex: 5,
+    directives: ['cryo_shatter', 'fortified_fire', 'range_optics', 'sky_watch'],
+    earlyCalls: 3,
+    soldTowersCount: 2,
+    fusionsCount: 6,
+    totalDamageDealt: 145000,
+    draftStartPathLen: 36,
+    updatedAt: 1700000599000,
+  };
+  const encoded = serializeMissionForCloud(mission);
+  assert.ok(
+    encoded.length <= CLOUD_VALUE_LIMIT,
+    `S15 80-tower mission exceeded ${CLOUD_VALUE_LIMIT}: ${encoded.length}`
+  );
+  const decoded = deserializeMissionEnvelope(encoded);
+  assert.equal(decoded.mission?.sectorId, 15);
+  assert.equal(decoded.mission?.reviveUsed, true);
+
+  const encodedNoRevive = serializeMissionForCloud({ ...mission, reviveUsed: false });
+  assert.ok(!encodedNoRevive.includes('"rv"'));
+});
+
+test('ads.ts detects platforms, gates debugAds, manages pause/mute lifecycle, revive, and directive reroll', async () => {
+  assert.equal(isDebugAdsAllowed('localhost', false), true);
+  assert.equal(isDebugAdsAllowed('127.0.0.1', false), true);
+  assert.equal(isDebugAdsAllowed('pcubex.github.io', false), false);
+  assert.equal(isDebugAdsAllowed('pcubex.github.io', true), true);
+
+  // Debug gated off on prod non-dev hostname
+  assert.equal(
+    detectAdPlatform({
+      windowObj: { location: { search: '?debugAds=1', hostname: 'pcubex.github.io' } },
+      isDev: false,
+    }),
+    'none'
+  );
+  assert.equal(
+    detectAdPlatform({
+      windowObj: { location: { search: '?debugAds=1', hostname: '127.0.0.1' } },
+      isDev: false,
+    }),
+    'debug'
+  );
+
+  // CrazyGames SDK v3 lifecycle + rewarded ad callbacks
+  const events: string[] = [];
+  const cgWindow: AdsWindowLike = {
+    location: { search: '', hostname: 'games.crazygames.com' },
+    CrazyGames: {
+      SDK: {
+        init: () => {
+          events.push('init');
+        },
+        ad: {
+          requestAd: (type, cb) => {
+            events.push(`request:${type}`);
+            cb?.adStarted?.();
+            cb?.adFinished?.();
+          },
+        },
+        game: {
+          gameplayStart: () => events.push('start'),
+          gameplayStop: () => events.push('stop'),
+          happytime: () => events.push('happy'),
+        },
+      },
+    },
+  };
+  assert.equal(detectAdPlatform({ windowObj: cgWindow }), 'crazygames');
+  const cgAds = createAdsController({
+    windowObj: cgWindow,
+    onAdStart: (p) => events.push(`mute:${p}`),
+    onAdEnd: (p) => events.push(`unmute:${p}`),
+  });
+  assert.equal(cgAds.isRewardedAvailable(), true);
+  cgAds.notifyGameplayStart();
+  cgAds.notifyGameplayStart(); // deduplicated
+  const cgRes = await cgAds.showRewardedAd('revive');
+  assert.equal(cgRes.rewarded, true);
+  assert.equal(cgRes.platform, 'crazygames');
+  cgAds.notifyHappyTime();
+  cgAds.notifyGameplayStop();
+  cgAds.notifyGameplayStop(); // deduplicated
+  assert.deepEqual(events, [
+    'init',
+    'start',
+    'stop',
+    'mute:revive',
+    'request:rewarded',
+    'unmute:revive',
+    'start',
+    'happy',
+    'stop',
+  ]);
+
+  // AdsGram requires Telegram + Adsgram + blockId
+  const agWindow: AdsWindowLike = {
+    location: { search: '', hostname: 't.me' },
+    Telegram: { WebApp: {} },
+    Adsgram: {
+      init: ({ blockId }) => ({
+        show: async () => ({ done: blockId === 'blk-1' }),
+      }),
+    },
+  };
+  assert.equal(detectAdPlatform({ windowObj: agWindow, adsgramBlockId: '' }), 'none');
+  assert.equal(detectAdPlatform({ windowObj: agWindow, adsgramBlockId: 'blk-1' }), 'adsgram');
+  const agAds = createAdsController({ windowObj: agWindow, adsgramBlockId: 'blk-1' });
+  assert.equal((await agAds.showRewardedAd('directive_reroll')).rewarded, true);
+
+  // Revive and Directive Reroll rules
+  assert.equal(canUseRevive(false, false), false);
+  assert.equal(canUseRevive(false, true), true);
+  assert.equal(canUseRevive(true, true), false);
+
+  const taken = ['cryo_shatter'] as const;
+  const prev = ['fortified_fire', 'kinetic_overdrive', 'sky_watch'] as const;
+  assert.equal(canRerollDirectives(false, true, taken, prev), true);
+  assert.equal(canRerollDirectives(true, true, taken, prev), false);
+  assert.equal(canRerollDirectives(false, false, taken, prev), false);
+  // Cannot reroll when no alternative non-taken cards remain
+  assert.equal(canRerollDirectives(false, true, DIRECTIVE_IDS.slice(0, 7), DIRECTIVE_IDS.slice(7)), false);
+
+  const rerolled = rerollDirectiveChoices(taken, prev, 3, () => 0.42);
+  assert.equal(rerolled.length, 3);
+  assert.equal(new Set(rerolled).size, 3);
+  for (const id of rerolled) {
+    assert.ok(!taken.includes(id as (typeof taken)[number]), `Reroll must exclude taken ${id}`);
+    assert.ok(!prev.includes(id as (typeof prev)[number]), `Reroll should avoid previous ${id}`);
+  }
+});
+
 
 
 

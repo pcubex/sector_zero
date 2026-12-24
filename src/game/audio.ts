@@ -22,14 +22,20 @@ export function createAudioController() {
   bgm.loop = true;
   bgm.volume = 0.22;
 
-  const audioState: { ctx: AudioContext | null; bgmMuted: boolean; sfxMuted: boolean } = {
+  const audioState: {
+    ctx: AudioContext | null;
+    bgmMuted: boolean;
+    sfxMuted: boolean;
+    adMuted: boolean;
+  } = {
     ctx: null,
     bgmMuted,
     sfxMuted,
+    adMuted: false,
   };
 
   const syncBgm = (): void => {
-    if (audioState.bgmMuted) {
+    if (audioState.bgmMuted || audioState.adMuted) {
       bgm.pause();
     } else if (bgm.paused) {
       bgm.play().catch(() => {});
@@ -43,7 +49,7 @@ export function createAudioController() {
         if (!Ctx) return null;
         audioState.ctx = new Ctx();
       }
-      if (audioState.ctx.state === 'suspended') {
+      if (audioState.ctx.state === 'suspended' && !audioState.adMuted) {
         audioState.ctx.resume().catch(() => {});
       }
       syncBgm();
@@ -60,7 +66,7 @@ export function createAudioController() {
     gainVal = 0.05,
     slideFreq?: number
   ): void {
-    if (audioState.sfxMuted) return;
+    if (audioState.sfxMuted || audioState.adMuted) return;
     const ctx = ensureCtx();
     if (!ctx) return;
     try {
@@ -103,6 +109,20 @@ export function createAudioController() {
     },
     unlock(): void {
       ensureCtx();
+    },
+    setAdMuted(muted: boolean): void {
+      audioState.adMuted = muted;
+      if (muted) {
+        bgm.pause();
+        if (audioState.ctx && audioState.ctx.state === 'running') {
+          audioState.ctx.suspend().catch(() => {});
+        }
+      } else {
+        if (audioState.ctx && audioState.ctx.state === 'suspended') {
+          audioState.ctx.resume().catch(() => {});
+        }
+        syncBgm();
+      }
     },
     toggleBgm(): boolean {
       audioState.bgmMuted = !audioState.bgmMuted;

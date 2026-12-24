@@ -17,14 +17,15 @@ import {
   getAdjacencyBuffs,
   getAvailableFusions,
   getMvpTower,
+  getNextWavePreview,
   getTowerSellValue,
   getTowerStats,
   getTowerUpgradeRefund,
-  getWaveMutator,
   isAirWave,
   isMixedAirWave,
   isPowerNode,
 } from './config.ts';
+import { REVIVE_LIVES_RESTORED } from './ads.ts';
 import { CONTRACT_DEFS, CONTRACT_IDS, sanitizeContracts } from './contracts.ts';
 import { generateDailySector, getUtcDateString } from './daily.ts';
 import {
@@ -100,6 +101,7 @@ export interface GameDOM {
   btnMenu: HTMLButtonElement;
 
   phaseText: HTMLElement;
+  wavePreviewPills: HTMLElement;
   btnDirectivesHud: HTMLButtonElement;
   pathLenBadge: HTMLElement;
   phaseSub: HTMLElement;
@@ -123,6 +125,7 @@ export interface GameDOM {
   inspectorSub: HTMLElement;
   inspectorTelemetry: HTMLElement;
   inspectorActions: HTMLElement;
+  btnInspectorClose: HTMLButtonElement;
   btnInspectorAction: HTMLButtonElement;
   btnInspectorPrio: HTMLButtonElement;
   btnInspectorSell: HTMLButtonElement;
@@ -229,6 +232,7 @@ export interface GameDOM {
   goFusions: HTMLElement;
   goEarly: HTMLElement;
   goDamage: HTMLElement;
+  btnGameOverRevive: HTMLButtonElement;
   btnGameOverRetry: HTMLButtonElement;
   btnGameOverShare: HTMLButtonElement;
   btnGameOverSectors: HTMLButtonElement;
@@ -242,6 +246,7 @@ export interface GameDOM {
 
   directiveModal: HTMLElement;
   directiveChoices: HTMLElement;
+  btnDirectiveReroll: HTMLButtonElement;
 
   directivesListModal: HTMLElement;
   btnCloseDirectivesList: HTMLButtonElement;
@@ -285,6 +290,7 @@ export function queryGameDOM(): GameDOM {
     btnMenu: byId<HTMLButtonElement>('btn-menu'),
 
     phaseText: byId('phase-text'),
+    wavePreviewPills: byId('wave-preview-pills'),
     btnDirectivesHud: byId<HTMLButtonElement>('btn-directives-hud'),
     pathLenBadge: byId('path-len-badge'),
     phaseSub: byId('phase-sub'),
@@ -308,6 +314,7 @@ export function queryGameDOM(): GameDOM {
     inspectorSub: byId('inspector-sub'),
     inspectorTelemetry: byId('inspector-telemetry'),
     inspectorActions: byId('inspector-actions'),
+    btnInspectorClose: byId<HTMLButtonElement>('btn-inspector-close'),
     btnInspectorAction: byId<HTMLButtonElement>('btn-inspector-action'),
     btnInspectorPrio: byId<HTMLButtonElement>('btn-inspector-prio'),
     btnInspectorSell: byId<HTMLButtonElement>('btn-inspector-sell'),
@@ -414,6 +421,7 @@ export function queryGameDOM(): GameDOM {
     goFusions: byId('go-fusions'),
     goEarly: byId('go-early'),
     goDamage: byId('go-damage'),
+    btnGameOverRevive: byId<HTMLButtonElement>('btn-gameover-revive'),
     btnGameOverRetry: byId<HTMLButtonElement>('btn-gameover-retry'),
     btnGameOverShare: byId<HTMLButtonElement>('btn-gameover-share'),
     btnGameOverSectors: byId<HTMLButtonElement>('btn-gameover-sectors'),
@@ -427,6 +435,7 @@ export function queryGameDOM(): GameDOM {
 
     directiveModal: byId('directive-modal'),
     directiveChoices: byId('directive-choices'),
+    btnDirectiveReroll: byId<HTMLButtonElement>('btn-directive-reroll'),
 
     directivesListModal: byId('directives-list-modal'),
     btnCloseDirectivesList: byId<HTMLButtonElement>('btn-close-directives-list'),
@@ -1043,7 +1052,11 @@ export function renderLabModal(dom: GameDOM, campaign: CampaignData): void {
   dom.labPerksList.innerHTML = html;
 }
 
-export function renderDirectiveModal(dom: GameDOM, choices: readonly DirectiveId[]): void {
+export function renderDirectiveModal(
+  dom: GameDOM,
+  choices: readonly DirectiveId[],
+  canReroll = false
+): void {
   let html = '';
   for (const id of choices) {
     const def = DIRECTIVE_DEFS[id];
@@ -1058,6 +1071,9 @@ export function renderDirectiveModal(dom: GameDOM, choices: readonly DirectiveId
     `;
   }
   dom.directiveChoices.innerHTML = html;
+  dom.btnDirectiveReroll.style.display = canReroll ? 'inline-flex' : 'none';
+  dom.btnDirectiveReroll.disabled = !canReroll;
+  dom.btnDirectiveReroll.textContent = t('ads.reroll');
 }
 
 export function renderActiveDirectivesModal(dom: GameDOM, active: readonly DirectiveId[]): void {
@@ -1205,13 +1221,17 @@ export function updateGameOverModalUI(
   wave: number,
   kills: number,
   endlessBest: number,
-  state: GameState
+  state: GameState,
+  canRevive = false
 ): void {
   dom.goWave.textContent = String(wave);
   dom.goKills.textContent = String(kills);
   dom.goBest.textContent = String(endlessBest);
   dom.btnGameOverShare.textContent = t('btn.share');
   dom.btnGameOverShare.classList.remove('copied');
+  dom.btnGameOverRevive.style.display = canRevive ? 'inline-flex' : 'none';
+  dom.btnGameOverRevive.disabled = !canRevive;
+  dom.btnGameOverRevive.textContent = t('ads.revive', { n: REVIVE_LIVES_RESTORED });
   renderRunSummary(
     dom.goMvpIcon,
     dom.goMvpName,
@@ -1304,6 +1324,37 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
   dom.phaseSub.style.display = '';
   const nextIsAir = isAirWave(state.wave, state.sectorId);
   const nextIsMixedAir = !nextIsAir && isMixedAirWave(state.wave, state.sectorId);
+  const preview = state.phase === 'WAVE_COMBAT' ? null : getNextWavePreview(state);
+
+  const previewPills: string[] = [];
+  if (preview) {
+    if (preview.isBoss) {
+      previewPills.push(
+        `<span class="wave-pill boss" title="${t('preview.bossTip')}">${t(preview.doubleBoss ? 'preview.doubleBoss' : 'preview.boss')}</span>`
+      );
+    }
+    if (preview.hasAir) {
+      const tip = preview.isPureAir ? t('preview.airTip') : t('preview.mixedAirTip');
+      previewPills.push(`<span class="wave-pill air" title="${tip}">▲ ${t('preview.air')}</span>`);
+    }
+    if (preview.hasElite && preview.eliteKind) {
+      previewPills.push(
+        `<span class="wave-pill elite" title="${t('preview.eliteTip', { name: enemyName(preview.eliteKind) })}">${t('preview.elite')}</span>`
+      );
+    }
+    if (preview.mutator !== 'none') {
+      previewPills.push(
+        `<span class="wave-pill mutator" title="${t(`mut.${preview.mutator}` as TKey)}">${t(`mut.${preview.mutator}.short` as TKey)}</span>`
+      );
+    }
+  }
+  if (previewPills.length > 0) {
+    dom.wavePreviewPills.style.display = 'inline-flex';
+    dom.wavePreviewPills.innerHTML = previewPills.join('');
+  } else {
+    dom.wavePreviewPills.style.display = 'none';
+    dom.wavePreviewPills.innerHTML = '';
+  }
 
   dom.phaseSub.title = '';
   if (state.phase === 'BUILD_DRAFT') {
@@ -1316,28 +1367,8 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     dom.phaseSub.style.display = 'none';
   } else if (state.phase === 'BUILD_READY') {
     dom.phaseText.textContent = t('phase.ready', { code: sec.code, n: state.wave });
-    const mut = getWaveMutator(state.wave);
-    if (nextIsAir && mut.id !== 'none') {
-      dom.phaseSub.textContent = `▲ ${t('phase.airWarn')} · ${t(`mut.${mut.id}.short` as TKey)}`;
-      dom.phaseSub.title = t(`mut.${mut.id}` as TKey);
-      dom.phaseSub.classList.add('phase-air-warn');
-    } else if (nextIsAir) {
-      dom.phaseSub.textContent = `▲ ${t('phase.airWarn')}`;
-      dom.phaseSub.classList.add('phase-air-warn');
-    } else if (nextIsMixedAir && mut.id !== 'none') {
-      dom.phaseSub.textContent = `▲ ${t('phase.mixedAirWarn')} · ${t(`mut.${mut.id}.short` as TKey)}`;
-      dom.phaseSub.title = t(`mut.${mut.id}` as TKey);
-      dom.phaseSub.classList.add('phase-air-warn');
-    } else if (nextIsMixedAir) {
-      dom.phaseSub.textContent = `▲ ${t('phase.mixedAirWarn')}`;
-      dom.phaseSub.classList.add('phase-air-warn');
-    } else if (mut.id !== 'none') {
-      dom.phaseSub.textContent = t(`mut.${mut.id}.short` as TKey);
-      dom.phaseSub.title = t(`mut.${mut.id}` as TKey);
-    } else {
-      dom.phaseSub.textContent = '';
-      dom.phaseSub.style.display = 'none';
-    }
+    dom.phaseSub.textContent = '';
+    dom.phaseSub.style.display = 'none';
   } else if (state.phase === 'WAVE_COMBAT') {
     const alive = aliveEnemies + state.spawnQueue.length;
     const isBoss = sec.id !== 0 ? state.wave === sec.totalWaves : state.wave % 5 === 0;
@@ -1520,6 +1551,15 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     }
     updateIdlePrimaryCta(dom, state);
   }
+
+  const hasPlacementPreview = state.phase === 'BUILD_DRAFT' && Boolean(state.previewCell);
+  const hasSelection = Boolean(selTower) || selCellVal === CELL_WALL || selCellVal === CELL_OBSTACLE;
+  const hasInspectorError = Boolean(state.flashInvalid && state.flashInvalid.timer > 0);
+  const mobileInspectorOpen =
+    state.screen === 'playing' &&
+    !state.drawerOpen &&
+    (hasSelection || hasPlacementPreview || hasInspectorError);
+  dom.inspectorSlotMobile.classList.toggle('is-open', mobileInspectorOpen);
 
   renderSidebarPanels(dom, state);
 

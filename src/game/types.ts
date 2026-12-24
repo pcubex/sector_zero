@@ -6,6 +6,7 @@ export const MAX_LIVES = 20;
 export const WALL_REMOVE_COST = 3;
 export const PODS_PER_DRAFT = 5;
 export const DAILY_SECTOR_ID = -1;
+export const CAMPAIGN_SECTOR_COUNT = 15;
 
 export const CELL_EMPTY = 0;
 export const CELL_WALL = 1;
@@ -400,6 +401,7 @@ export interface SavedMission {
   difficulty?: DifficultyId;
   abilities?: AbilityLoadout;
   abilityCooldowns?: Partial<Record<AbilityId, number>>;
+  reviveUsed?: boolean;
 }
 
 export interface CampaignData {
@@ -468,4 +470,6 @@ export interface GameState {
   overclockTimer: number;
   aegisShieldCharges: number;
   aegisShieldTimer: number;
+  reviveUsed: boolean;
+  directiveRerollUsed: boolean;
 }

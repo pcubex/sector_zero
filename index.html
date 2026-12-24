@@ -100,6 +100,7 @@
           <div id="phase-banner">
             <span id="phase-text">DROP · Pod 1/5</span>
             <div class="phase-right">
+              <div id="wave-preview-pills" class="wave-preview-pills" aria-label="Next wave preview" data-i18n-aria="preview.aria" style="display: none;"></div>
               <button
                 id="btn-directives-hud"
                 type="button"
@@ -125,29 +126,38 @@
             </div>
           </div>
 
-          <!-- 3. Main Tactical Grid -->
-          <main id="canvas-wrap">
-            <canvas id="game-canvas" data-testid="game-canvas" aria-label="Outpost Tactical Grid" data-i18n-aria="canvas.aria"></canvas>
-          </main>
-
-          <!-- Compact 3-step Tutorial Banner (Sector 1 first run) -->
+          <!-- Compact 3-step Tutorial Banner (Sector 1 first run, above canvas so it never overlaps floating inspector) -->
           <div id="tutorial-banner" class="tutorial-banner" role="status" aria-live="polite" style="display: none;">
             <span id="tutorial-step-pill" class="tutorial-step-pill tabular-nums">STEP 1/3</span>
             <span id="tutorial-text" class="tutorial-text"></span>
             <button id="btn-tutorial-skip" type="button" class="tutorial-skip-btn" data-i18n="tut.skip">SKIP</button>
           </div>
 
+          <!-- 3. Main Tactical Grid -->
+          <main id="canvas-wrap">
+            <canvas id="game-canvas" data-testid="game-canvas" aria-label="Outpost Tactical Grid" data-i18n-aria="canvas.aria"></canvas>
+          </main>
+
           <!-- 4. Bottom Command Dock -->
           <footer id="bottom-dock">
             <div id="inspector-slot-mobile">
               <div id="inspector-row">
-                <div class="inspector-info">
-                  <span id="inspector-icon" aria-hidden="true"></span>
-                  <div class="inspector-text">
-                    <span id="inspector-title" class="inspector-title">Tap open ground to drop pod</span>
-                    <span id="inspector-sub" class="inspector-sub">Shape barricades between Breach and Blast Door</span>
-                    <span id="inspector-telemetry" class="inspector-telemetry tabular-nums" style="display: none;"></span>
+                <div class="inspector-head">
+                  <div class="inspector-info">
+                    <span id="inspector-icon" aria-hidden="true"></span>
+                    <div class="inspector-text">
+                      <span id="inspector-title" class="inspector-title">Tap open ground to drop pod</span>
+                      <span id="inspector-sub" class="inspector-sub">Shape barricades between Breach and Blast Door</span>
+                      <span id="inspector-telemetry" class="inspector-telemetry tabular-nums" style="display: none;"></span>
+                    </div>
                   </div>
+                  <button
+                    id="btn-inspector-close"
+                    type="button"
+                    class="inspector-close-btn"
+                    aria-label="Close inspector"
+                    data-i18n-aria="insp.close"
+                  >×</button>
                 </div>
                 <div id="inspector-actions" class="inspector-actions" style="display: none;">
                   <button
@@ -295,12 +305,12 @@
       <!-- Full Main Menu Screen -->
       <section id="menu-screen" class="visible" aria-label="Main Menu" data-i18n-aria="menu.aria">
         <div class="menu-top-bar">
-          <div id="menu-stars-label" class="sector-star-total tabular-nums">★ 0/30</div>
+          <div id="menu-stars-label" class="sector-star-total tabular-nums">★ 0/45</div>
           <button id="btn-menu-lang" type="button" class="lang-btn" data-i18n-title="lang.tip" aria-label="Language">EN</button>
         </div>
 
         <div class="menu-hero">
-          <div class="menu-badge" data-i18n="menu.badge">TACTICAL DEFENSE · v2.9</div>
+          <div class="menu-badge" data-i18n="menu.badge">TACTICAL DEFENSE · v2.10</div>
           <div class="menu-emblem">
             <svg width="84" height="84" viewBox="0 0 88 88" fill="none" aria-hidden="true">
               <polygon points="26,4 62,4 84,26 84,62 62,84 26,84 4,62 4,26" fill="#090d11" stroke="#475569" stroke-width="2.5" />
@@ -319,7 +329,7 @@
             </svg>
           </div>
           <h1 class="menu-title">SECTOR ZERO</h1>
-          <p class="menu-tagline" data-i18n="menu.tagline">Fortify 10 colonial sectors against ground &amp; aerial Xenos swarms.</p>
+          <p class="menu-tagline" data-i18n="menu.tagline">Fortify 15 colonial sectors against ground &amp; aerial Xenos swarms.</p>
         </div>
 
         <div class="menu-actions">
@@ -332,7 +342,7 @@
           </button>
           <div class="menu-row-2">
             <button id="btn-menu-sectors" type="button" class="menu-btn menu-btn-sub" data-i18n="menu.sectors">
-              SECTORS (10)
+              SECTORS (15)
             </button>
             <button id="btn-menu-lab" type="button" class="menu-btn menu-btn-sub menu-btn-lab">
               <span data-i18n="menu.lab">COMMAND LAB</span>
@@ -372,7 +382,7 @@
           </div>
           <div class="sector-header-right">
             <button id="btn-lang" type="button" class="lang-btn" data-i18n-title="lang.tip" aria-label="Language">EN</button>
-            <div id="total-stars-label" class="sector-star-total tabular-nums">★ 0/30</div>
+            <div id="total-stars-label" class="sector-star-total tabular-nums">★ 0/45</div>
           </div>
         </div>
 
@@ -615,6 +625,9 @@
             </div>
           </div>
           <div class="modal-actions">
+            <button id="btn-gameover-revive" type="button" class="modal-btn-revive" style="display: none;">
+              ▶ RESTORE BASE (+5 ❤)
+            </button>
             <button id="btn-gameover-retry" type="button" class="modal-btn-primary" data-start="true" data-i18n="gameover.retry">
               RETRY SECTOR
             </button>
@@ -655,6 +668,9 @@
           <h2 id="directive-heading" class="modal-title directive-title" data-i18n="dir.title">FIELD DIRECTIVE</h2>
           <p class="modal-subtitle" data-i18n="dir.sub">Choose 1 tactical upgrade for this run</p>
           <div id="directive-choices" class="directive-choices"></div>
+          <button id="btn-directive-reroll" type="button" class="modal-btn-reroll" style="display: none;">
+            ↻ REROLL DIRECTIVES
+          </button>
         </div>
       </div>
 

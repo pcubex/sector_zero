@@ -20,6 +20,7 @@ import {
   type GamePhase,
   type GameScreen,
   type GameSpeed,
+  type GameState,
   type GridPoint,
   type TargetMode,
   type Tower,
@@ -583,6 +584,11 @@ const SECTOR_POWER_NODES: Record<number, readonly { c: number; r: number }[]> = 
   8: [{ c: 2, r: 6 }, { c: 7, r: 8 }],
   9: [{ c: 3, r: 5 }, { c: 6, r: 9 }],
   10: [{ c: 4, r: 5 }, { c: 5, r: 9 }],
+  11: [{ c: 0, r: 7 }, { c: 5, r: 3 }, { c: 9, r: 11 }],
+  12: [{ c: 5, r: 4 }, { c: 2, r: 8 }, { c: 8, r: 6 }],
+  13: [{ c: 4, r: 7 }, { c: 0, r: 7 }, { c: 9, r: 7 }],
+  14: [{ c: 3, r: 4 }, { c: 6, r: 11 }, { c: 1, r: 8 }],
+  15: [{ c: 4, r: 7 }, { c: 5, r: 7 }, { c: 2, r: 12 }],
 };
 
 export function getPowerNodes(
@@ -852,7 +858,12 @@ export function getSectorSpeedScale(
   sectorId: number,
   difficulty: DifficultyId = 'normal'
 ): number {
-  const sectorMul = sectorId >= 4 && sectorId <= 10 ? 1 + (sectorId - 3) * 0.03 : 1;
+  let sectorMul = 1;
+  if (sectorId >= 4 && sectorId <= 10) {
+    sectorMul = 1 + (sectorId - 3) * 0.03;
+  } else if (sectorId >= 11) {
+    sectorMul = 1.21 + Math.min(5, sectorId - 10) * 0.02;
+  }
   return +(sectorMul * getDifficultyConfig(difficulty).speedMul).toFixed(4);
 }
 
@@ -941,7 +952,11 @@ export function isAirWave(wave: number, sectorId: number): boolean {
   const sector = getSectorConfig(sectorId);
   const isFiniteSector = sector.id !== 0;
   const isBossWave = isFiniteSector ? wave === sector.totalWaves : wave % 5 === 0;
-  if (isBossWave || wave < 6) return false;
+  if (isBossWave) return false;
+  if (sectorId >= 11) {
+    return wave >= 4 && wave % 4 === 0;
+  }
+  if (wave < 6) return false;
   return wave % 4 === 2;
 }
 
@@ -956,16 +971,64 @@ export function isMixedAirWave(wave: number, sectorId: number): boolean {
   const isBossWave = isFiniteSector ? wave === sector.totalWaves : wave % 5 === 0;
   if (isBossWave) return true;
   if (isAirWave(wave, sectorId)) return false;
+  if (sectorId >= 11) {
+    return wave >= 6 && wave % 3 === 0;
+  }
   return wave > 6 && wave % 3 === 0;
 }
 
 /** Which elite is the "featured" one for this wave (debut on its unlock wave, then rotating). */
-export function getFeaturedElite(wave: number): { kind: EnemyKind; every: number } | null {
-  const unlocked = ELITE_SCHEDULE.filter((e) => wave >= e.unlockWave);
+export function getFeaturedElite(
+  wave: number,
+  sectorId = 1
+): { kind: EnemyKind; every: number } | null {
+  const effWave = sectorId >= 11 ? wave + 2 : wave;
+  const unlocked = ELITE_SCHEDULE.filter((e) => effWave >= e.unlockWave);
   if (unlocked.length === 0) return null;
-  const debut = unlocked.find((e) => e.unlockWave === wave);
-  const pick = debut ?? unlocked[wave % unlocked.length];
+  const debut = unlocked.find((e) => e.unlockWave === effWave);
+  const pick = debut ?? unlocked[effWave % unlocked.length];
   return { kind: pick.kind, every: pick.every };
+}
+
+export interface NextWavePreview {
+  wave: number;
+  isBoss: boolean;
+  doubleBoss: boolean;
+  isPureAir: boolean;
+  hasMixedAir: boolean;
+  hasAir: boolean;
+  hasElite: boolean;
+  eliteKind: EnemyKind | null;
+  mutator: WaveMutatorId;
+}
+
+export function getNextWavePreview(
+  state: Pick<GameState, 'wave' | 'sectorId' | 'phase' | 'dailyDate'>
+): NextWavePreview | null {
+  const sec = getSectorConfig(state.sectorId, state.dailyDate);
+  const targetWave = state.phase === 'WAVE_COMBAT' ? state.wave + 1 : state.wave;
+  if (targetWave <= 0) return null;
+  if (sec.id !== 0 && targetWave > sec.totalWaves) return null;
+
+  const isBoss = sec.id !== 0 ? targetWave === sec.totalWaves : targetWave % 5 === 0;
+  const doubleBoss = isBoss && sec.id !== 0 && sec.doubleBoss;
+  const isPureAir = isAirWave(targetWave, state.sectorId);
+  const hasMixedAir = !isPureAir && isMixedAirWave(targetWave, state.sectorId);
+  const drakeWave = state.sectorId >= 11 ? 8 : 12;
+  const hasAir = isPureAir || hasMixedAir || targetWave >= drakeWave;
+  const featured = isPureAir ? null : getFeaturedElite(targetWave, state.sectorId);
+
+  return {
+    wave: targetWave,
+    isBoss,
+    doubleBoss,
+    isPureAir,
+    hasMixedAir,
+    hasAir,
+    hasElite: featured !== null,
+    eliteKind: featured?.kind ?? null,
+    mutator: getWaveMutator(targetWave).id,
+  };
 }
 
 export function makeEnemySpec(
@@ -1008,7 +1071,8 @@ export function buildWaveQueue(
   const speedScale = getSectorSpeedScale(sectorId, difficulty);
   const isCampaign = sector.id !== 0;
   const isBossWave = isCampaign ? wave === sector.totalWaves : wave % 5 === 0;
-  const featured = getFeaturedElite(wave);
+  const featured = getFeaturedElite(wave, sectorId);
+  const drakeWave = sectorId >= 11 ? 8 : 12;
 
   if (isBossWave) {
     const escorts = 4 + Math.floor(wave * 0.55);
@@ -1019,11 +1083,11 @@ export function buildWaveQueue(
 
     for (let i = 0; i < escorts; i++) {
       if (mixedAir && airAdded < airCount && i % airStep === 0) {
-        const airKind: EnemyKind = wave >= 12 && airAdded === airCount - 1 ? 'drake' : 'wasp';
+        const airKind: EnemyKind = wave >= drakeWave && airAdded === airCount - 1 ? 'drake' : 'wasp';
         queue.push({ ...makeEnemySpec(airKind, wave, hpScale, speedScale), interval: 0.45 });
         airAdded += 1;
       }
-      if (!mixedAir && wave >= 12 && i % 4 === 3) {
+      if (!mixedAir && wave >= drakeWave && i % 4 === 3) {
         queue.push({ ...makeEnemySpec('wasp', wave, hpScale, speedScale), interval: 0.62 });
         continue;
       }
@@ -1044,7 +1108,7 @@ export function buildWaveQueue(
       });
     }
     while (airAdded < airCount) {
-      const airKind: EnemyKind = wave >= 12 && airAdded === airCount - 1 ? 'drake' : 'wasp';
+      const airKind: EnemyKind = wave >= drakeWave && airAdded === airCount - 1 ? 'drake' : 'wasp';
       queue.push({ ...makeEnemySpec(airKind, wave, hpScale, speedScale), interval: 0.45 });
       airAdded += 1;
     }
@@ -1068,7 +1132,7 @@ export function buildWaveQueue(
     const count = 8 + Math.min(16, Math.floor(wave * 1.1));
     for (let i = 0; i < count; i++) {
       let kind: EnemyKind = 'wasp';
-      if (wave >= 12 && i % 4 === 3) kind = 'drake';
+      if (wave >= drakeWave && i % 4 === 3) kind = 'drake';
       else if (i % 5 === 0) kind = 'fast'; // light ground scout mix
       queue.push(makeEnemySpec(kind, wave, hpScale, speedScale));
     }
@@ -1077,27 +1141,27 @@ export function buildWaveQueue(
 
   const count = 8 + Math.min(20, wave * 2);
   const mixedAir = isMixedAirWave(wave, sectorId);
-  const airCount = mixedAir ? (wave >= 12 ? 4 : 3) : 0;
+  const airCount = mixedAir ? (wave >= drakeWave ? 4 : 3) : 0;
   const airStep = airCount > 0 ? Math.max(1, Math.floor(count / airCount)) : 0;
   let airAdded = 0;
 
   for (let i = 0; i < count; i++) {
     let kind: EnemyKind = 'normal';
     if (featured && i % featured.every === featured.every - 1) kind = featured.kind;
-    else if (wave >= 12 && i % 9 === 8) kind = 'wasp';
+    else if (wave >= drakeWave && i % 9 === 8) kind = 'wasp';
     else if (wave >= 4 && i % 5 === 4) kind = 'tank';
     else if (wave >= 2 && i % 3 === 1) kind = 'swarm';
     else if (wave >= 3 && i % 4 === 2) kind = 'fast';
     queue.push(makeEnemySpec(kind, wave, hpScale, speedScale));
 
     if (mixedAir && airAdded < airCount && i > 0 && i % airStep === 0) {
-      const airKind: EnemyKind = wave >= 12 && airAdded === airCount - 1 ? 'drake' : 'wasp';
+      const airKind: EnemyKind = wave >= drakeWave && airAdded === airCount - 1 ? 'drake' : 'wasp';
       queue.push({ ...makeEnemySpec(airKind, wave, hpScale, speedScale), interval: 0.45 });
       airAdded += 1;
     }
   }
   while (airAdded < airCount) {
-    const airKind: EnemyKind = wave >= 12 && airAdded === airCount - 1 ? 'drake' : 'wasp';
+    const airKind: EnemyKind = wave >= drakeWave && airAdded === airCount - 1 ? 'drake' : 'wasp';
     queue.push({ ...makeEnemySpec(airKind, wave, hpScale, speedScale), interval: 0.45 });
     airAdded += 1;
   }

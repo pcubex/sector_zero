@@ -16,6 +16,7 @@ import {
   ABILITY_LOADOUT_KEY,
   AUTO_WAVE_KEY,
   CAMPAIGN_KEY,
+  CAMPAIGN_SECTOR_COUNT,
   COLS,
   DIFFICULTY_KEY,
   LEGACY_CAMPAIGN_KEY,
@@ -91,6 +92,7 @@ interface CompactMissionV2 {
   df?: 1 | 2;
   ab?: [number, number];
   ac?: [number, number];
+  rv?: 1;
 }
 
 function resolveStorage(storage?: StorageLike): StorageLike | null {
@@ -146,7 +148,7 @@ export function sanitizeDifficultyClears(raw: unknown): Record<number, HardClear
   if (!raw || typeof raw !== 'object') return out;
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     const id = Number(k);
-    if (!Number.isInteger(id) || id < 1 || id > 10) continue;
+    if (!Number.isInteger(id) || id < 1 || id > CAMPAIGN_SECTOR_COUNT) continue;
     if (v === 'hard' || v === 'insane') {
       out[id] = v;
     }
@@ -603,6 +605,9 @@ export function serializeMissionForCloud(mission: SavedMission): string {
       }
     }
   }
+  if (mission.reviveUsed === true) {
+    compact.rv = 1;
+  }
   let encoded = JSON.stringify(compact);
   if (encoded.length > CLOUD_VALUE_LIMIT) {
     // Strip optional per-tower telemetry tuples first so Telegram CloudStorage saves still fit
@@ -771,6 +776,9 @@ export function deserializeMissionEnvelope(
         if (Object.keys(cds).length > 0) {
           mission.abilityCooldowns = cds;
         }
+      }
+      if (parsed.rv === 1) {
+        mission.reviveUsed = true;
       }
       return { mission, clearedAt: 0 };
     }
@@ -1255,7 +1263,7 @@ export function createProgressStore(options: ProgressStoreOptions = {}): Progres
     },
 
     saveDifficultyClear(sectorId: number, difficulty: DifficultyId): void {
-      if (!sectorId || sectorId <= 0 || sectorId > 10 || difficulty === 'normal') return;
+      if (!sectorId || sectorId <= 0 || sectorId > CAMPAIGN_SECTOR_COUNT || difficulty === 'normal') return;
       const data = loadCampaignData(storage);
       const clears = sanitizeDifficultyClears(data.difficultyClears);
       const prev = clears[sectorId];
