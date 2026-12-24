@@ -26,10 +26,16 @@ export const SFX_MUTE_KEY = 'sector_zero_sfx_muted_v1';
 export const SYNC_META_KEY = 'sector_zero_sync_meta_v1';
 export const AUTO_WAVE_KEY = 'sector_zero_autowave_v1';
 export const TUTORIAL_DONE_KEY = 'sector_zero_tutorial_v1';
+export const DIFFICULTY_KEY = 'sector_zero_difficulty_v1';
+export const ABILITY_LOADOUT_KEY = 'sector_zero_abilities_v1';
 export const AUTO_WAVE_DELAY_SEC = 1.2;
 export const MAX_SIM_STEP = 1 / 60;
 
 export type GameSpeed = 1 | 2 | 3;
+export type DifficultyId = 'normal' | 'hard' | 'insane';
+export type HardClearTier = 'hard' | 'insane';
+export type AbilityId = 'emp' | 'overclock' | 'supply_drop' | 'aegis_pulse';
+export type AbilityLoadout = [AbilityId, AbilityId];
 
 export interface ScreenShake {
   intensity: number;
@@ -191,6 +197,7 @@ export interface Tower {
   muzzleFlash?: number;
   fireAnimTimer?: number;
   fireAnimDur?: number;
+  stunTimer?: number;
 }
 
 export interface EnemySpec {
@@ -204,6 +211,8 @@ export interface EnemySpec {
   flying?: boolean;
   /** Flat damage subtracted from every direct hit (burn ignores it). */
   armor?: number;
+  /** Fraction (0..1) of direct hit damage reduced (burn ignores it). */
+  armorPct?: number;
   /** Fraction of max HP restored per second. */
   regen?: number;
   /** Fraction of max HP restored per second to OTHER enemies nearby. */
@@ -236,10 +245,13 @@ export interface Enemy {
   hitFlash: number;
   dead: boolean;
   armor: number;
+  armorPct: number;
   regen: number;
   heal: number;
   splits: number;
   splitHp: number;
+  phase2Triggered?: boolean;
+  enrageTimer?: number;
 }
 
 export interface Projectile {
@@ -385,6 +397,9 @@ export interface SavedMission {
   earlyCalls?: number;
   draftLevels?: number[];
   soldTowersCount?: number;
+  difficulty?: DifficultyId;
+  abilities?: AbilityLoadout;
+  abilityCooldowns?: Partial<Record<AbilityId, number>>;
 }
 
 export interface CampaignData {
@@ -396,6 +411,7 @@ export interface CampaignData {
   labUpdatedAt?: number;
   dailyBest?: DailyBestRecord;
   contracts?: ContractId[];
+  difficultyClears?: Record<number, HardClearTier>;
 }
 
 export interface CanvasLayout {
@@ -446,5 +462,10 @@ export interface GameState {
   effects: VisualEffect[];
   drawerOpen: boolean;
   animTime: number;
-  empCooldown?: number;
+  difficulty: DifficultyId;
+  abilities: AbilityLoadout;
+  abilityCooldowns: Record<AbilityId, number>;
+  overclockTimer: number;
+  aegisShieldCharges: number;
+  aegisShieldTimer: number;
 }

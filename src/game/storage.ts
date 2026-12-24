@@ -1,3 +1,4 @@
+import { ABILITY_IDS, DEFAULT_ABILITY_LOADOUT, isAbilityId, sanitizeAbilityLoadout } from './abilities.ts';
 import { mergeContracts, sanitizeContracts } from './contracts.ts';
 import { isValidUtcDateString } from './daily.ts';
 import { DIRECTIVE_IDS } from './directives.ts';
@@ -12,9 +13,11 @@ import {
 } from './meta.ts';
 import type { CloudStorageLike } from './telegram.ts';
 import {
+  ABILITY_LOADOUT_KEY,
   AUTO_WAVE_KEY,
   CAMPAIGN_KEY,
   COLS,
+  DIFFICULTY_KEY,
   LEGACY_CAMPAIGN_KEY,
   LEGACY_MISSION_SAVE_KEY,
   MAX_LIVES,
@@ -22,14 +25,18 @@ import {
   ROWS,
   SYNC_META_KEY,
   TUTORIAL_DONE_KEY,
+  type AbilityId,
+  type AbilityLoadout,
   type BaseElement,
   type CampaignData,
   type CellValue,
   type ContractId,
   type DailyBestRecord,
+  type DifficultyId,
   type DirectiveId,
   type GamePhase,
   type GameSpeed,
+  type HardClearTier,
   type LabAllocations,
   type LabPerkId,
   type SavedMission,
@@ -81,6 +88,9 @@ interface CompactMissionV2 {
   dl?: number[];
   dd?: string;
   sc?: number;
+  df?: 1 | 2;
+  ab?: [number, number];
+  ac?: [number, number];
 }
 
 function resolveStorage(storage?: StorageLike): StorageLike | null {
@@ -131,6 +141,49 @@ function contractsEqual(a: readonly ContractId[] | undefined, b: readonly Contra
   return true;
 }
 
+export function sanitizeDifficultyClears(raw: unknown): Record<number, HardClearTier> {
+  const out: Record<number, HardClearTier> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const id = Number(k);
+    if (!Number.isInteger(id) || id < 1 || id > 10) continue;
+    if (v === 'hard' || v === 'insane') {
+      out[id] = v;
+    }
+  }
+  return out;
+}
+
+export function mergeDifficultyClears(
+  a: Record<number, HardClearTier> | undefined,
+  b: Record<number, HardClearTier> | undefined
+): Record<number, HardClearTier> {
+  const ca = sanitizeDifficultyClears(a);
+  const cb = sanitizeDifficultyClears(b);
+  const out: Record<number, HardClearTier> = { ...ca };
+  for (const [k, v] of Object.entries(cb)) {
+    const id = Number(k);
+    if (v === 'insane' || out[id] !== 'insane') {
+      out[id] = v;
+    }
+  }
+  return out;
+}
+
+function difficultyClearsEqual(
+  a: Record<number, HardClearTier> | undefined,
+  b: Record<number, HardClearTier> | undefined
+): boolean {
+  const ca = sanitizeDifficultyClears(a);
+  const cb = sanitizeDifficultyClears(b);
+  const keys = new Set([...Object.keys(ca), ...Object.keys(cb)]);
+  for (const k of keys) {
+    const id = Number(k);
+    if (ca[id] !== cb[id]) return false;
+  }
+  return true;
+}
+
 function sanitizeCampaignObject(parsed: Partial<CampaignData>): CampaignData {
   const stars = parsed.stars && typeof parsed.stars === 'object' ? { ...parsed.stars } : {};
   const result: CampaignData = {
@@ -157,6 +210,10 @@ function sanitizeCampaignObject(parsed: Partial<CampaignData>): CampaignData {
   const cleanContracts = sanitizeContracts(parsed.contracts);
   if (cleanContracts.length > 0) {
     result.contracts = cleanContracts;
+  }
+  const cleanDiffClears = sanitizeDifficultyClears(parsed.difficultyClears);
+  if (Object.keys(cleanDiffClears).length > 0) {
+    result.difficultyClears = cleanDiffClears;
   }
   return result;
 }
@@ -385,11 +442,66 @@ export function saveAutoWavePref(enabled: boolean, storage?: StorageLike): void 
   }
 }
 
+export function loadDifficultyPref(storage?: StorageLike): DifficultyId {
+  const store = resolveStorage(storage);
+  if (!store) return 'normal';
+  try {
+    const raw = store.getItem(DIFFICULTY_KEY);
+    return raw === 'hard' || raw === 'insane' ? raw : 'normal';
+  } catch (_err) {
+    return 'normal';
+  }
+}
+
+export function saveDifficultyPref(diff: DifficultyId, storage?: StorageLike): void {
+  const store = resolveStorage(storage);
+  if (!store) return;
+  try {
+    store.setItem(DIFFICULTY_KEY, diff === 'hard' || diff === 'insane' ? diff : 'normal');
+  } catch (_err) {
+    // Ignore
+  }
+}
+
+export function loadAbilityLoadout(storage?: StorageLike): AbilityLoadout {
+  const store = resolveStorage(storage);
+  if (!store) return [...DEFAULT_ABILITY_LOADOUT];
+  try {
+    const raw = store.getItem(ABILITY_LOADOUT_KEY);
+    if (!raw) return [...DEFAULT_ABILITY_LOADOUT];
+    return sanitizeAbilityLoadout(JSON.parse(raw));
+  } catch (_err) {
+    return [...DEFAULT_ABILITY_LOADOUT];
+  }
+}
+
+export function saveAbilityLoadout(loadout: AbilityLoadout, storage?: StorageLike): void {
+  const store = resolveStorage(storage);
+  if (!store) return;
+  try {
+    store.setItem(ABILITY_LOADOUT_KEY, JSON.stringify(sanitizeAbilityLoadout(loadout)));
+  } catch (_err) {
+    // Ignore
+  }
+}
+
 // ------------------------------------------------------------------
 // Compact Cloud Codec (Telegram CloudStorage 4096-byte value limit)
 // ------------------------------------------------------------------
 function normalizeGameSpeed(val: unknown): GameSpeed {
   return val === 3 ? 3 : val === 2 ? 2 : 1;
+}
+
+function encodeDifficulty(val: unknown): 1 | 2 | undefined {
+  if (val === 'hard') return 1;
+  if (val === 'insane') return 2;
+  return undefined;
+}
+
+function decodeDifficulty(val: unknown): DifficultyId | undefined {
+  if (val === 1) return 'hard';
+  if (val === 2) return 'insane';
+  return undefined;
 }
 
 export function serializeMissionForCloud(mission: SavedMission): string {
@@ -473,6 +585,23 @@ export function serializeMissionForCloud(mission: SavedMission): string {
     mission.soldTowersCount > 0
   ) {
     compact.sc = Math.round(mission.soldTowersCount);
+  }
+  const df = encodeDifficulty(mission.difficulty);
+  if (df) {
+    compact.df = df;
+  }
+  if (mission.abilities) {
+    const ab = sanitizeAbilityLoadout(mission.abilities);
+    if (ab[0] !== DEFAULT_ABILITY_LOADOUT[0] || ab[1] !== DEFAULT_ABILITY_LOADOUT[1]) {
+      compact.ab = [ABILITY_IDS.indexOf(ab[0]), ABILITY_IDS.indexOf(ab[1])];
+    }
+    if (mission.abilityCooldowns) {
+      const c0 = Math.max(0, Math.round(mission.abilityCooldowns[ab[0]] ?? 0));
+      const c1 = Math.max(0, Math.round(mission.abilityCooldowns[ab[1]] ?? 0));
+      if (c0 > 0 || c1 > 0) {
+        compact.ac = [c0, c1];
+      }
+    }
   }
   let encoded = JSON.stringify(compact);
   if (encoded.length > CLOUD_VALUE_LIMIT) {
@@ -608,6 +737,41 @@ export function deserializeMissionEnvelope(
       if (typeof parsed.sc === 'number' && Number.isFinite(parsed.sc) && parsed.sc >= 0) {
         mission.soldTowersCount = Math.round(parsed.sc);
       }
+      const df = decodeDifficulty(parsed.df);
+      if (df) {
+        mission.difficulty = df;
+      }
+      let decodedLoadout: AbilityLoadout = [...DEFAULT_ABILITY_LOADOUT];
+      if (
+        Array.isArray(parsed.ab) &&
+        parsed.ab.length === 2 &&
+        typeof parsed.ab[0] === 'number' &&
+        typeof parsed.ab[1] === 'number'
+      ) {
+        const a0 = ABILITY_IDS[parsed.ab[0]];
+        const a1 = ABILITY_IDS[parsed.ab[1]];
+        if (isAbilityId(a0) && isAbilityId(a1)) {
+          decodedLoadout = sanitizeAbilityLoadout([a0, a1]);
+          mission.abilities = decodedLoadout;
+        }
+      }
+      if (
+        Array.isArray(parsed.ac) &&
+        parsed.ac.length === 2 &&
+        typeof parsed.ac[0] === 'number' &&
+        typeof parsed.ac[1] === 'number'
+      ) {
+        const cds: Partial<Record<AbilityId, number>> = {};
+        if (Number.isFinite(parsed.ac[0]) && parsed.ac[0] > 0) {
+          cds[decodedLoadout[0]] = Math.max(0, Math.round(parsed.ac[0]));
+        }
+        if (Number.isFinite(parsed.ac[1]) && parsed.ac[1] > 0) {
+          cds[decodedLoadout[1]] = Math.max(0, Math.round(parsed.ac[1]));
+        }
+        if (Object.keys(cds).length > 0) {
+          mission.abilityCooldowns = cds;
+        }
+      }
       return { mission, clearedAt: 0 };
     }
 
@@ -659,7 +823,8 @@ export function mergeCampaignData(
       getSpentStars(local.lab) > 0 ||
       (local.labUpdatedAt ?? 0) > 0 ||
       local.dailyBest !== undefined ||
-      sanitizeContracts(local.contracts).length > 0;
+      sanitizeContracts(local.contracts).length > 0 ||
+      Object.keys(sanitizeDifficultyClears(local.difficultyClears)).length > 0;
     return {
       merged: local,
       pushToCloud: hasLocalProgress || localResetAt > 0,
@@ -678,13 +843,15 @@ export function mergeCampaignData(
         (local.endlessBest || 1) > 1 ||
         getSpentStars(local.lab) > 0 ||
         local.dailyBest !== undefined ||
-        sanitizeContracts(local.contracts).length > 0;
+        sanitizeContracts(local.contracts).length > 0 ||
+        Object.keys(sanitizeDifficultyClears(local.difficultyClears)).length > 0;
       const cloudHasData =
         Object.keys(cloud.stars).length > 0 ||
         (cloud.endlessBest || 1) > 1 ||
         getSpentStars(cloud.lab) > 0 ||
         cloud.dailyBest !== undefined ||
-        sanitizeContracts(cloud.contracts).length > 0;
+        sanitizeContracts(cloud.contracts).length > 0 ||
+        Object.keys(sanitizeDifficultyClears(cloud.difficultyClears)).length > 0;
       return {
         merged: {
           stars: {},
@@ -699,6 +866,7 @@ export function mergeCampaignData(
     if (localHasNewer && !cloudHasNewer) {
       const cleanDaily = sanitizeDailyBest(local.dailyBest);
       const cleanContracts = sanitizeContracts(local.contracts);
+      const cleanDiffClears = sanitizeDifficultyClears(local.difficultyClears);
       return {
         merged: {
           stars: { ...local.stars },
@@ -708,6 +876,7 @@ export function mergeCampaignData(
           ...(local.labUpdatedAt ? { labUpdatedAt: local.labUpdatedAt } : {}),
           ...(cleanDaily ? { dailyBest: cleanDaily } : {}),
           ...(cleanContracts.length > 0 ? { contracts: cleanContracts } : {}),
+          ...(Object.keys(cleanDiffClears).length > 0 ? { difficultyClears: cleanDiffClears } : {}),
         },
         pushToCloud: true,
         writeToLocal: false,
@@ -716,6 +885,7 @@ export function mergeCampaignData(
     if (cloudHasNewer && !localHasNewer) {
       const cleanDaily = sanitizeDailyBest(cloud.dailyBest);
       const cleanContracts = sanitizeContracts(cloud.contracts);
+      const cleanDiffClears = sanitizeDifficultyClears(cloud.difficultyClears);
       return {
         merged: {
           stars: { ...cloud.stars },
@@ -725,6 +895,7 @@ export function mergeCampaignData(
           ...(cloud.labUpdatedAt ? { labUpdatedAt: cloud.labUpdatedAt } : {}),
           ...(cleanDaily ? { dailyBest: cleanDaily } : {}),
           ...(cleanContracts.length > 0 ? { contracts: cleanContracts } : {}),
+          ...(Object.keys(cleanDiffClears).length > 0 ? { difficultyClears: cleanDiffClears } : {}),
         },
         pushToCloud: false,
         writeToLocal: true,
@@ -733,7 +904,7 @@ export function mergeCampaignData(
   }
 
   // Case 4: union-max stars merge across devices; newer labUpdatedAt wins for Command Lab;
-  // dailyBest picks newer date then best stats; contracts union-merge
+  // dailyBest picks newer date then best stats; contracts union-merge; difficultyClears union-max (insane > hard)
   const mergedStars: Record<number, number> = {};
   const allIds = new Set([...Object.keys(local.stars), ...Object.keys(cloud.stars)]);
   for (const k of allIds) {
@@ -774,6 +945,8 @@ export function mergeCampaignData(
   }
 
   const mergedContracts = mergeContracts(local.contracts, cloud.contracts);
+  const mergedDiffClears = mergeDifficultyClears(local.difficultyClears, cloud.difficultyClears);
+  const hasDiffClears = Object.keys(mergedDiffClears).length > 0;
   const mergedUpdated = Math.max(localUpdated, cloudUpdated) || Date.now();
   const merged: CampaignData = {
     stars: mergedStars,
@@ -790,6 +963,9 @@ export function mergeCampaignData(
   if (mergedContracts.length > 0) {
     merged.contracts = mergedContracts;
   }
+  if (hasDiffClears) {
+    merged.difficultyClears = mergedDiffClears;
+  }
 
   const writeToLocal =
     !starsEqual(mergedStars, local.stars) ||
@@ -797,24 +973,28 @@ export function mergeCampaignData(
     (hasAnyLab && (!labEqual(mergedLab, local.lab) || (chosenLabTs > 0 && chosenLabTs !== localLabTs))) ||
     !dailyBestEqual(mergedDaily, localDaily) ||
     !contractsEqual(mergedContracts, local.contracts) ||
+    !difficultyClearsEqual(mergedDiffClears, local.difficultyClears) ||
     (Boolean(local.resetAt) &&
       (Object.keys(mergedStars).length > 0 ||
         mergedBest > 1 ||
         getSpentStars(mergedLab) > 0 ||
         mergedDaily !== undefined ||
-        mergedContracts.length > 0));
+        mergedContracts.length > 0 ||
+        hasDiffClears));
   const pushToCloud =
     !starsEqual(mergedStars, cloud.stars) ||
     mergedBest !== (cloud.endlessBest || 1) ||
     (hasAnyLab && (!labEqual(mergedLab, cloud.lab) || (chosenLabTs > 0 && chosenLabTs !== cloudLabTs))) ||
     !dailyBestEqual(mergedDaily, cloudDaily) ||
     !contractsEqual(mergedContracts, cloud.contracts) ||
+    !difficultyClearsEqual(mergedDiffClears, cloud.difficultyClears) ||
     (Boolean(cloud.resetAt) &&
       (Object.keys(mergedStars).length > 0 ||
         mergedBest > 1 ||
         getSpentStars(mergedLab) > 0 ||
         mergedDaily !== undefined ||
-        mergedContracts.length > 0));
+        mergedContracts.length > 0 ||
+        hasDiffClears));
 
   return { merged, pushToCloud, writeToLocal };
 }
@@ -943,6 +1123,7 @@ export interface ProgressStore {
   readonly status: CloudSyncState;
   loadCampaign(): CampaignData;
   saveStar(sectorId: number, starsEarned: number): void;
+  saveDifficultyClear(sectorId: number, difficulty: DifficultyId): void;
   saveEndlessBest(wave: number): void;
   saveDailyBest(record: DailyBestRecord): boolean;
   unlockContracts(ids: readonly ContractId[]): ContractId[];
@@ -1071,6 +1252,22 @@ export function createProgressStore(options: ProgressStoreOptions = {}): Progres
         campaignEpoch += 1;
         enqueueCampaign(JSON.stringify(data));
       }
+    },
+
+    saveDifficultyClear(sectorId: number, difficulty: DifficultyId): void {
+      if (!sectorId || sectorId <= 0 || sectorId > 10 || difficulty === 'normal') return;
+      const data = loadCampaignData(storage);
+      const clears = sanitizeDifficultyClears(data.difficultyClears);
+      const prev = clears[sectorId];
+      if (prev === 'insane' || prev === difficulty) return;
+      clears[sectorId] = difficulty;
+      data.difficultyClears = clears;
+      data.updatedAt = now();
+      delete data.resetAt;
+      writeLocalCampaign(data);
+      clearMetaResetIfNeeded();
+      campaignEpoch += 1;
+      enqueueCampaign(JSON.stringify(data));
     },
 
     saveEndlessBest(wave: number): void {

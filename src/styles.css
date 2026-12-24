@@ -3083,7 +3083,7 @@ html.tg-fullscreen .menu-emblem svg {
 /* Contract unlocked toast */
 .contract-toast {
   position: absolute;
-  top: calc(10px + var(--safe-top) + var(--content-top));
+  top: calc(10px + var(--safe-top));
   left: 50%;
   transform: translateX(-50%) translateY(-14px);
   z-index: 90;
@@ -3359,6 +3359,534 @@ html.tg-fullscreen .menu-emblem svg {
   #menu-endless-best {
     white-space: nowrap;
     font-size: 9.5px;
+  }
+}
+
+/* ==================================================================
+   v2.9 Sprint 4A: Difficulty, Orbital Modules, Desktop CrazyGames Layout
+   ================================================================== */
+
+#play-workspace {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+}
+
+#play-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+#desktop-sidebar {
+  display: none;
+}
+
+.hud-shield-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 5px;
+  margin-left: 2px;
+  border-radius: 3px;
+  background: rgba(34, 211, 238, 0.18);
+  border: 1px solid rgba(103, 232, 249, 0.65);
+  color: #a5f3fc;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+/* 2-slot Orbital Module Bar in bottom dock */
+.ability-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.ability-btn {
+  min-height: 36px;
+  padding: 0 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: linear-gradient(180deg, #1b242f 0%, #11161d 100%);
+  box-shadow: var(--bevel-top), var(--bevel-bottom);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.ability-btn-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.ability-btn-icon {
+  font-size: 13px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.ability-btn-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ability-btn.is-ready {
+  border-color: var(--ability-accent, #38bdf8);
+  background: linear-gradient(180deg, #243040 0%, #141c26 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 0 8px rgba(56, 189, 248, 0.22);
+}
+
+.ability-btn.is-active {
+  border-color: #fde047;
+  background: linear-gradient(180deg, #3a2e14 0%, #1d160a 100%);
+  color: #fef08a;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.35);
+}
+
+.ability-btn:disabled {
+  opacity: 0.58;
+  box-shadow: none;
+}
+
+.hotkey-hint {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px solid #475569;
+  background: #090d11;
+  color: #cbd5e1;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+/* Stunned turret indicator pill in inspector */
+.buff-pill.stunned {
+  color: #fecaca;
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(248, 113, 113, 0.72);
+}
+
+/* Sector screen Difficulty + Orbital Loadout bar */
+.sector-loadout-bar {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px calc(14px + var(--safe-right)) 9px calc(14px + var(--safe-left));
+  border-bottom: 1px solid var(--border-subtle);
+  background: #0d1218;
+}
+
+.loadout-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.loadout-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.loadout-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+}
+
+.loadout-desc {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #fbbf24;
+  min-width: 0;
+}
+
+.difficulty-selector {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.diff-btn {
+  min-height: 30px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background: #141a22;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.diff-btn.active[data-diff='normal'] {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: #f59e0b;
+  color: #fde68a;
+}
+
+.diff-btn.active[data-diff='hard'] {
+  background: rgba(249, 115, 22, 0.22);
+  border-color: #fb923c;
+  color: #ffedd5;
+}
+
+.diff-btn.active[data-diff='insane'] {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: #f87171;
+  color: #fecaca;
+}
+
+.ability-selector {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ability-chip {
+  min-height: 34px;
+  padding: 4px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background: #141a22;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  min-width: 0;
+  text-align: left;
+}
+
+.ability-chip-left {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ability-chip-icon {
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.ability-chip-name {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ability-chip-cd {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.ability-chip.equipped {
+  color: var(--text-primary);
+  background: #1b2430;
+  border-color: var(--chip-accent, #38bdf8);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.ability-slot-badge {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--chip-accent, #38bdf8);
+  color: #090d11;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+
+/* Difficulty Clear Badge on Sector Cards */
+.sector-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.diff-clear-badge {
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+  text-transform: uppercase;
+}
+
+.diff-clear-badge.hard {
+  background: rgba(249, 115, 22, 0.22);
+  border: 1px solid rgba(251, 146, 60, 0.7);
+  color: #fdba74;
+}
+
+.diff-clear-badge.insane {
+  background: rgba(239, 68, 68, 0.26);
+  border: 1px solid rgba(248, 113, 113, 0.8);
+  color: #fecaca;
+}
+
+/* Compact mobile adjustments */
+@media (max-width: 380px) {
+  .ability-btn {
+    min-height: 32px;
+    padding: 0 6px;
+    font-size: 9.5px;
+  }
+
+  .sector-loadout-bar {
+    padding: 7px calc(10px + var(--safe-right)) 7px calc(10px + var(--safe-left));
+    gap: 6px;
+  }
+
+  .diff-btn {
+    font-size: 9px;
+    min-height: 28px;
+  }
+
+  .ability-chip {
+    min-height: 30px;
+    padding: 3px 5px;
+  }
+
+  .ability-chip-name {
+    font-size: 9px;
+  }
+}
+
+/* ==================================================================
+   Desktop Tactical Layout (>= 960px, CrazyGames / PC Web)
+   ================================================================== */
+@media (min-width: 960px) {
+  #app-shell {
+    max-width: 1080px;
+    width: 100%;
+  }
+
+  #play-main {
+    flex: 1 1 auto;
+  }
+
+  #inspector-slot-mobile {
+    display: none;
+  }
+
+  #btn-recipes {
+    display: none;
+  }
+
+  .hotkey-hint {
+    display: inline-flex;
+  }
+
+  .ability-btn {
+    min-height: 40px;
+    padding: 0 11px;
+    font-size: 11px;
+  }
+
+  #desktop-sidebar {
+    display: flex;
+    flex-direction: column;
+    width: 330px;
+    flex-shrink: 0;
+    border-left: 1px solid var(--border-strong);
+    background: linear-gradient(180deg, #11161d 0%, #090d11 100%);
+    padding: 10px 12px;
+    gap: 10px;
+    overflow: hidden;
+  }
+
+  .sidebar-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .sidebar-heading-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .sidebar-heading {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+  }
+
+  .sidebar-fusions-section {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sidebar-fusions-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-right: 2px;
+  }
+
+  .sidebar-fusions-list .recipe-row {
+    padding: 8px 9px;
+    gap: 8px;
+  }
+
+  .sidebar-fusions-list .recipe-name-line {
+    font-size: 12px;
+  }
+
+  .sidebar-fusions-list .recipe-formula,
+  .sidebar-fusions-list .recipe-desc {
+    font-size: 10px;
+  }
+
+  .sidebar-fusions-list .btn-fuse {
+    min-width: 58px;
+    min-height: 32px;
+    padding: 0 8px;
+    font-size: 10px;
+  }
+
+  .sidebar-directives-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    max-height: 92px;
+    overflow-y: auto;
+  }
+
+  .sidebar-dir-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 7px;
+    border-radius: 3px;
+    border: 1px solid var(--border-subtle);
+    border-left: 3px solid #a78bfa;
+    background: #141a22;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+
+  .sidebar-dir-empty {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .sidebar-hotkeys {
+    flex-shrink: 0;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-subtle);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    line-height: 1.35;
+    color: var(--text-muted);
+    text-align: center;
+  }
+
+  /* Centered Main Menu on Desktop */
+  #menu-screen > * {
+    max-width: 480px;
+    width: 100%;
+    margin-inline: auto;
+  }
+
+  #menu-screen::before {
+    max-width: none;
+    width: auto;
+    margin: -12px calc(-18px - var(--safe-right)) 10px calc(-18px - var(--safe-left));
+  }
+
+  /* Horizontal Loadout Bar + 2-column Sector Grid on Desktop */
+  .sector-loadout-bar {
+    flex-direction: row;
+    align-items: stretch;
+    gap: 18px;
+  }
+
+  .sector-loadout-bar .loadout-group:first-child {
+    flex: 0 0 320px;
+  }
+
+  .sector-loadout-bar .loadout-group:last-child {
+    flex: 1 1 auto;
+  }
+
+  .ability-selector {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  #sector-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    align-content: start;
+  }
+
+  .daily-sector-card,
+  .sector-contracts-bar {
+    grid-column: 1 / -1;
   }
 }
 

@@ -1,26 +1,50 @@
 import {
+  AEGIS_DURATION_SEC,
+  AEGIS_SHIELD_CHARGES,
+  OVERCLOCK_DURATION_SEC,
+  absorbLifeLossWithAegis,
+  canActivateAbility,
+  createZeroAbilityCooldowns,
+  getAbilityCooldown,
+  getOverclockRateMul,
+  getSupplyDropGold,
+  sanitizeAbilityLoadout,
+  selectAbilityInLoadout,
+} from './abilities.ts';
+import {
   TOWER_DEFS,
+  applyFreezeToEnemy,
   applyFusion,
+  applySlowToEnemy,
+  BOSS_PHASE2_ESCORT_COUNT,
+  BOSS_PHASE2_SURGE_MUL,
   ENEMY_BASE_STATS,
   buildWaveQueue,
   calculateStars,
   canAutoStartWave,
   canCallWaveEarly,
   canTargetEnemy,
+  computeDirectDamage,
   computeEarlyWaveBonus,
+  computeWaveClearGold,
   EMP_BASE_DMG,
   EMP_FREEZE_SEC,
   POWER_NODE_RATE_MUL,
   TARGET_PRIORITIES,
   getAdjacencyBuffs,
+  getHpScale,
   getMvpTower,
+  getSectorSpeedScale,
+  getStartingMaxLives,
   getTowerSellValue,
   getTowerStats,
   getWaveMutator,
+  isDifficultyId,
   isPowerNode,
   nextGameSpeed,
   nextTargetPriority,
   recordTowerDamage,
+  triggerBossPhase2IfReady,
   undoLastDraftPod,
   isAirWave,
 } from './config.ts';
@@ -43,7 +67,6 @@ import { initLang, onLangChange, t as tr, toggleLang, towerShort, type TKey } fr
 import {
   computeLabBonuses,
   getAvailableStars,
-  getEffectiveEmpCooldown,
   getEffectiveWallRemoveCost,
   getSpentStars,
   type LabBonuses,
@@ -53,9 +76,13 @@ import { createCanvasLayout, renderCanvas, resizeCanvas, screenToGrid } from './
 import { createAudioController } from './audio.ts';
 import {
   createProgressStore,
+  loadAbilityLoadout,
   loadAutoWavePref,
+  loadDifficultyPref,
   loadTutorialDone,
+  saveAbilityLoadout,
   saveAutoWavePref,
+  saveDifficultyPref,
   saveTutorialDone,
   type CloudSyncState,
 } from './storage.ts';
@@ -78,8 +105,11 @@ import {
   PODS_PER_DRAFT,
   ROWS,
   SPAWN,
+  type AbilityId,
+  type AbilityLoadout,
   type BaseElement,
   type ContractId,
+  type DifficultyId,
   type DirectiveId,
   type Enemy,
   type EnemySpec,
@@ -111,6 +141,7 @@ import {
   renderMenuScreen,
   renderRecipesDrawer,
   renderSectorScreen,
+  syncDesktopInspectorHost,
   updateCloudSyncUI,
   updateGameOverModalUI,
   updateHUD,
@@ -131,6 +162,12 @@ declare global {
         screen: GameScreen;
         sectorId: number;
         dailyDate?: string;
+        difficulty: DifficultyId;
+        abilities: AbilityLoadout;
+        abilityCooldowns: Record<AbilityId, number>;
+        overclockTimer: number;
+        aegisShieldCharges: number;
+        aegisShieldTimer: number;
         phase: GameState['phase'];
         wave: number;
         lives: number;
@@ -256,10 +293,19 @@ export function bootGame(): void {
     f.maxLife = 0.65;
   }
 
+  let selectedDifficulty: DifficultyId = loadDifficultyPref();
+  let selectedAbilities: AbilityLoadout = loadAbilityLoadout();
+
   const state: GameState = {
     screen: 'title',
     sectorId: 1,
     dailyDate: undefined,
+    difficulty: selectedDifficulty,
+    abilities: [...selectedAbilities],
+    abilityCooldowns: createZeroAbilityCooldowns(),
+    overclockTimer: 0,
+    aegisShieldCharges: 0,
+    aegisShieldTimer: 0,
     phase: 'BUILD_DRAFT',
     wave: 1,
     lives: MAX_LIVES,
@@ -365,7 +411,7 @@ export function bootGame(): void {
       const fresh = progress.loadCampaign();
       const saved = progress.loadMission();
       renderMenuScreen(dom, fresh, saved);
-      renderSectorScreen(dom, fresh, saved);
+      renderSectorScreen(dom, fresh, saved, false, selectedDifficulty, selectedAbilities);
       if (dom.contractsModal.classList.contains('visible')) {
         renderContractsModal(dom, fresh);
       }
@@ -510,7 +556,7 @@ export function bootGame(): void {
         const campaign = progress.loadCampaign();
         const saved = progress.loadMission();
         renderMenuScreen(dom, campaign, saved);
-        renderSectorScreen(dom, campaign, saved);
+        renderSectorScreen(dom, campaign, saved, false, selectedDifficulty, selectedAbilities);
         if (dom.labModal.classList.contains('visible')) {
           renderLabModal(dom, campaign);
         }
@@ -527,7 +573,14 @@ export function bootGame(): void {
     if (nextScreen === 'title') {
       renderMenuScreen(dom, progress.loadCampaign(), progress.loadMission());
     } else if (nextScreen === 'sectors') {
-      renderSectorScreen(dom, progress.loadCampaign(), progress.loadMission(), highlightDailyOnce);
+      renderSectorScreen(
+        dom,
+        progress.loadCampaign(),
+        progress.loadMission(),
+        highlightDailyOnce,
+        selectedDifficulty,
+        selectedAbilities
+      );
       if (highlightDailyOnce) {
         highlightDailyOnce = false;
         requestAnimationFrame(() => {
@@ -554,6 +607,12 @@ export function bootGame(): void {
     const payload: SavedMission = {
       sectorId: state.sectorId,
       dailyDate: state.sectorId === DAILY_SECTOR_ID ? state.dailyDate : undefined,
+      difficulty: state.difficulty,
+      abilities: [...state.abilities],
+      abilityCooldowns: {
+        [state.abilities[0]]: Math.max(0, Math.ceil(state.abilityCooldowns[state.abilities[0]] ?? 0)),
+        [state.abilities[1]]: Math.max(0, Math.ceil(state.abilityCooldowns[state.abilities[1]] ?? 0)),
+      },
       phase: state.phase,
       wave: state.wave,
       lives: state.lives,
@@ -594,9 +653,15 @@ export function bootGame(): void {
     const bonuses = getLabBonuses();
     state.sectorId = sec.id;
     state.dailyDate = dailyDate;
+    state.difficulty = selectedDifficulty;
+    state.abilities = [...selectedAbilities];
+    state.abilityCooldowns = createZeroAbilityCooldowns();
+    state.overclockTimer = 0;
+    state.aegisShieldCharges = 0;
+    state.aegisShieldTimer = 0;
     state.phase = 'BUILD_DRAFT';
     state.wave = 1;
-    state.maxLives = MAX_LIVES + bonuses.maxLivesBonus;
+    state.maxLives = getStartingMaxLives(state.difficulty, bonuses.maxLivesBonus);
     state.lives = state.maxLives;
     state.gold = sec.startGold + bonuses.startingGoldBonus;
     state.kills = 0;
@@ -629,7 +694,6 @@ export function bootGame(): void {
     state.spawnTimer = 0;
     state.projectiles = [];
     state.effects = [];
-    state.empCooldown = 0;
     closeDrawer();
     closeDirectiveModal();
     closeDirectivesListModal();
@@ -647,6 +711,21 @@ export function bootGame(): void {
     state.sectorId = typeof saved.sectorId === 'number' ? saved.sectorId : 1;
     state.dailyDate =
       state.sectorId === DAILY_SECTOR_ID ? saved.dailyDate || getUtcDateString() : undefined;
+    state.difficulty = isDifficultyId(saved.difficulty) ? saved.difficulty : 'normal';
+    state.abilities = sanitizeAbilityLoadout(saved.abilities);
+    const restoredCds = createZeroAbilityCooldowns();
+    if (saved.abilityCooldowns && typeof saved.abilityCooldowns === 'object') {
+      for (const abId of state.abilities) {
+        const raw = saved.abilityCooldowns[abId];
+        if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+          restoredCds[abId] = Math.min(120, raw);
+        }
+      }
+    }
+    state.abilityCooldowns = restoredCds;
+    state.overclockTimer = 0;
+    state.aegisShieldCharges = 0;
+    state.aegisShieldTimer = 0;
     state.phase = saved.phase || 'BUILD_DRAFT';
     state.wave = saved.wave || 1;
     state.maxLives =
@@ -713,7 +792,6 @@ export function bootGame(): void {
     state.spawnTimer = 0;
     state.projectiles = [];
     state.effects = [];
-    state.empCooldown = 0;
     closeDrawer();
     closeDirectivesListModal();
     closeContractsModal();
@@ -907,33 +985,101 @@ export function bootGame(): void {
     updateUI();
   }
 
-  function handleEmpPulse(): void {
-    if (state.phase !== 'WAVE_COMBAT') return;
-    if ((state.empCooldown ?? 0) > 0) return;
-    if (!state.enemies.some((e) => !e.dead)) return;
+  function handleActivateAbilitySlot(slotIdx: 0 | 1): void {
+    if (
+      state.screen !== 'playing' ||
+      dom.codexModal.classList.contains('visible') ||
+      dom.settingsModal.classList.contains('visible') ||
+      dom.labModal.classList.contains('visible') ||
+      dom.contractsModal.classList.contains('visible') ||
+      dom.directiveModal.classList.contains('visible') ||
+      dom.directivesListModal.classList.contains('visible')
+    ) {
+      return;
+    }
+    const id = state.abilities[slotIdx];
+    const aliveEnemies = state.enemies.filter((e) => !e.dead).length;
+    if (
+      !canActivateAbility({
+        id,
+        phase: state.phase,
+        cooldown: state.abilityCooldowns[id] ?? 0,
+        aliveEnemies,
+      })
+    ) {
+      return;
+    }
     const bonuses = getLabBonuses();
     const dirMods = getDirectiveMods();
-    state.empCooldown = getEffectiveEmpCooldown(bonuses);
-    triggerScreenShake(3.2, 0.22);
-    state.effects.push({
-      type: 'ring',
-      x: COLS / 2,
-      y: ROWS / 2,
-      maxRadius: Math.hypot(COLS / 2, ROWS / 2),
-      color: '#38bdf8',
-      life: 0.45,
-      maxLife: 0.45,
-    });
-    for (let i = 0; i < state.enemies.length; i++) {
-      const e = state.enemies[i];
-      if (e.dead) continue;
-      e.freezeTimer = Math.max(e.freezeTimer, EMP_FREEZE_SEC + dirMods.empFreezeBonusSec);
-      damageEnemy(e, EMP_BASE_DMG + state.wave * 2, '#38bdf8');
-      spawnParticles(e.x, e.y, '#38bdf8', 5, 2.2);
+    state.abilityCooldowns[id] = getAbilityCooldown(id, bonuses);
+
+    if (id === 'emp') {
+      triggerScreenShake(3.2, 0.22);
+      state.effects.push({
+        type: 'ring',
+        x: COLS / 2,
+        y: ROWS / 2,
+        maxRadius: Math.hypot(COLS / 2, ROWS / 2),
+        color: '#38bdf8',
+        life: 0.45,
+        maxLife: 0.45,
+      });
+      const initialCount = state.enemies.length;
+      for (let i = 0; i < initialCount; i++) {
+        const e = state.enemies[i];
+        if (e.dead) continue;
+        const froze = applyFreezeToEnemy(e, EMP_FREEZE_SEC + dirMods.empFreezeBonusSec);
+        if (!froze && e.kind === 'boss') {
+          spawnFloatingText(e.x, e.y - 0.52, tr('float.resist'), '#7dd3fc');
+        }
+        damageEnemy(e, EMP_BASE_DMG + state.wave * 2, '#38bdf8');
+        spawnParticles(e.x, e.y, '#38bdf8', 5, 2.2);
+      }
+      spawnFloatingText(COLS / 2, ROWS / 2, tr('emp.pulse'), '#38bdf8');
+      haptic('medium');
+      audio.sfxEmp();
+    } else if (id === 'overclock') {
+      state.overclockTimer = OVERCLOCK_DURATION_SEC;
+      for (let i = 0; i < state.towers.length; i++) {
+        const t = state.towers[i];
+        if (!t.isTemp) {
+          spawnParticles(t.c + 0.5, t.r + 0.5, '#facc15', 5, 1.8);
+        }
+      }
+      spawnFloatingText(COLS / 2, ROWS / 2, tr('float.overclock'), '#facc15');
+      haptic('medium');
+      audio.sfxOverclock();
+    } else if (id === 'supply_drop') {
+      const dropGold = getSupplyDropGold(state.phase);
+      state.gold += dropGold;
+      spawnParticles(COLS / 2, ROWS / 2, '#fbbf24', 14, 2.8);
+      spawnFloatingText(COLS / 2, ROWS / 2 - 0.4, tr('float.supplyDrop', { n: dropGold }), '#fbbf24');
+      haptic('medium');
+      audio.sfxSupplyDrop();
+      if (state.phase !== 'WAVE_COMBAT') {
+        saveMissionState();
+      }
+    } else if (id === 'aegis_pulse') {
+      state.aegisShieldCharges = AEGIS_SHIELD_CHARGES;
+      state.aegisShieldTimer = AEGIS_DURATION_SEC;
+      state.effects.push({
+        type: 'ring',
+        x: EXIT.c + 0.5,
+        y: EXIT.r + 0.5,
+        maxRadius: 2.6,
+        color: '#22d3ee',
+        life: 0.45,
+        maxLife: 0.45,
+      });
+      spawnFloatingText(
+        EXIT.c + 0.5,
+        EXIT.r - 0.3,
+        tr('float.aegis', { n: AEGIS_SHIELD_CHARGES }),
+        '#22d3ee'
+      );
+      haptic('medium');
+      audio.sfxAegis();
     }
-    spawnFloatingText(COLS / 2, ROWS / 2, tr('emp.pulse'), '#38bdf8');
-    haptic('medium');
-    audio.sfxEmp();
     updateUI();
   }
 
@@ -987,7 +1133,7 @@ export function bootGame(): void {
     state.pendingDirectives = [];
     closeDirectiveModal();
     if (id === 'emp_surge') {
-      state.empCooldown = 0;
+      state.abilityCooldowns.emp = 0;
       spawnFloatingText(COLS / 2, ROWS / 2, tr('emp.ready'), '#7dd3fc');
     } else if (id === 'field_repair') {
       const healed = Math.min(state.maxLives - state.lives, 3);
@@ -1024,7 +1170,7 @@ export function bootGame(): void {
     state.earlyCalls += 1;
     if (sec.id === 0) progress.saveEndlessBest(state.wave);
     state.wave += 1;
-    state.spawnQueue.push(...buildWaveQueue(state.wave, state.sectorId));
+    state.spawnQueue.push(...buildWaveQueue(state.wave, state.sectorId, state.difficulty));
     if (state.spawnTimer <= 0) state.spawnTimer = 0.25;
     const isBoss = sec.id !== 0 ? state.wave === sec.totalWaves : state.wave % 5 === 0;
     const isAir = isAirWave(state.wave, state.sectorId);
@@ -1044,7 +1190,7 @@ export function bootGame(): void {
     state.autoWaveCancelled = false;
     state.phase = 'WAVE_COMBAT';
     state.previewCell = null;
-    state.spawnQueue = buildWaveQueue(state.wave, state.sectorId);
+    state.spawnQueue = buildWaveQueue(state.wave, state.sectorId, state.difficulty);
     state.spawnTimer = 0.25;
     const sec = getSectorConfig(state.sectorId, state.dailyDate);
     const isBoss = sec.id !== 0 ? state.wave === sec.totalWaves : state.wave % 5 === 0;
@@ -1163,16 +1309,73 @@ export function bootGame(): void {
       hitFlash: 0,
       dead: false,
       armor: spec.armor ?? 0,
+      armorPct: spec.armorPct ?? 0,
       regen: spec.regen ?? 0,
       heal: spec.heal ?? 0,
       splits: spec.splits ?? 0,
       splitHp: spec.splitHp ?? 0,
+      phase2Triggered: false,
+      enrageTimer: 0,
     };
     if (spec.kind === 'boss') {
       haptic('warning');
     }
     if (pendingSpawns) pendingSpawns.push(enemy);
     else state.enemies.push(enemy);
+  }
+
+  function checkBossPhase2(enemy: Enemy): void {
+    const stunned = triggerBossPhase2IfReady(enemy, state.towers);
+    if (!stunned) return;
+    state.effects.push({
+      type: 'ring',
+      x: enemy.x,
+      y: enemy.y,
+      maxRadius: 2.8,
+      color: '#ef4444',
+      life: 0.45,
+      maxLife: 0.45,
+    });
+    for (const tw of stunned) {
+      state.effects.push({
+        type: 'lightning',
+        points: [
+          { x: enemy.x, y: enemy.y },
+          { x: tw.c + 0.5, y: tw.r + 0.5 },
+        ],
+        color: '#f87171',
+        life: 0.35,
+        maxLife: 0.35,
+      });
+      spawnFloatingText(tw.c + 0.5, tw.r + 0.1, tr('float.offline'), '#f87171');
+      spawnParticles(tw.c + 0.5, tw.r + 0.5, '#f87171', 8, 2.2);
+    }
+    triggerScreenShake(3.8, 0.28);
+    haptic('warning');
+    audio.sfxBossPhase2();
+    spawnFloatingText(enemy.x, enemy.y - 0.55, tr('float.bossPhase2'), '#ef4444');
+    const baseSwarm = ENEMY_BASE_STATS.swarm;
+    const hpScale = getHpScale(state.wave, state.sectorId, state.difficulty);
+    const speedScale = getSectorSpeedScale(state.sectorId, state.difficulty);
+    for (let k = 0; k < BOSS_PHASE2_ESCORT_COUNT; k++) {
+      const jitter = (k - (BOSS_PHASE2_ESCORT_COUNT - 1) / 2) * 0.24;
+      spawnEnemy(
+        {
+          kind: 'swarm',
+          hp: Math.max(10, Math.round(baseSwarm.hp * hpScale)),
+          speed: +(baseSwarm.speed * speedScale * 1.15).toFixed(2),
+          reward: Math.max(1, Math.round(baseSwarm.reward * 0.6)),
+          lifeCost: baseSwarm.lifeCost,
+          radius: baseSwarm.radius,
+          interval: 0,
+        },
+        {
+          x: Math.max(0.3, Math.min(COLS - 0.3, enemy.x + Math.cos(enemy.heading + Math.PI / 2) * jitter)),
+          y: Math.max(0.3, Math.min(ROWS - 0.3, enemy.y + Math.sin(enemy.heading + Math.PI / 2) * jitter)),
+          heading: enemy.heading,
+        }
+      );
+    }
   }
 
   /** Single place that handles every enemy death caused by damage (direct hit or burn). */
@@ -1202,13 +1405,14 @@ export function bootGame(): void {
     spawnFloatingText(enemy.x, enemy.y - textYOffset, `+${enemy.reward}${tr('unit.gold')}`, '#fbbf24');
     if (enemy.splits > 0) {
       const base = ENEMY_BASE_STATS.swarm;
+      const speedScale = getSectorSpeedScale(state.sectorId, state.difficulty);
       for (let k = 0; k < enemy.splits; k++) {
         const jitter = (k - (enemy.splits - 1) / 2) * 0.18;
         spawnEnemy(
           {
             kind: 'swarm',
             hp: enemy.splitHp,
-            speed: base.speed,
+            speed: +(base.speed * speedScale).toFixed(2),
             reward: 1,
             lifeCost: base.lifeCost,
             radius: base.radius,
@@ -1237,7 +1441,7 @@ export function bootGame(): void {
       effDmg *= dirMods.airDamageMul;
     }
     const prevHp = Math.max(0, enemy.hp);
-    const actual = Math.max(1, Math.round(effDmg - enemy.armor));
+    const actual = computeDirectDamage(effDmg, enemy.armor, enemy.armorPct);
     const dealt = Math.min(prevHp, actual);
     enemy.hp -= actual;
     enemy.hitFlash = 0.08;
@@ -1246,21 +1450,24 @@ export function bootGame(): void {
     if (sourceTower) {
       recordTowerDamage(sourceTower, dealt, killed);
     }
-    spawnFloatingText(enemy.x, enemy.y - 0.22, `-${actual}`, enemy.armor > 0 ? '#94a3b8' : color || '#f8fafc');
+    const armored = enemy.armor > 0 || enemy.armorPct > 0;
+    spawnFloatingText(enemy.x, enemy.y - 0.22, `-${actual}`, armored ? '#94a3b8' : color || '#f8fafc');
     if (killed) killEnemy(enemy, '#84cc16', 0.45);
+    else checkBossPhase2(enemy);
   }
 
   function applyTowerEffects(towerStats: TowerStats, target: Enemy, sourceTower?: Tower): void {
     const dirMods = getDirectiveMods();
     if (towerStats.slow > 0) {
-      if (towerStats.slow >= target.slowFactor || target.slowTimer <= 0) {
-        target.slowFactor = towerStats.slow;
-      }
-      target.slowTimer = Math.max(target.slowTimer, towerStats.slowDur);
+      applySlowToEnemy(target, towerStats.slow, towerStats.slowDur);
     }
     if (towerStats.freezeChance > 0 && Math.random() < towerStats.freezeChance) {
-      target.freezeTimer = Math.max(target.freezeTimer, 0.85);
-      spawnFloatingText(target.x, target.y - 0.35, tr('float.stun'), '#38bdf8');
+      const froze = applyFreezeToEnemy(target, 0.85);
+      if (froze) {
+        spawnFloatingText(target.x, target.y - 0.35, tr('float.stun'), '#38bdf8');
+      } else if (target.kind === 'boss') {
+        spawnFloatingText(target.x, target.y - 0.45, tr('float.resist'), '#7dd3fc');
+      }
     }
     if (towerStats.burn > 0) {
       const burnDps = towerStats.burn * dirMods.burnDpsMul;
@@ -1456,6 +1663,9 @@ export function bootGame(): void {
       });
     } else if (sec.id > 0) {
       progress.saveStar(sec.id, stars);
+      if (state.difficulty !== 'normal') {
+        progress.saveDifficultyClear(sec.id, state.difficulty);
+      }
     }
     checkContracts('victory', stars);
     updateVictoryModalUI(dom, sec, stars, state.lives, state.kills, state);
@@ -1526,6 +1736,11 @@ export function bootGame(): void {
           killEnemy(e, '#f97316', 0.35);
           continue;
         }
+        checkBossPhase2(e);
+      }
+
+      if ((e.enrageTimer ?? 0) > 0) {
+        e.enrageTimer = Math.max(0, (e.enrageTimer ?? 0) - simDt);
       }
 
       if (e.regen > 0 && e.hp < e.maxHp) {
@@ -1552,7 +1767,8 @@ export function bootGame(): void {
         continue;
       }
 
-      const effSpeed = e.speed * (1 - e.slowFactor);
+      const enrageMul = (e.enrageTimer ?? 0) > 0 ? BOSS_PHASE2_SURGE_MUL : 1;
+      const effSpeed = e.speed * (1 - e.slowFactor) * enrageMul;
       const curC = Math.max(0, Math.min(COLS - 1, Math.floor(e.x)));
       const curR = Math.max(0, Math.min(ROWS - 1, Math.floor(e.y)));
       const curD = state.distField ? state.distField[curR][curC] : Infinity;
@@ -1613,10 +1829,33 @@ export function bootGame(): void {
 
       if (Math.hypot(e.x - (EXIT.c + 0.5), e.y - (EXIT.r + 0.5)) < 0.22) {
         e.dead = true;
-        state.lives = Math.max(0, state.lives - e.lifeCost);
-        lifeLost = true;
-        spawnParticles(EXIT.c + 0.5, EXIT.r + 0.5, '#ef4444', 14, 3.0);
-        spawnFloatingText(EXIT.c + 0.5, EXIT.r + 0.2, tr('float.life', { n: e.lifeCost }), '#f87171');
+        const shieldRes = absorbLifeLossWithAegis(
+          e.lifeCost,
+          state.aegisShieldCharges,
+          state.aegisShieldTimer
+        );
+        if (shieldRes.absorbed > 0) {
+          state.aegisShieldCharges = shieldRes.nextShieldCharges;
+          spawnParticles(EXIT.c + 0.5, EXIT.r + 0.5, '#22d3ee', 12, 2.6);
+          spawnFloatingText(
+            EXIT.c + 0.5,
+            EXIT.r - 0.15,
+            tr('float.shieldAbsorb', { n: shieldRes.absorbed }),
+            '#22d3ee'
+          );
+          updateUI();
+        }
+        if (shieldRes.remainingLifeLoss > 0) {
+          state.lives = Math.max(0, state.lives - shieldRes.remainingLifeLoss);
+          lifeLost = true;
+          spawnParticles(EXIT.c + 0.5, EXIT.r + 0.5, '#ef4444', 14, 3.0);
+          spawnFloatingText(
+            EXIT.c + 0.5,
+            EXIT.r + 0.2,
+            tr('float.life', { n: shieldRes.remainingLifeLoss }),
+            '#f87171'
+          );
+        }
       }
     }
 
@@ -1631,13 +1870,36 @@ export function bootGame(): void {
       }
     }
 
-    if ((state.empCooldown ?? 0) > 0) {
-      const prevEmpSec = Math.ceil(state.empCooldown ?? 0);
-      state.empCooldown = Math.max(0, (state.empCooldown ?? 0) - simDt);
-      if (Math.ceil(state.empCooldown) !== prevEmpSec) {
-        updateUI();
+    let hudTimerChanged = false;
+    const abKeys: AbilityId[] = ['emp', 'overclock', 'supply_drop', 'aegis_pulse'];
+    for (let i = 0; i < abKeys.length; i++) {
+      const k = abKeys[i];
+      if (state.abilityCooldowns[k] > 0) {
+        const prevSec = Math.ceil(state.abilityCooldowns[k]);
+        state.abilityCooldowns[k] = Math.max(0, state.abilityCooldowns[k] - simDt);
+        if (Math.ceil(state.abilityCooldowns[k]) !== prevSec) hudTimerChanged = true;
       }
     }
+    if (state.overclockTimer > 0) {
+      const prevSec = Math.ceil(state.overclockTimer);
+      state.overclockTimer = Math.max(0, state.overclockTimer - simDt);
+      if (Math.ceil(state.overclockTimer) !== prevSec) hudTimerChanged = true;
+    }
+    if (state.aegisShieldTimer > 0) {
+      const prevSec = Math.ceil(state.aegisShieldTimer);
+      state.aegisShieldTimer = Math.max(0, state.aegisShieldTimer - simDt);
+      if (state.aegisShieldTimer <= 0) {
+        state.aegisShieldCharges = 0;
+        hudTimerChanged = true;
+      } else if (Math.ceil(state.aegisShieldTimer) !== prevSec) {
+        hudTimerChanged = true;
+      }
+    }
+    if (hudTimerChanged) {
+      updateUI();
+    }
+
+    const overclockMul = getOverclockRateMul(state.overclockTimer);
     for (let i = 0; i < state.towers.length; i++) {
       const t = state.towers[i];
       if (t.isTemp) continue;
@@ -1645,6 +1907,10 @@ export function bootGame(): void {
       if ((t.muzzleFlash ?? 0) > 0) t.muzzleFlash = Math.max(0, (t.muzzleFlash ?? 0) - simDt);
       if ((t.fireAnimTimer ?? 0) > 0) t.fireAnimTimer = Math.max(0, (t.fireAnimTimer ?? 0) - simDt);
       if (t.cooldown > 0) t.cooldown -= simDt;
+      if ((t.stunTimer ?? 0) > 0) {
+        t.stunTimer = Math.max(0, (t.stunTimer ?? 0) - simDt);
+        continue;
+      }
 
       const stats = getTowerStats(t.type, t.level);
       const tx = t.c + 0.5;
@@ -1692,7 +1958,14 @@ export function bootGame(): void {
             ? POWER_NODE_RATE_MUL
             : 1;
           fireTower(t, inRange, buffs.dmgMul * wallMul);
-          t.cooldown = 1 / (stats.fireRate * buffs.rateMul * mut.towerRateMul * nodeMul * dirMods.fireRateMul);
+          t.cooldown =
+            1 /
+            (stats.fireRate *
+              buffs.rateMul *
+              mut.towerRateMul *
+              nodeMul *
+              dirMods.fireRateMul *
+              overclockMul);
         }
       }
     }
@@ -1758,7 +2031,7 @@ export function bootGame(): void {
         return;
       }
       const clearedWave = state.wave;
-      const bonus = 15 + clearedWave * 3;
+      const bonus = computeWaveClearGold(clearedWave, state.difficulty);
       state.gold += bonus;
       if (sec.id === 0) progress.saveEndlessBest(clearedWave);
       state.wave += 1;
@@ -1776,11 +2049,15 @@ export function bootGame(): void {
       state.draftStartPathLen = Math.max(0, state.currentPath.length - 1);
       state.autoWaveTimer = 0;
       state.autoWaveCancelled = false;
+      state.overclockTimer = 0;
+      state.aegisShieldTimer = 0;
+      state.aegisShieldCharges = 0;
       state.projectiles = [];
       for (let i = 0; i < state.towers.length; i++) {
         state.towers[i].fireAnimTimer = 0;
         state.towers[i].muzzleFlash = 0;
         state.towers[i].recoil = 0;
+        state.towers[i].stunTimer = 0;
       }
       if (shouldOfferDirective(clearedWave, sec.id, sec.totalWaves, state.directives)) {
         const dirRng = isDaily ? getDailyDirectiveRng(dailyDate, clearedWave) : undefined;
@@ -1868,7 +2145,7 @@ export function bootGame(): void {
     const saved = progress.loadMission();
     renderLabModal(dom, updated);
     renderMenuScreen(dom, updated, saved);
-    renderSectorScreen(dom, updated, saved);
+    renderSectorScreen(dom, updated, saved, false, selectedDifficulty, selectedAbilities);
     haptic('medium');
     audio.sfxUpgrade();
     updateUI();
@@ -1878,7 +2155,7 @@ export function bootGame(): void {
     const saved = progress.loadMission();
     renderLabModal(dom, updated);
     renderMenuScreen(dom, updated, saved);
-    renderSectorScreen(dom, updated, saved);
+    renderSectorScreen(dom, updated, saved, false, selectedDifficulty, selectedAbilities);
     haptic('light');
     audio.sfxClick();
     updateUI();
@@ -1947,9 +2224,48 @@ export function bootGame(): void {
       commitKeepGem(state.selectedCell.c, state.selectedCell.r);
     } else if (state.phase === 'BUILD_READY') {
       startWave();
-    } else if (state.phase === 'WAVE_COMBAT') {
-      handleEmpPulse();
     }
+  });
+
+  dom.btnAbility0.addEventListener('click', () => handleActivateAbilitySlot(0));
+  dom.btnAbility1.addEventListener('click', () => handleActivateAbilitySlot(1));
+
+  dom.difficultySelector.addEventListener('click', (e) => {
+    const btn = e.target instanceof Element ? e.target.closest('[data-diff]') : null;
+    const raw = btn?.getAttribute('data-diff');
+    if (!isDifficultyId(raw) || raw === selectedDifficulty) return;
+    selectedDifficulty = raw;
+    saveDifficultyPref(selectedDifficulty);
+    renderSectorScreen(
+      dom,
+      progress.loadCampaign(),
+      progress.loadMission(),
+      false,
+      selectedDifficulty,
+      selectedAbilities
+    );
+    haptic('light');
+    audio.sfxClick();
+  });
+
+  dom.abilitySelector.addEventListener('click', (e) => {
+    const chip = e.target instanceof Element ? e.target.closest('[data-ability]') : null;
+    const raw = chip?.getAttribute('data-ability');
+    if (raw !== 'emp' && raw !== 'overclock' && raw !== 'supply_drop' && raw !== 'aegis_pulse') {
+      return;
+    }
+    selectedAbilities = selectAbilityInLoadout(selectedAbilities, raw);
+    saveAbilityLoadout(selectedAbilities);
+    renderSectorScreen(
+      dom,
+      progress.loadCampaign(),
+      progress.loadMission(),
+      false,
+      selectedDifficulty,
+      selectedAbilities
+    );
+    haptic('light');
+    audio.sfxClick();
   });
 
   dom.btnRecipes.addEventListener('click', () => {
@@ -1966,6 +2282,32 @@ export function bootGame(): void {
     const recipeId = btn.getAttribute('data-fuse') as FusionId | null;
     if (recipeId) handleFusion(recipeId);
   });
+
+  dom.sidebarFusionsList.addEventListener('click', (e) => {
+    const btn = e.target instanceof Element ? e.target.closest('[data-fuse]') : null;
+    if (!btn || btn.hasAttribute('disabled')) return;
+    const recipeId = btn.getAttribute('data-fuse') as FusionId | null;
+    if (recipeId) handleFusion(recipeId);
+  });
+
+  const desktopMql =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 960px)')
+      : null;
+  const syncDesktopLayout = (): void => {
+    const isDesktop = !!desktopMql?.matches;
+    syncDesktopInspectorHost(dom, isDesktop);
+    if (isDesktop && state.drawerOpen) {
+      closeDrawer();
+    }
+    handleResize();
+  };
+  if (desktopMql) {
+    if (typeof desktopMql.addEventListener === 'function') {
+      desktopMql.addEventListener('change', syncDesktopLayout);
+    }
+    syncDesktopInspectorHost(dom, desktopMql.matches);
+  }
 
   // Main Menu, Codex & Settings Events
   let activeCodexTab: CodexTab = 'towers';
@@ -2105,7 +2447,14 @@ export function bootGame(): void {
     dom.btnResetProgress.classList.remove('confirm');
     dom.resetStatus.textContent = tr('settings.resetDone');
     renderMenuScreen(dom, progress.loadCampaign(), progress.loadMission());
-    renderSectorScreen(dom, progress.loadCampaign(), progress.loadMission());
+    renderSectorScreen(
+      dom,
+      progress.loadCampaign(),
+      progress.loadMission(),
+      false,
+      selectedDifficulty,
+      selectedAbilities
+    );
     updateUI();
     haptic('success');
   });
@@ -2191,6 +2540,15 @@ export function bootGame(): void {
   });
 
   window.addEventListener('keydown', (e) => {
+    const target = e.target;
+    const isEditable =
+      target instanceof HTMLElement &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable);
+    if (isEditable) return;
+
     const codexOpen = dom.codexModal.classList.contains('visible');
     const settingsOpen = dom.settingsModal.classList.contains('visible');
     const labOpen = dom.labModal.classList.contains('visible');
@@ -2222,17 +2580,31 @@ export function bootGame(): void {
       if (state.drawerOpen) {
         closeDrawer();
       } else if (state.screen === 'playing') {
+        saveMissionState();
         setScreen('paused');
+        haptic('light');
       } else if (state.screen === 'paused') {
         setScreen('playing');
+        haptic('light');
       }
       return;
     }
-    if (codexOpen || settingsOpen || labOpen || contractsOpen || directiveOpen || directivesListOpen) {
+    if (
+      e.ctrlKey ||
+      e.metaKey ||
+      e.altKey ||
+      codexOpen ||
+      settingsOpen ||
+      labOpen ||
+      contractsOpen ||
+      directiveOpen ||
+      directivesListOpen
+    ) {
       return;
     }
 
-    if (state.screen === 'title' && (e.key === 'Enter' || e.key === ' ')) {
+    const isSpace = e.key === ' ' || e.code === 'Space';
+    if (state.screen === 'title' && (e.key === 'Enter' || isSpace)) {
       if (document.activeElement instanceof HTMLButtonElement) return;
       e.preventDefault();
       audio.unlock();
@@ -2241,14 +2613,75 @@ export function bootGame(): void {
       else startSector(1);
       return;
     }
-    if (e.key === 'p' || e.key === 'P') {
+
+    if (state.screen === 'paused' && isSpace && state.phase === 'WAVE_COMBAT') {
+      e.preventDefault();
+      setScreen('playing');
+      haptic('light');
+      return;
+    }
+
+    if (e.key === 'p' || e.key === 'P' || e.code === 'KeyP') {
       if (state.drawerOpen) {
         closeDrawer();
       } else if (state.screen === 'playing') {
+        saveMissionState();
         setScreen('paused');
+        haptic('light');
       } else if (state.screen === 'paused') {
         setScreen('playing');
+        haptic('light');
       }
+      return;
+    }
+
+    if (state.screen !== 'playing' || state.drawerOpen) return;
+
+    if (isSpace) {
+      if (state.phase === 'BUILD_READY') {
+        e.preventDefault();
+        startWave();
+      } else if (state.phase === 'WAVE_COMBAT') {
+        e.preventDefault();
+        saveMissionState();
+        setScreen('paused');
+        haptic('light');
+      }
+      return;
+    }
+
+    let targetSpeed: GameSpeed | null = null;
+    if (e.key === '1' || e.code === 'Digit1') targetSpeed = 1;
+    else if (e.key === '2' || e.code === 'Digit2') targetSpeed = 2;
+    else if (e.key === '3' || e.code === 'Digit3') targetSpeed = 3;
+    if (targetSpeed !== null) {
+      if (state.speed !== targetSpeed) {
+        state.speed = targetSpeed;
+        saveMissionState();
+        haptic('light');
+        audio.sfxClick();
+        updateUI();
+      }
+      return;
+    }
+
+    if (e.key === 'z' || e.key === 'Z' || e.code === 'KeyZ') {
+      if (state.phase === 'BUILD_DRAFT') {
+        e.preventDefault();
+        handleUndoDraftPod();
+      }
+      return;
+    }
+
+    if (e.key === 'q' || e.key === 'Q' || e.code === 'KeyQ') {
+      e.preventDefault();
+      handleActivateAbilitySlot(0);
+      return;
+    }
+
+    if (e.key === 'e' || e.key === 'E' || e.code === 'KeyE') {
+      e.preventDefault();
+      handleActivateAbilitySlot(1);
     }
   });
 
@@ -2348,7 +2781,14 @@ export function bootGame(): void {
   handleResize();
   updateSoundToggleUI(dom, audio.muted);
   renderMenuScreen(dom, progress.loadCampaign(), progress.loadMission());
-  renderSectorScreen(dom, progress.loadCampaign(), progress.loadMission());
+  renderSectorScreen(
+    dom,
+    progress.loadCampaign(),
+    progress.loadMission(),
+    false,
+    selectedDifficulty,
+    selectedAbilities
+  );
   updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted, state.autoWave);
   updateCloudSyncUI(dom, progress.status, progress.hasCloud);
   updateUI();
@@ -2368,7 +2808,7 @@ export function bootGame(): void {
     const campaign = progress.loadCampaign();
     const saved = progress.loadMission();
     renderMenuScreen(dom, campaign, saved);
-    renderSectorScreen(dom, campaign, saved);
+    renderSectorScreen(dom, campaign, saved, false, selectedDifficulty, selectedAbilities);
     renderCodexModal(dom, activeCodexTab);
     renderLabModal(dom, campaign);
     renderContractsModal(dom, campaign);
@@ -2438,6 +2878,12 @@ export function bootGame(): void {
         screen: state.screen,
         sectorId: state.sectorId,
         dailyDate: state.dailyDate,
+        difficulty: state.difficulty,
+        abilities: [...state.abilities],
+        abilityCooldowns: { ...state.abilityCooldowns },
+        overclockTimer: Number(state.overclockTimer.toFixed(2)),
+        aegisShieldCharges: state.aegisShieldCharges,
+        aegisShieldTimer: Number(state.aegisShieldTimer.toFixed(2)),
         phase: state.phase,
         wave: state.wave,
         lives: state.lives,

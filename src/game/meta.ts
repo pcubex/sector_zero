@@ -168,6 +168,13 @@ export function upgradeLabPerk(
     lab: nextLab,
     labUpdatedAt: nowMs,
     updatedAt: nowMs,
+    ...(campaign.dailyBest ? { dailyBest: { ...campaign.dailyBest } } : {}),
+    ...(campaign.contracts && campaign.contracts.length > 0
+      ? { contracts: campaign.contracts.slice() }
+      : {}),
+    ...(campaign.difficultyClears && Object.keys(campaign.difficultyClears).length > 0
+      ? { difficultyClears: { ...campaign.difficultyClears } }
+      : {}),
   };
   return result;
 }
@@ -179,6 +186,13 @@ export function respecLab(campaign: CampaignData, nowMs = Date.now()): CampaignD
     lab: {},
     labUpdatedAt: nowMs,
     updatedAt: nowMs,
+    ...(campaign.dailyBest ? { dailyBest: { ...campaign.dailyBest } } : {}),
+    ...(campaign.contracts && campaign.contracts.length > 0
+      ? { contracts: campaign.contracts.slice() }
+      : {}),
+    ...(campaign.difficultyClears && Object.keys(campaign.difficultyClears).length > 0
+      ? { difficultyClears: { ...campaign.difficultyClears } }
+      : {}),
   };
 }
 

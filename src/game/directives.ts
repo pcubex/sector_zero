@@ -1,4 +1,8 @@
-import { CELL_WALL, COLS, ROWS, type CellValue, type DirectiveId, type TargetMode } from './types.ts';
+import { CELL_WALL, COLS, DAILY_SECTOR_ID, ROWS, type CellValue, type DirectiveId, type TargetMode } from './types.ts';
+
+export const CAMPAIGN_DIRECTIVE_WAVES = [4, 9, 14, 19] as const;
+export const DAILY_DIRECTIVE_WAVES = [4, 8] as const;
+export const ENDLESS_DIRECTIVE_INTERVAL = 4;
 
 export const DIRECTIVE_IDS: readonly DirectiveId[] = [
   'cryo_shatter',
@@ -56,16 +60,40 @@ export function isDirectiveId(val: unknown): val is DirectiveId {
   return typeof val === 'string' && DIRECTIVE_IDS.includes(val as DirectiveId);
 }
 
+export function isDirectiveMilestoneWave(
+  wave: number,
+  sectorId: number,
+  totalWaves: number
+): boolean {
+  if (wave <= 0) return false;
+  if (sectorId !== 0 && wave >= totalWaves) return false;
+  if (sectorId === DAILY_SECTOR_ID) {
+    return (DAILY_DIRECTIVE_WAVES as readonly number[]).includes(wave);
+  }
+  if (sectorId === 0) {
+    return wave % ENDLESS_DIRECTIVE_INTERVAL === 0;
+  }
+  return (CAMPAIGN_DIRECTIVE_WAVES as readonly number[]).includes(wave);
+}
+
 export function shouldOfferDirective(
   clearedWave: number,
   sectorId: number,
   totalWaves: number,
   taken: readonly DirectiveId[]
 ): boolean {
-  if (clearedWave < 3) return false;
+  if (clearedWave <= 0) return false;
   if (sectorId !== 0 && clearedWave >= totalWaves) return false;
   if (taken.length >= DIRECTIVE_IDS.length) return false;
-  return Math.floor(clearedWave / 3) > taken.length;
+  let milestones = 0;
+  if (sectorId === DAILY_SECTOR_ID) {
+    milestones = DAILY_DIRECTIVE_WAVES.filter((w) => w <= clearedWave && w < totalWaves).length;
+  } else if (sectorId === 0) {
+    milestones = Math.floor(clearedWave / ENDLESS_DIRECTIVE_INTERVAL);
+  } else {
+    milestones = CAMPAIGN_DIRECTIVE_WAVES.filter((w) => w <= clearedWave && w < totalWaves).length;
+  }
+  return milestones > taken.length;
 }
 
 export function rollDirectiveChoices(

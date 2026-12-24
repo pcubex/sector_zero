@@ -138,6 +138,24 @@ export function createAudioController() {
       playTone(680, 0.24, 'sawtooth', 0.07, 90);
       setTimeout(() => playTone(240, 0.28, 'sine', 0.06, 55), 80);
     },
+    sfxOverclock(): void {
+      playTone(320, 0.12, 'sawtooth', 0.055, 640);
+      setTimeout(() => playTone(520, 0.16, 'triangle', 0.055, 920), 65);
+    },
+    sfxSupplyDrop(): void {
+      playTone(460, 0.09, 'triangle', 0.05, 220);
+      setTimeout(() => playTone(698, 0.08, 'sine', 0.05, 880), 85);
+      setTimeout(() => playTone(1046, 0.14, 'sine', 0.05, 1318), 150);
+    },
+    sfxAegis(): void {
+      playTone(220, 0.22, 'sine', 0.06, 440);
+      setTimeout(() => playTone(330, 0.28, 'triangle', 0.05, 554), 70);
+    },
+    sfxBossPhase2(): void {
+      playTone(135, 0.34, 'sawtooth', 0.075, 58);
+      setTimeout(() => playTone(480, 0.18, 'square', 0.045, 140), 90);
+      setTimeout(() => playTone(98, 0.32, 'sawtooth', 0.06, 48), 210);
+    },
     sfxClick(): void {
       playTone(520, 0.04, 'triangle', 0.035, 620);
     },

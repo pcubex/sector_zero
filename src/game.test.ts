@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ABILITY_LOADOUT_KEY,
   AUTO_WAVE_KEY,
   CAMPAIGN_KEY,
   CELL_EMPTY,
@@ -10,6 +11,7 @@ import {
   CELL_WALL,
   COLS,
   DAILY_SECTOR_ID,
+  DIFFICULTY_KEY,
   EXIT,
   LEGACY_CAMPAIGN_KEY,
   LEGACY_MISSION_SAVE_KEY,
@@ -19,23 +21,41 @@ import {
   TUTORIAL_DONE_KEY,
   type CampaignData,
   type ContractId,
+  type Enemy,
   type GridPoint,
   type SavedMission,
   type Tower,
 } from './game/types.ts';
 import {
+  AEGIS_DURATION_SEC,
+  AEGIS_SHIELD_CHARGES,
+  DEFAULT_ABILITY_LOADOUT,
+  OVERCLOCK_DURATION_SEC,
+  absorbLifeLossWithAegis,
+  canActivateAbility,
+  getAbilityCooldown,
+  getOverclockRateMul,
+  getSupplyDropGold,
+  sanitizeAbilityLoadout,
+  selectAbilityInLoadout,
+} from './game/abilities.ts';
+import {
   CLOUD_VALUE_LIMIT,
   createProgressStore,
   deserializeMissionEnvelope,
+  loadAbilityLoadout,
   loadAutoWavePref,
   loadCampaignData,
+  loadDifficultyPref,
   loadSavedMission,
   loadTutorialDone,
   mergeCampaignData,
   reconcileSavedMission,
   resetAllProgress,
+  saveAbilityLoadout,
   saveAutoWavePref,
   saveCampaignStar,
+  saveDifficultyPref,
   saveEndlessBest,
   saveTutorialDone,
   serializeMissionForCloud,
@@ -65,23 +85,34 @@ import {
   mergeContracts,
 } from './game/contracts.ts';
 import {
+  BOSS_PHASE2_STUN_SEC,
+  BOSS_PHASE2_SURGE_SEC,
+  applyFreezeToEnemy,
   applyFusion,
+  applySlowToEnemy,
   buildWaveQueue,
   calculateStars,
   canAutoStartWave,
   canCallWaveEarly,
   canTargetEnemy,
+  computeDirectDamage,
   computeEarlyWaveBonus,
+  computeWaveClearGold,
   getAdjacencyBuffs,
   getAvailableFusions,
+  getDifficultyConfig,
   getMvpTower,
   getPowerNodes,
+  getSectorSpeedScale,
+  getStartingMaxLives,
   getTowerSellValue,
   getWaveMutator,
+  isMixedAirWave,
   isPowerNode,
   nextGameSpeed,
   nextTargetPriority,
   recordTowerDamage,
+  triggerBossPhase2IfReady,
   undoLastDraftPod,
   ELITE_SCHEDULE,
   getHpScale,
@@ -227,7 +258,9 @@ test('Elite enemies debut on their unlock wave and carry their abilities', () =>
     assert.ok(debut.length >= 3, `${elite.kind} must be featured on its debut wave`);
   }
   const armored = buildWaveQueue(5, 5).find((e) => e.kind === 'armored')!;
-  assert.ok((armored.armor ?? 0) > 0);
+  assert.equal(armored.armorPct, 0.25);
+  const juggernaut = buildWaveQueue(13, 5).find((e) => e.kind === 'juggernaut')!;
+  assert.equal(juggernaut.armorPct, 0.35);
   const burrower = buildWaveQueue(8, 5).find((e) => e.kind === 'burrower')!;
   assert.ok((burrower.armor ?? 0) > 0);
   const splitter = buildWaveQueue(9, 5).find((e) => e.kind === 'splitter')!;
@@ -237,10 +270,16 @@ test('Elite enemies debut on their unlock wave and carry their abilities', () =>
   assert.ok((buildWaveQueue(7, 5).find((e) => e.kind === 'regen')!.regen ?? 0) > 0);
 });
 
-test('Long campaigns use a gentler HP curve and every wave is spawnable', () => {
-  // Last wave of the longest sector should stay in the same ballpark as before (~11-14x base).
+test('Rebalanced campaign HP curve scales late sectors strongly and every wave is spawnable', () => {
+  // With HP_GROWTH_CAMPAIGN = 1.16 and S5 hpMult = 1.45, wave 20 is ~24.4x base.
   const finalScale = getHpScale(20, 5);
-  assert.ok(finalScale > 9 && finalScale < 16, `final scale ${finalScale}`);
+  assert.ok(finalScale > 20 && finalScale < 30, `final scale ${finalScale}`);
+  // Sector 10 final wave dual bosses should total ~70k-90k HP on Normal.
+  const s10TotalWaves = getSectorConfig(10).totalWaves;
+  const s10Bosses = buildWaveQueue(s10TotalWaves, 10, 'normal').filter((e) => e.kind === 'boss');
+  assert.equal(s10Bosses.length, 2);
+  const totalBossHp = s10Bosses.reduce((sum, b) => sum + b.hp, 0);
+  assert.ok(totalBossHp >= 70000 && totalBossHp <= 90000, `S10 dual boss HP ${totalBossHp}`);
   for (const id of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
     const total = getSectorConfig(id).totalWaves;
     let prev = 0;
@@ -1180,15 +1219,24 @@ test('Command Lab tracks star budget, upgrades/respecs perks, computes bonuses, 
 });
 
 test('Roguelite directives roll 3 unique cards, apply modifiers cleanly, and round-trip in compact v2 cloud save', () => {
-  // Wave gating including early-call catch-up & never on final campaign wave
-  assert.equal(shouldOfferDirective(2, 1, 10, []), false);
-  assert.equal(shouldOfferDirective(3, 1, 10, []), true);
-  assert.equal(shouldOfferDirective(4, 1, 10, []), true, 'Early-called wave 3 still offers directive after wave 4');
-  assert.equal(shouldOfferDirective(4, 1, 10, ['cryo_shatter']), false);
-  assert.equal(shouldOfferDirective(6, 1, 10, ['cryo_shatter']), true);
-  assert.equal(shouldOfferDirective(9, 1, 10, ['cryo_shatter', 'sky_watch']), true);
-  assert.equal(shouldOfferDirective(10, 1, 10, ['cryo_shatter', 'sky_watch']), false);
-  assert.equal(shouldOfferDirective(12, 0, 999, ['cryo_shatter', 'sky_watch', 'range_optics']), true);
+  // Wave gating: campaign max 4 (waves 4, 9, 14, 19), Daily waves 4 & 8, Endless every 4 waves
+  assert.equal(shouldOfferDirective(3, 1, 10, []), false);
+  assert.equal(shouldOfferDirective(4, 1, 10, []), true);
+  assert.equal(shouldOfferDirective(5, 1, 10, []), true, 'Early-called wave 4 still offers directive after wave 5');
+  assert.equal(shouldOfferDirective(5, 1, 10, ['cryo_shatter']), false);
+  assert.equal(shouldOfferDirective(9, 1, 10, ['cryo_shatter']), true);
+  assert.equal(shouldOfferDirective(10, 1, 10, ['cryo_shatter']), false);
+  assert.equal(shouldOfferDirective(14, 5, 20, ['cryo_shatter', 'sky_watch']), true);
+  assert.equal(shouldOfferDirective(19, 5, 20, ['cryo_shatter', 'sky_watch', 'range_optics']), true);
+  assert.equal(
+    shouldOfferDirective(21, 10, 22, ['cryo_shatter', 'sky_watch', 'range_optics', 'emp_surge']),
+    false,
+    'Campaign caps directives at 4 per mission'
+  );
+  assert.equal(shouldOfferDirective(4, DAILY_SECTOR_ID, DAILY_TOTAL_WAVES, []), true);
+  assert.equal(shouldOfferDirective(8, DAILY_SECTOR_ID, DAILY_TOTAL_WAVES, ['cryo_shatter']), true);
+  assert.equal(shouldOfferDirective(10, DAILY_SECTOR_ID, DAILY_TOTAL_WAVES, ['cryo_shatter', 'sky_watch']), false);
+  assert.equal(shouldOfferDirective(16, 0, 999, ['cryo_shatter', 'sky_watch', 'range_optics']), true);
 
   // 3 unique cards excluding already-taken
   const taken = ['cryo_shatter', 'fortified_fire', 'kinetic_overdrive'] as const;
@@ -1301,25 +1349,37 @@ test('Early Wave Call bonus clamps deterministically and availability gates corr
   assert.equal(canCallWaveEarly({ ...base, sectorId: 0, wave: 25 }), true);
   assert.equal(canCallWaveEarly({ ...base, pendingDirectivesCount: 3 }), false);
 
-  // Directive-wave guard: waves 3, 6, 9 (and every 3rd wave in Endless) blocked when a directive is due
-  assert.equal(canCallWaveEarly({ ...base, wave: 3, takenDirectives: [] }), false);
-  assert.equal(canCallWaveEarly({ ...base, wave: 6, takenDirectives: ['cryo_shatter'] }), false);
-  assert.equal(canCallWaveEarly({ ...base, wave: 9, takenDirectives: ['cryo_shatter', 'sky_watch'] }), false);
-  assert.equal(canCallWaveEarly({ ...base, wave: 3, takenDirectives: ['cryo_shatter'] }), true);
+  // Directive-wave guard: campaign waves 4, 9, 14, 19; Daily 4 & 8; Endless every 4 waves
+  assert.equal(canCallWaveEarly({ ...base, wave: 3, takenDirectives: [] }), true);
+  assert.equal(canCallWaveEarly({ ...base, wave: 4, takenDirectives: [] }), false);
+  assert.equal(canCallWaveEarly({ ...base, wave: 9, takenDirectives: ['cryo_shatter'] }), false);
   assert.equal(
-    canCallWaveEarly({ ...base, sectorId: DAILY_SECTOR_ID, totalWaves: DAILY_TOTAL_WAVES, wave: 3, takenDirectives: [] }),
+    canCallWaveEarly({ ...base, sectorId: 5, totalWaves: 20, wave: 14, takenDirectives: ['cryo_shatter', 'sky_watch'] }),
     false
   );
   assert.equal(
-    canCallWaveEarly({ ...base, sectorId: DAILY_SECTOR_ID, totalWaves: DAILY_TOTAL_WAVES, wave: 4, takenDirectives: ['cryo_shatter'] }),
+    canCallWaveEarly({ ...base, sectorId: 5, totalWaves: 20, wave: 19, takenDirectives: ['cryo_shatter', 'sky_watch', 'range_optics'] }),
+    false
+  );
+  assert.equal(canCallWaveEarly({ ...base, wave: 4, takenDirectives: ['cryo_shatter'] }), true);
+  assert.equal(
+    canCallWaveEarly({ ...base, sectorId: DAILY_SECTOR_ID, totalWaves: DAILY_TOTAL_WAVES, wave: 4, takenDirectives: [] }),
+    false
+  );
+  assert.equal(
+    canCallWaveEarly({ ...base, sectorId: DAILY_SECTOR_ID, totalWaves: DAILY_TOTAL_WAVES, wave: 8, takenDirectives: ['cryo_shatter'] }),
+    false
+  );
+  assert.equal(
+    canCallWaveEarly({ ...base, sectorId: DAILY_SECTOR_ID, totalWaves: DAILY_TOTAL_WAVES, wave: 5, takenDirectives: ['cryo_shatter'] }),
     true
   );
   assert.equal(
-    canCallWaveEarly({ ...base, sectorId: DAILY_SECTOR_ID, totalWaves: DAILY_TOTAL_WAVES, wave: 12, takenDirectives: ['cryo_shatter', 'sky_watch', 'range_optics'] }),
+    canCallWaveEarly({ ...base, sectorId: DAILY_SECTOR_ID, totalWaves: DAILY_TOTAL_WAVES, wave: 12, takenDirectives: ['cryo_shatter', 'sky_watch'] }),
     false
   );
   assert.equal(
-    canCallWaveEarly({ ...base, sectorId: 0, totalWaves: Infinity, wave: 12, takenDirectives: ['cryo_shatter', 'sky_watch', 'range_optics'] }),
+    canCallWaveEarly({ ...base, sectorId: 0, totalWaves: Infinity, wave: 16, takenDirectives: ['cryo_shatter', 'sky_watch', 'range_optics'] }),
     false
   );
   assert.equal(
@@ -1327,7 +1387,7 @@ test('Early Wave Call bonus clamps deterministically and availability gates corr
       ...base,
       sectorId: 0,
       totalWaves: Infinity,
-      wave: 12,
+      wave: 16,
       takenDirectives: ['cryo_shatter', 'sky_watch', 'range_optics', 'emp_surge'],
     }),
     true
@@ -1628,5 +1688,312 @@ test('Tutorial flag persists and resets cleanly; compact v2 codec preserves Dail
   assert.equal(decoded.mission?.dailyDate, '2026-12-23');
   assert.equal(decoded.mission?.soldTowersCount, 2);
 });
+
+test('Difficulty modes scale HP/speed/gold/lives, union-max difficultyClears, and round-trip df/ab/ac in v2 codec', () => {
+  assert.equal(getDifficultyConfig('normal').hpMul, 1.0);
+  assert.equal(getDifficultyConfig('hard').hpMul, 1.4);
+  assert.equal(getDifficultyConfig('hard').speedMul, 1.12);
+  assert.equal(getDifficultyConfig('hard').clearGoldMul, 0.85);
+  assert.equal(getDifficultyConfig('insane').hpMul, 1.9);
+  assert.equal(getDifficultyConfig('insane').speedMul, 1.2);
+  assert.equal(getDifficultyConfig('insane').clearGoldMul, 0.75);
+
+  // Sector speed scaling starts at S4 (+3% per sector up to +21% at S10) × difficulty speedMul
+  assert.equal(getSectorSpeedScale(1, 'normal'), 1);
+  assert.equal(getSectorSpeedScale(3, 'normal'), 1);
+  assert.equal(getSectorSpeedScale(4, 'normal'), 1.03);
+  assert.equal(getSectorSpeedScale(10, 'normal'), 1.21);
+  assert.ok(Math.abs(getSectorSpeedScale(10, 'insane') - 1.21 * 1.2) < 1e-3);
+
+  // Starting maxLives on Insane is 10, capped at 12 with outpost_armor
+  assert.equal(getStartingMaxLives('normal', 6), 26);
+  assert.equal(getStartingMaxLives('hard', 4), 24);
+  assert.equal(getStartingMaxLives('insane', 0), 10);
+  assert.equal(getStartingMaxLives('insane', 2), 12);
+  assert.equal(getStartingMaxLives('insane', 6), 12);
+
+  // Wave clear gold scales by difficulty
+  assert.equal(computeWaveClearGold(1, 'normal'), 18);
+  assert.equal(computeWaveClearGold(1, 'hard'), Math.round(18 * 0.85));
+  assert.equal(computeWaveClearGold(1, 'insane'), Math.round(18 * 0.75));
+
+  // difficultyClears union-max (insane > hard) and resetAt clearing
+  const local: CampaignData = {
+    stars: { 1: 3, 2: 3 },
+    endlessBest: 0,
+    difficultyClears: { 1: 'hard', 2: 'insane' },
+    updatedAt: 100,
+  };
+  const cloud: CampaignData = {
+    stars: { 1: 3, 3: 3 },
+    endlessBest: 0,
+    difficultyClears: { 1: 'insane', 3: 'hard' },
+    updatedAt: 120,
+  };
+  const merged = mergeCampaignData(local, cloud);
+  assert.deepEqual(merged.merged.difficultyClears, { 1: 'insane', 2: 'insane', 3: 'hard' });
+
+  const afterReset = mergeCampaignData(local, {
+    stars: {},
+    endlessBest: 0,
+    resetAt: 500,
+    updatedAt: 500,
+  });
+  assert.equal(afterReset.merged.difficultyClears, undefined);
+
+  // upgradeLabPerk and respecLab preserve difficultyClears
+  const upgraded = upgradeLabPerk(merged.merged, 'starting_gold', 200)!;
+  assert.deepEqual(upgraded.difficultyClears, { 1: 'insane', 2: 'insane', 3: 'hard' });
+  const respec = respecLab(upgraded, 250);
+  assert.deepEqual(respec.difficultyClears, { 1: 'insane', 2: 'insane', 3: 'hard' });
+
+  // Compact v2 codec round-trips df/ab/ac within 4096 bytes and omits defaults
+  const grid = createGridForSector(10);
+  const towers = Array.from({ length: 80 }, (_, i) => ({
+    c: i % COLS,
+    r: Math.floor(i / COLS),
+    type: 'orbital_strike' as const,
+    level: 3,
+    isTemp: false,
+    priority: 'strong' as const,
+    totalDamage: 12500,
+    kills: 42,
+  }));
+  const fullMission: SavedMission = {
+    sectorId: 10,
+    difficulty: 'insane',
+    abilities: ['supply_drop', 'aegis_pulse'],
+    abilityCooldowns: { emp: 0, overclock: 0, supply_drop: 18, aegis_pulse: 42 },
+    phase: 'BUILD_READY',
+    wave: 15,
+    lives: 10,
+    maxLives: 12,
+    gold: 210,
+    kills: 140,
+    speed: 3,
+    grid,
+    towers,
+    draftQueue: ['plasma', 'cryo', 'mortar', 'gatling', 'laser'],
+    draftLevels: [2, 1, 2, 1, 1],
+    draftIndex: 5,
+    directives: ['cryo_shatter', 'fortified_fire', 'range_optics'],
+    earlyCalls: 2,
+    soldTowersCount: 1,
+    fusionsCount: 5,
+    totalDamageDealt: 95000,
+    draftStartPathLen: 34,
+    updatedAt: 1700000399000,
+  };
+  const encoded = serializeMissionForCloud(fullMission);
+  assert.ok(
+    encoded.length <= CLOUD_VALUE_LIMIT,
+    `Sprint 4A 80-tower mission exceeded ${CLOUD_VALUE_LIMIT}: ${encoded.length}`
+  );
+  const decoded = deserializeMissionEnvelope(encoded);
+  assert.equal(decoded.mission?.difficulty, 'insane');
+  assert.deepEqual(decoded.mission?.abilities, ['supply_drop', 'aegis_pulse']);
+  assert.equal(decoded.mission?.abilityCooldowns?.supply_drop, 18);
+  assert.equal(decoded.mission?.abilityCooldowns?.aegis_pulse, 42);
+
+  // Defaults are omitted in compact payload
+  const defaultEncoded = serializeMissionForCloud({
+    ...fullMission,
+    difficulty: 'normal',
+    abilities: ['emp', 'overclock'],
+    abilityCooldowns: { emp: 0, overclock: 0, supply_drop: 0, aegis_pulse: 0 },
+  });
+  assert.ok(!defaultEncoded.includes('"df"'));
+  assert.ok(!defaultEncoded.includes('"ab"'));
+  assert.ok(!defaultEncoded.includes('"ac"'));
+});
+
+test('Percentage armor reduces direct damage and bosses resist slow and convert freeze', () => {
+  assert.equal(computeDirectDamage(100, 0, 0.25), 75);
+  assert.equal(computeDirectDamage(100, 0, 0.35), 65);
+  assert.equal(computeDirectDamage(100, 10, 0.25), 65);
+  assert.equal(computeDirectDamage(2, 10, 0.35), 1);
+
+  const normalEnemy = { kind: 'normal' as const, slowFactor: 0, slowTimer: 0, freezeTimer: 0 };
+  applySlowToEnemy(normalEnemy, 0.4, 2.0);
+  assert.equal(normalEnemy.slowFactor, 0.4);
+  assert.equal(normalEnemy.slowTimer, 2.0);
+  assert.equal(applyFreezeToEnemy(normalEnemy, 1.2), true);
+  assert.equal(normalEnemy.freezeTimer, 1.2);
+
+  const bossEnemy = { kind: 'boss' as const, slowFactor: 0, slowTimer: 0, freezeTimer: 0 };
+  applySlowToEnemy(bossEnemy, 0.4, 2.0);
+  assert.ok(Math.abs(bossEnemy.slowFactor - 0.2) < 1e-9, 'Boss resists 50% of slow');
+  assert.equal(bossEnemy.slowTimer, 2.0);
+  assert.equal(applyFreezeToEnemy(bossEnemy, 2.0), false);
+  assert.equal(bossEnemy.freezeTimer, 0);
+  assert.ok(Math.abs(bossEnemy.slowFactor - 0.35) < 1e-9, 'Freeze converts to 35% slow on boss');
+  assert.ok(Math.abs(bossEnemy.slowTimer - 2.0) < 1e-9, 'Slow timer keeps max duration');
+
+  const freshBoss = { kind: 'boss' as const, slowFactor: 0, slowTimer: 0, freezeTimer: 0 };
+  assert.equal(applyFreezeToEnemy(freshBoss, 2.0), false);
+  assert.equal(freshBoss.slowTimer, 1.0, 'Converted freeze uses half duration');
+});
+
+test('Boss Phase 2 triggers once at <= 50% HP and stuns only the 2 nearest permanent towers', () => {
+  const mkTower = (c: number, r: number, isTemp = false): Tower => ({
+    c,
+    r,
+    type: 'plasma',
+    level: 1,
+    isTemp,
+    cooldown: 0,
+    totalDamage: 0,
+    kills: 0,
+  });
+  const boss: Enemy = {
+    id: 1,
+    kind: 'boss',
+    x: 4.5,
+    y: 4.5,
+    heading: Math.PI / 2,
+    hp: 600,
+    maxHp: 1000,
+    speed: 0.9,
+    reward: 50,
+    lifeCost: 5,
+    radius: 0.4,
+    flying: false,
+    slowTimer: 0,
+    slowFactor: 0,
+    freezeTimer: 0,
+    burnTimer: 0,
+    burnDps: 0,
+    hitFlash: 0,
+    dead: false,
+    armor: 0,
+    armorPct: 0,
+    regen: 0,
+    heal: 0,
+    splits: 0,
+    splitHp: 0,
+  };
+  const tempNear = mkTower(4, 4, true);
+  const permNear1 = mkTower(4, 5, false);
+  const permNear2 = mkTower(5, 4, false);
+  const permFar = mkTower(9, 12, false);
+  const towers = [tempNear, permNear1, permNear2, permFar];
+
+  assert.equal(triggerBossPhase2IfReady(boss, towers), null);
+  assert.equal(boss.phase2Triggered, undefined);
+
+  const normal: Enemy = { ...boss, kind: 'normal', hp: 100 };
+  assert.equal(triggerBossPhase2IfReady(normal, towers), null);
+
+  boss.hp = 500;
+  const stunned = triggerBossPhase2IfReady(boss, towers)!;
+  assert.ok(stunned);
+  assert.equal(stunned.length, 2);
+  assert.equal(boss.phase2Triggered, true);
+  assert.equal(boss.enrageTimer, BOSS_PHASE2_SURGE_SEC);
+  assert.equal(tempNear.stunTimer, undefined, 'Temp pods are ignored');
+  assert.equal(permNear1.stunTimer, BOSS_PHASE2_STUN_SEC);
+  assert.equal(permNear2.stunTimer, BOSS_PHASE2_STUN_SEC);
+  assert.equal(permFar.stunTimer, undefined);
+
+  // Repeat call must not trigger twice
+  assert.equal(triggerBossPhase2IfReady(boss, towers), null);
+});
+
+test('Orbital modules (abilities.ts) and loadout/difficulty preferences work accurately', () => {
+  assert.deepEqual(sanitizeAbilityLoadout(['invalid', 'emp', 'emp']), ['emp', 'overclock']);
+  assert.deepEqual(sanitizeAbilityLoadout(['aegis_pulse', 'supply_drop']), ['aegis_pulse', 'supply_drop']);
+  assert.deepEqual(selectAbilityInLoadout(['emp', 'overclock'], 'emp'), ['overclock', 'emp']);
+  assert.deepEqual(selectAbilityInLoadout(['emp', 'overclock'], 'supply_drop'), ['overclock', 'supply_drop']);
+
+  const maxLab = computeLabBonuses({ emp_overclock: 3 });
+  assert.ok(getAbilityCooldown('emp', maxLab) < getAbilityCooldown('emp'));
+  assert.equal(getAbilityCooldown('overclock', maxLab), getAbilityCooldown('overclock'));
+
+  assert.equal(
+    canActivateAbility({ id: 'supply_drop', phase: 'BUILD_DRAFT', cooldown: 0, aliveEnemies: 0 }),
+    true
+  );
+  assert.equal(
+    canActivateAbility({ id: 'supply_drop', phase: 'WAVE_COMBAT', cooldown: 0, aliveEnemies: 0 }),
+    true
+  );
+  assert.equal(
+    canActivateAbility({ id: 'overclock', phase: 'BUILD_READY', cooldown: 0, aliveEnemies: 0 }),
+    false
+  );
+  assert.equal(
+    canActivateAbility({ id: 'overclock', phase: 'WAVE_COMBAT', cooldown: 0, aliveEnemies: 0 }),
+    true
+  );
+  assert.equal(
+    canActivateAbility({ id: 'emp', phase: 'WAVE_COMBAT', cooldown: 0, aliveEnemies: 0 }),
+    false
+  );
+  assert.equal(
+    canActivateAbility({ id: 'emp', phase: 'WAVE_COMBAT', cooldown: 0, aliveEnemies: 2 }),
+    true
+  );
+  assert.equal(
+    canActivateAbility({ id: 'aegis_pulse', phase: 'WAVE_COMBAT', cooldown: 5, aliveEnemies: 2 }),
+    false
+  );
+
+  assert.equal(getSupplyDropGold('BUILD_DRAFT'), 25);
+  assert.equal(getSupplyDropGold('WAVE_COMBAT'), 20);
+  assert.equal(getOverclockRateMul(OVERCLOCK_DURATION_SEC), 1.5);
+  assert.equal(getOverclockRateMul(0), 1);
+
+  assert.deepEqual(absorbLifeLossWithAegis(2, AEGIS_SHIELD_CHARGES, AEGIS_DURATION_SEC), {
+    absorbed: 2,
+    remainingLifeLoss: 0,
+    nextShieldCharges: 1,
+  });
+  assert.deepEqual(absorbLifeLossWithAegis(5, 3, 4), {
+    absorbed: 3,
+    remainingLifeLoss: 2,
+    nextShieldCharges: 0,
+  });
+  assert.deepEqual(absorbLifeLossWithAegis(2, 3, 0), {
+    absorbed: 0,
+    remainingLifeLoss: 2,
+    nextShieldCharges: 3,
+  });
+
+  // Preference storage round-trips
+  const mem = createMemStorage();
+  assert.equal(loadDifficultyPref(mem), 'normal');
+  saveDifficultyPref('insane', mem);
+  assert.equal(mem.getItem(DIFFICULTY_KEY), 'insane');
+  assert.equal(loadDifficultyPref(mem), 'insane');
+
+  assert.deepEqual(loadAbilityLoadout(mem), DEFAULT_ABILITY_LOADOUT);
+  saveAbilityLoadout(['supply_drop', 'aegis_pulse'], mem);
+  assert.ok(mem.getItem(ABILITY_LOADOUT_KEY));
+  assert.deepEqual(loadAbilityLoadout(mem), ['supply_drop', 'aegis_pulse']);
+});
+
+test('Mixed ground-air waves and boss air escorts spawn in S4+ and Daily while S1 boss stays ground-focused', () => {
+  assert.equal(isMixedAirWave(9, 1), false);
+  assert.equal(isMixedAirWave(9, 4), true);
+  assert.equal(isMixedAirWave(9, DAILY_SECTOR_ID), true);
+  assert.equal(isMixedAirWave(10, 4), false); // pure air wave
+
+  const s4Mixed = buildWaveQueue(9, 4, 'normal');
+  assert.ok(s4Mixed.some((e) => e.flying), 'S4 wave 9 includes flying units');
+  assert.ok(s4Mixed.some((e) => !e.flying), 'S4 wave 9 includes ground units');
+
+  const s4BossWave = buildWaveQueue(getSectorConfig(4).totalWaves, 4, 'normal');
+  assert.ok(s4BossWave.some((e) => e.kind === 'boss'));
+  assert.ok(s4BossWave.some((e) => e.flying), 'S4 boss wave includes air escort');
+
+  const dailyBossWave = buildWaveQueue(DAILY_TOTAL_WAVES, DAILY_SECTOR_ID, 'normal');
+  assert.ok(dailyBossWave.some((e) => e.kind === 'boss'));
+  assert.ok(dailyBossWave.some((e) => e.flying), 'Daily boss wave includes air escort');
+
+  const s1BossWave = buildWaveQueue(getSectorConfig(1).totalWaves, 1, 'normal');
+  assert.ok(s1BossWave.some((e) => e.kind === 'boss'));
+  assert.equal(s1BossWave.some((e) => e.flying), false, 'S1 boss wave stays ground-focused');
+});
+
 
 

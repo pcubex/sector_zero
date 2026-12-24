@@ -1,4 +1,11 @@
 import {
+  ABILITY_DEFS,
+  ABILITY_IDS,
+  DEFAULT_ABILITY_LOADOUT,
+  canActivateAbility,
+  getAbilityCooldown,
+} from './abilities.ts';
+import {
   ALL_ENEMY_KINDS,
   ELITE_SCHEDULE,
   ENEMY_BASE_STATS,
@@ -15,6 +22,7 @@ import {
   getTowerUpgradeRefund,
   getWaveMutator,
   isAirWave,
+  isMixedAirWave,
   isPowerNode,
 } from './config.ts';
 import { CONTRACT_DEFS, CONTRACT_IDS, sanitizeContracts } from './contracts.ts';
@@ -63,8 +71,10 @@ import {
   CELL_WALL,
   DAILY_SECTOR_ID,
   PODS_PER_DRAFT,
+  type AbilityLoadout,
   type CampaignData,
   type ContractId,
+  type DifficultyId,
   type DirectiveId,
   type EnemyKind,
   type GameScreen,
@@ -81,6 +91,7 @@ export type CodexTab = 'towers' | 'fusions' | 'enemies';
 export interface GameDOM {
   hudWave: HTMLElement;
   hudLives: HTMLElement;
+  hudShield: HTMLElement;
   hudGold: HTMLElement;
   btnSpeed: HTMLButtonElement;
   btnSound: HTMLButtonElement;
@@ -104,6 +115,9 @@ export interface GameDOM {
   tutorialText: HTMLElement;
   btnTutorialSkip: HTMLButtonElement;
 
+  inspectorSlotMobile: HTMLElement;
+  inspectorSlotDesktop: HTMLElement;
+  inspectorRow: HTMLElement;
   inspectorIcon: HTMLElement;
   inspectorTitle: HTMLElement;
   inspectorSub: HTMLElement;
@@ -112,6 +126,14 @@ export interface GameDOM {
   btnInspectorAction: HTMLButtonElement;
   btnInspectorPrio: HTMLButtonElement;
   btnInspectorSell: HTMLButtonElement;
+
+  btnAbility0: HTMLButtonElement;
+  btnAbility1: HTMLButtonElement;
+
+  desktopSidebar: HTMLElement;
+  sidebarFuseReady: HTMLElement;
+  sidebarFusionsList: HTMLElement;
+  sidebarDirectivesList: HTMLElement;
 
   btnRecipes: HTMLButtonElement;
   fuseBadge: HTMLElement;
@@ -146,6 +168,9 @@ export interface GameDOM {
   sectorScreen: HTMLElement;
   btnSectorsBack: HTMLButtonElement;
   totalStarsLabel: HTMLElement;
+  difficultySelector: HTMLElement;
+  difficultyDesc: HTMLElement;
+  abilitySelector: HTMLElement;
   sectorResumeWrap: HTMLElement;
   btnResumeMission: HTMLButtonElement;
   resumeLabel: HTMLElement;
@@ -251,6 +276,7 @@ export function queryGameDOM(): GameDOM {
   return {
     hudWave: byId('hud-wave'),
     hudLives: byId('hud-lives'),
+    hudShield: byId('hud-shield'),
     hudGold: byId('hud-gold'),
     btnSpeed: byId<HTMLButtonElement>('btn-speed'),
     btnSound: byId<HTMLButtonElement>('btn-sound'),
@@ -274,6 +300,9 @@ export function queryGameDOM(): GameDOM {
     tutorialText: byId('tutorial-text'),
     btnTutorialSkip: byId<HTMLButtonElement>('btn-tutorial-skip'),
 
+    inspectorSlotMobile: byId('inspector-slot-mobile'),
+    inspectorSlotDesktop: byId('inspector-slot-desktop'),
+    inspectorRow: byId('inspector-row'),
     inspectorIcon: byId('inspector-icon'),
     inspectorTitle: byId('inspector-title'),
     inspectorSub: byId('inspector-sub'),
@@ -282,6 +311,14 @@ export function queryGameDOM(): GameDOM {
     btnInspectorAction: byId<HTMLButtonElement>('btn-inspector-action'),
     btnInspectorPrio: byId<HTMLButtonElement>('btn-inspector-prio'),
     btnInspectorSell: byId<HTMLButtonElement>('btn-inspector-sell'),
+
+    btnAbility0: byId<HTMLButtonElement>('btn-ability-0'),
+    btnAbility1: byId<HTMLButtonElement>('btn-ability-1'),
+
+    desktopSidebar: byId('desktop-sidebar'),
+    sidebarFuseReady: byId('sidebar-fuse-ready'),
+    sidebarFusionsList: byId('sidebar-fusions-list'),
+    sidebarDirectivesList: byId('sidebar-directives-list'),
 
     btnRecipes: byId<HTMLButtonElement>('btn-recipes'),
     fuseBadge: byId('fuse-count-badge'),
@@ -316,6 +353,9 @@ export function queryGameDOM(): GameDOM {
     sectorScreen: byId('sector-screen'),
     btnSectorsBack: byId<HTMLButtonElement>('btn-sectors-back'),
     totalStarsLabel: byId('total-stars-label'),
+    difficultySelector: byId('difficulty-selector'),
+    difficultyDesc: byId('difficulty-desc'),
+    abilitySelector: byId('ability-selector'),
     sectorResumeWrap: byId('sector-resume-wrap'),
     btnResumeMission: byId<HTMLButtonElement>('btn-resume-mission'),
     resumeLabel: byId('resume-label'),
@@ -404,6 +444,13 @@ export function queryGameDOM(): GameDOM {
   };
 }
 
+export function syncDesktopInspectorHost(dom: GameDOM, isDesktop: boolean): void {
+  const target = isDesktop ? dom.inspectorSlotDesktop : dom.inspectorSlotMobile;
+  if (dom.inspectorRow.parentElement !== target) {
+    target.appendChild(dom.inspectorRow);
+  }
+}
+
 function getTowerAt(state: GameState, c: number, r: number): Tower | null {
   return state.towers.find((t) => t.c === c && t.r === r) || null;
 }
@@ -460,10 +507,46 @@ export function renderSectorScreen(
   dom: GameDOM,
   campaign: CampaignData,
   saved: SavedMission | null,
-  highlightDaily = false
+  highlightDaily = false,
+  selectedDifficulty: DifficultyId = 'normal',
+  selectedAbilities: AbilityLoadout = DEFAULT_ABILITY_LOADOUT
 ): void {
   const maxStars = SECTORS.length * 3;
   let earnedTotal = 0;
+
+  dom.difficultySelector.querySelectorAll<HTMLButtonElement>('[data-diff]').forEach((btn) => {
+    const active = btn.dataset.diff === selectedDifficulty;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  dom.difficultyDesc.textContent = t(`diff.${selectedDifficulty}.desc` as TKey);
+
+  const labBonuses = computeLabBonuses(campaign.lab);
+  let abilityHtml = '';
+  for (const id of ABILITY_IDS) {
+    const def = ABILITY_DEFS[id];
+    const slotIdx = selectedAbilities[0] === id ? 0 : selectedAbilities[1] === id ? 1 : -1;
+    const equipped = slotIdx >= 0;
+    const cd = getAbilityCooldown(id, labBonuses);
+    const slotTag = slotIdx === 0 ? 'Q' : slotIdx === 1 ? 'E' : '';
+    abilityHtml += `
+      <button
+        type="button"
+        class="ability-chip${equipped ? ' equipped' : ''}"
+        data-ability="${id}"
+        aria-pressed="${equipped ? 'true' : 'false'}"
+        title="${t(`ability.${id}.desc` as TKey)}"
+        style="--chip-accent: ${def.accent};"
+      >
+        <span class="ability-chip-left">
+          <span class="ability-chip-icon" style="color: ${def.accent};" aria-hidden="true">${def.icon}</span>
+          <span class="ability-chip-name">${t(`ability.${id}.short` as TKey)}</span>
+        </span>
+        ${equipped ? `<span class="ability-slot-badge">${slotTag}</span>` : `<span class="ability-chip-cd tabular-nums">${cd}${t('unit.sec')}</span>`}
+      </button>
+    `;
+  }
+  dom.abilitySelector.innerHTML = abilityHtml;
 
   const today = getUtcDateString();
   const daily = generateDailySector(today);
@@ -518,6 +601,11 @@ export function renderSectorScreen(
   for (let i = 0; i < SECTORS.length; i++) {
     const s = SECTORS[i];
     const st = campaign.stars[s.id] || 0;
+    const diffClear = campaign.difficultyClears?.[s.id];
+    const diffBadge =
+      diffClear === 'insane' || diffClear === 'hard'
+        ? `<span class="diff-clear-badge ${diffClear}">${t(`diff.${diffClear}` as TKey)}</span>`
+        : '';
     earnedTotal += st;
     let starHtml = '';
     for (let k = 1; k <= 3; k++) {
@@ -531,7 +619,10 @@ export function renderSectorScreen(
             ${s.code}
           </div>
           <div class="sector-meta">
-            <div class="sector-name">${sectorName(s.id)}</div>
+            <div class="sector-name-row">
+              <div class="sector-name">${sectorName(s.id)}</div>
+              ${diffBadge}
+            </div>
             <div class="sector-detail">${tn('sector.waves', s.wavesBeforeBoss)} + ${s.doubleBoss ? t('sector.dualBoss') : t('sector.boss')} · ${sectorSub(s.id)}</div>
           </div>
         </div>
@@ -695,13 +786,19 @@ export function applyScreenVisibility(
 }
 
 function updateIdlePrimaryCta(dom: GameDOM, state: GameState): void {
+  if (state.phase === 'WAVE_COMBAT') {
+    dom.btnPrimaryCta.style.display = 'none';
+    dom.btnPrimaryCta.disabled = true;
+    return;
+  }
+  dom.btnPrimaryCta.style.display = '';
   if (state.phase === 'BUILD_DRAFT') {
     dom.btnPrimaryCta.disabled = true;
     dom.btnPrimaryCta.textContent = t('cta.tapPreview');
   } else if (state.phase === 'KEEP_SELECT') {
     dom.btnPrimaryCta.disabled = true;
     dom.btnPrimaryCta.textContent = t('cta.pick', { n: PODS_PER_DRAFT });
-  } else if (state.phase === 'BUILD_READY') {
+  } else {
     dom.btnPrimaryCta.disabled = false;
     dom.btnPrimaryCta.classList.add('cta-wave');
     if (state.autoWaveTimer > 0 && !state.autoWaveCancelled) {
@@ -713,31 +810,27 @@ function updateIdlePrimaryCta(dom: GameDOM, state: GameState): void {
     } else {
       dom.btnPrimaryCta.textContent = t('cta.send', { n: state.wave });
     }
-  } else {
-    const cd = Math.ceil(state.empCooldown ?? 0);
-    if (cd > 0) {
-      dom.btnPrimaryCta.disabled = true;
-      dom.btnPrimaryCta.textContent = t('emp.cd', { n: cd });
-    } else {
-      dom.btnPrimaryCta.disabled = false;
-      dom.btnPrimaryCta.classList.add('cta-keep');
-      dom.btnPrimaryCta.textContent = t('emp.ready');
-    }
   }
 }
 
-export function renderRecipesDrawer(dom: GameDOM, state: GameState): void {
+function renderFusionsHtml(
+  state: GameState,
+  sortReadyFirst: boolean,
+  allowFuseNow: boolean
+): { html: string; readyCount: number } {
   const hostKey = getSelectedHostKey(state);
-  let html = '';
+  const items: Array<{ ready: boolean; html: string }> = [];
   let readyCount = 0;
+
   for (let i = 0; i < FUSION_RECIPES.length; i++) {
     const id = FUSION_RECIPES[i];
     const def = TOWER_DEFS[id];
     const [elA, elB] = def.recipe!;
     const pair = findFusionPair(state.towers, id, hostKey);
-    if (pair) readyCount += 1;
-    const hasA = state.towers.some((t) => !t.isTemp && t.type === elA);
-    const hasB = state.towers.some((t) => !t.isTemp && t.type === elB);
+    const isReady = Boolean(pair);
+    if (isReady) readyCount += 1;
+    const hasA = state.towers.some((tw) => !tw.isTemp && tw.type === elA);
+    const hasB = state.towers.some((tw) => !tw.isTemp && tw.type === elB);
     const nameA = towerShort(elA);
     const nameB = towerShort(elB);
     const statusA = hasA ? `✓ ${nameA}` : nameA;
@@ -746,34 +839,112 @@ export function renderRecipesDrawer(dom: GameDOM, state: GameState): void {
       ? getTowerUpgradeRefund(pair.host) + getTowerUpgradeRefund(pair.partner)
       : 0;
     const refundTag = refund > 0 ? ` · +${refund}${t('unit.gold')}` : '';
+    const canClick = isReady && allowFuseNow;
 
-    html += `
-      <div class="recipe-row ${pair ? 'craftable' : ''}">
-        <div class="recipe-left">
-          ${getTowerSvg(id, 30)}
-          <div class="recipe-meta">
-            <div class="recipe-name-line">${towerName(id)} ${targetBadgeHtml(def.targets)}</div>
-            <div class="recipe-formula">${statusA} + ${statusB}${refundTag}</div>
-            <div class="recipe-desc">${def.damage} ${t('unit.dmg')} · ${towerRole(id)}</div>
+    items.push({
+      ready: isReady,
+      html: `
+        <div class="recipe-row ${isReady ? 'craftable' : ''}">
+          <div class="recipe-left">
+            ${getTowerSvg(id, 28)}
+            <div class="recipe-meta">
+              <div class="recipe-name-line">${towerName(id)} ${targetBadgeHtml(def.targets)}</div>
+              <div class="recipe-formula">${statusA} + ${statusB}${refundTag}</div>
+              <div class="recipe-desc">${def.damage} ${t('unit.dmg')} · ${towerRole(id)}</div>
+            </div>
           </div>
+          <button
+            type="button"
+            class="btn-fuse ${canClick ? 'ready' : ''}"
+            data-fuse="${id}"
+            ${canClick ? '' : 'disabled'}
+          >
+            ${t('fuse.btn')}
+          </button>
         </div>
-        <button
-          type="button"
-          class="btn-fuse ${pair ? 'ready' : ''}"
-          data-fuse="${id}"
-          ${pair ? '' : 'disabled'}
-        >
-          ${t('fuse.btn')}
-        </button>
-      </div>
-    `;
+      `,
+    });
   }
+
+  if (sortReadyFirst) {
+    items.sort((a, b) => Number(b.ready) - Number(a.ready));
+  }
+  return { html: items.map((x) => x.html).join(''), readyCount };
+}
+
+export function renderRecipesDrawer(dom: GameDOM, state: GameState): void {
+  const allowFuse = state.phase !== 'WAVE_COMBAT';
+  const { html, readyCount } = renderFusionsHtml(state, false, allowFuse);
   dom.recipesList.innerHTML = html;
   if (readyCount > 0) {
     dom.drawerReadyPill.style.display = 'inline-flex';
     dom.drawerReadyPill.textContent = t('drawer.ready', { n: readyCount });
   } else {
     dom.drawerReadyPill.style.display = 'none';
+  }
+}
+
+function updateAbilityButton(
+  btn: HTMLButtonElement,
+  state: GameState,
+  slotIdx: 0 | 1,
+  aliveEnemies: number
+): void {
+  const id = state.abilities[slotIdx];
+  const def = ABILITY_DEFS[id];
+  const cd = Math.ceil(state.abilityCooldowns[id] ?? 0);
+  const canUse = canActivateAbility({
+    id,
+    phase: state.phase,
+    cooldown: state.abilityCooldowns[id] ?? 0,
+    aliveEnemies,
+  });
+  const activeSec =
+    id === 'overclock'
+      ? Math.ceil(state.overclockTimer)
+      : id === 'aegis_pulse'
+        ? Math.ceil(state.aegisShieldTimer)
+        : 0;
+  const isActive = activeSec > 0 && (id !== 'aegis_pulse' || state.aegisShieldCharges > 0);
+  const shortName = t(`ability.${id}.short` as TKey);
+  const hotkey = slotIdx === 0 ? 'Q' : 'E';
+
+  let label = shortName;
+  if (isActive) {
+    label = t('ability.active', { name: shortName, n: activeSec });
+  } else if (cd > 0) {
+    label = t('ability.cd', { name: shortName, n: cd });
+  }
+
+  btn.style.setProperty('--ability-accent', def.accent);
+  btn.classList.toggle('is-active', isActive);
+  btn.classList.toggle('is-ready', canUse && !isActive);
+  btn.disabled = !canUse;
+  btn.setAttribute('aria-label', `${t('ability.hud.aria', { name: t(`ability.${id}.name` as TKey) })} (${hotkey})`);
+  btn.title = `${t(`ability.${id}.name` as TKey)} [${hotkey}] — ${t(`ability.${id}.desc` as TKey)}`;
+  btn.innerHTML = `<span class="ability-btn-main"><span class="ability-btn-icon" style="color: ${def.accent};" aria-hidden="true">${def.icon}</span><span class="ability-btn-label">${label}</span></span><kbd class="hotkey-hint">${hotkey}</kbd>`;
+}
+
+function renderSidebarPanels(dom: GameDOM, state: GameState): void {
+  const allowFuse = state.phase !== 'WAVE_COMBAT';
+  const { html, readyCount } = renderFusionsHtml(state, true, allowFuse);
+  dom.sidebarFusionsList.innerHTML = html;
+  if (readyCount > 0) {
+    dom.sidebarFuseReady.style.display = 'inline-flex';
+    dom.sidebarFuseReady.textContent = t('drawer.ready', { n: readyCount });
+  } else {
+    dom.sidebarFuseReady.style.display = 'none';
+  }
+
+  if (state.directives.length === 0) {
+    dom.sidebarDirectivesList.innerHTML = `<span class="sidebar-dir-empty">${t('dir.empty')}</span>`;
+  } else {
+    dom.sidebarDirectivesList.innerHTML = state.directives
+      .map((id) => {
+        const def = DIRECTIVE_DEFS[id];
+        return `<span class="sidebar-dir-pill" style="border-left-color: ${def.accent};" title="${t(`dir.${id}.desc` as TKey)}"><span style="color: ${def.accent};" aria-hidden="true">${def.icon}</span>${t(`dir.${id}.name` as TKey)}</span>`;
+      })
+      .join('');
   }
 }
 
@@ -1060,6 +1231,13 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
   dom.hudWave.textContent = sec.id !== 0 ? `${state.wave}/${sec.totalWaves}` : String(state.wave);
   dom.hudLives.textContent = String(Math.max(0, state.lives));
   dom.hudLives.classList.toggle('lives-low', state.lives <= 5);
+  const shieldActive = state.aegisShieldCharges > 0 && state.aegisShieldTimer > 0;
+  if (shieldActive) {
+    dom.hudShield.style.display = 'inline-flex';
+    dom.hudShield.textContent = `⛨${state.aegisShieldCharges}`;
+  } else {
+    dom.hudShield.style.display = 'none';
+  }
   dom.hudGold.textContent = String(state.gold);
   dom.btnSpeed.textContent = `${state.speed}x`;
   dom.btnSpeed.classList.toggle('active-speed', state.speed >= 2);
@@ -1102,6 +1280,9 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
   }
 
   const aliveEnemies = state.enemies.filter((e) => !e.dead).length;
+  updateAbilityButton(dom.btnAbility0, state, 0, aliveEnemies);
+  updateAbilityButton(dom.btnAbility1, state, 1, aliveEnemies);
+
   const earlyAvailable = canCallWaveEarly({
     phase: state.phase,
     spawnQueueLength: state.spawnQueue.length,
@@ -1122,6 +1303,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
   dom.phaseSub.classList.remove('phase-air-warn');
   dom.phaseSub.style.display = '';
   const nextIsAir = isAirWave(state.wave, state.sectorId);
+  const nextIsMixedAir = !nextIsAir && isMixedAirWave(state.wave, state.sectorId);
 
   dom.phaseSub.title = '';
   if (state.phase === 'BUILD_DRAFT') {
@@ -1142,6 +1324,13 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     } else if (nextIsAir) {
       dom.phaseSub.textContent = `▲ ${t('phase.airWarn')}`;
       dom.phaseSub.classList.add('phase-air-warn');
+    } else if (nextIsMixedAir && mut.id !== 'none') {
+      dom.phaseSub.textContent = `▲ ${t('phase.mixedAirWarn')} · ${t(`mut.${mut.id}.short` as TKey)}`;
+      dom.phaseSub.title = t(`mut.${mut.id}` as TKey);
+      dom.phaseSub.classList.add('phase-air-warn');
+    } else if (nextIsMixedAir) {
+      dom.phaseSub.textContent = `▲ ${t('phase.mixedAirWarn')}`;
+      dom.phaseSub.classList.add('phase-air-warn');
     } else if (mut.id !== 'none') {
       dom.phaseSub.textContent = t(`mut.${mut.id}.short` as TKey);
       dom.phaseSub.title = t(`mut.${mut.id}` as TKey);
@@ -1152,10 +1341,10 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
   } else if (state.phase === 'WAVE_COMBAT') {
     const alive = aliveEnemies + state.spawnQueue.length;
     const isBoss = sec.id !== 0 ? state.wave === sec.totalWaves : state.wave % 5 === 0;
-    const badge = isBoss ? ` · ${t('phase.matriarch')}` : nextIsAir ? ` · ${t('phase.airWave')}` : '';
+    const badge = isBoss ? ` · ${t('phase.matriarch')}` : nextIsAir ? ` · ${t('phase.airWave')}` : nextIsMixedAir ? ` · ${t('phase.mixedAirWarn')}` : '';
     dom.phaseText.textContent = `${t('phase.wave', { n: state.wave })}${badge}`;
     dom.phaseSub.textContent = t('phase.left', { n: alive });
-    if (nextIsAir) dom.phaseSub.classList.add('phase-air-warn');
+    if (nextIsAir || nextIsMixedAir) dom.phaseSub.classList.add('phase-air-warn');
   }
 
   const hostKey = getSelectedHostKey(state);
@@ -1188,6 +1377,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
   dom.inspectorSub.classList.remove('error-text', 'has-buffs');
   dom.inspectorIcon.style.display = 'none';
   dom.btnPrimaryCta.className = 'btn-primary-cta';
+  dom.btnPrimaryCta.style.display = '';
 
   const selTower = state.selectedCell
     ? getTowerAt(state, state.selectedCell.c, state.selectedCell.r)
@@ -1264,6 +1454,9 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
       const adj = getAdjacencyBuffs(selTower, state.towers);
       const wallMul = getFortifiedWallDamageMul(state.grid, selTower.c, selTower.r, dirMods);
       const buffPills: string[] = [];
+      if ((selTower.stunTimer ?? 0) > 0) {
+        buffPills.push(`<span class="buff-pill stunned">⚡ ${t('insp.stunned', { s: (selTower.stunTimer ?? 0).toFixed(1) })}</span>`);
+      }
       if (adj.dmgMul > 1) {
         buffPills.push(`<span class="buff-pill">+${Math.round((adj.dmgMul - 1) * 100)}% ${t('unit.dmg')}</span>`);
       }
@@ -1327,6 +1520,8 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     }
     updateIdlePrimaryCta(dom, state);
   }
+
+  renderSidebarPanels(dom, state);
 
   if (state.drawerOpen) {
     renderRecipesDrawer(dom, state);

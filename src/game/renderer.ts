@@ -1201,6 +1201,19 @@ function drawXenosEnemy(
     ctx.restore();
   }
 
+  // Boss Phase 2 enrage aura
+  if (e.kind === 'boss' && (e.enrageTimer ?? 0) > 0) {
+    const pulse = 0.55 + 0.45 * Math.sin(animTime * 14);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = `rgba(244, 63, 94, ${(0.55 + 0.35 * pulse).toFixed(2)})`;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(ex, ey, er + 4 + pulse * 3, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Crisp overhead HP bar
   ctx.save();
   const barW = Math.max(16, er * 2.35);
@@ -1361,6 +1374,25 @@ export function renderCanvas(
     ctx.restore();
   }
 
+  // 5b. Aegis Base Shield Dome around EXIT
+  if (state.aegisShieldCharges > 0 && state.aegisShieldTimer > 0) {
+    const sPulse = 0.65 + 0.35 * Math.sin(state.animTime * 6);
+    ctx.save();
+    const sGrad = ctx.createRadialGradient(exX, exY, cell * 0.25, exX, exY, cell * 0.78);
+    sGrad.addColorStop(0, 'rgba(34, 211, 238, 0.08)');
+    sGrad.addColorStop(1, `rgba(34, 211, 238, ${(0.34 * sPulse).toFixed(2)})`);
+    ctx.fillStyle = sGrad;
+    ctx.beginPath();
+    ctx.arc(exX, exY, cell * 0.78, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(103, 232, 249, ${(0.65 + 0.3 * sPulse).toFixed(2)})`;
+    ctx.lineWidth = Math.max(2, cell * 0.06);
+    ctx.beginPath();
+    ctx.arc(exX, exY, cell * 0.72, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // 6. Sector Obstacles & Armored Barricades
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
@@ -1442,6 +1474,7 @@ export function renderCanvas(
     const t = state.towers[i];
     const cx = (t.c + 0.5) * cell;
     const cy = (t.r + 0.5) * cell;
+    const isStunned = (t.stunTimer ?? 0) > 0;
 
     if (t.isTemp) {
       const alpha = 0.45 + Math.sin(state.animTime * 6 + i) * 0.35;
@@ -1451,6 +1484,22 @@ export function renderCanvas(
       ctx.strokeStyle = `rgba(251, 191, 36, ${alpha.toFixed(2)})`;
       ctx.lineWidth = 2;
       ctx.strokeRect(t.c * cell + 2.5, t.r * cell + 2.5, cell - 5, cell - 5);
+      ctx.restore();
+    } else if (state.overclockTimer > 0 && !isStunned) {
+      const oPulse = 0.55 + 0.45 * Math.sin(state.animTime * 10 + i * 0.7);
+      ctx.save();
+      const oGrad = ctx.createRadialGradient(cx, cy, cell * 0.1, cx, cy, cell * 0.52);
+      oGrad.addColorStop(0, `rgba(251, 191, 36, ${(0.24 * oPulse).toFixed(2)})`);
+      oGrad.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      ctx.fillStyle = oGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, cell * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(253, 224, 71, ${(0.55 + 0.35 * oPulse).toFixed(2)})`;
+      ctx.lineWidth = Math.max(1.4, cell * 0.04);
+      ctx.beginPath();
+      ctx.arc(cx, cy, cell * 0.44, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.restore();
     }
 
@@ -1463,6 +1512,33 @@ export function renderCanvas(
       fireAnimTimer: t.fireAnimTimer ?? 0,
       fireAnimDur: t.fireAnimDur ?? 0.36,
     });
+
+    if (isStunned) {
+      const flick = Math.sin(state.animTime * 28 + i * 3.1) > 0;
+      ctx.save();
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.52)';
+      ctx.fillRect(t.c * cell + 2, t.r * cell + 2, cell - 4, cell - 4);
+      ctx.strokeStyle = flick ? '#38bdf8' : '#f43f5e';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      const sOff = cell * 0.24;
+      const jitter = Math.sin(state.animTime * 42 + i) * cell * 0.08;
+      ctx.moveTo(cx - sOff, cy - sOff * 0.4);
+      ctx.lineTo(cx + jitter, cy - sOff * 0.05);
+      ctx.lineTo(cx - jitter, cy + sOff * 0.1);
+      ctx.lineTo(cx + sOff, cy + sOff * 0.45);
+      ctx.stroke();
+
+      ctx.strokeStyle = flick ? 'rgba(248, 113, 113, 0.9)' : 'rgba(125, 211, 252, 0.85)';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(t.c * cell + 2.5, t.r * cell + 2.5, cell - 5, cell - 5);
+
+      ctx.fillStyle = flick ? '#ef4444' : '#f59e0b';
+      ctx.beginPath();
+      ctx.arc(cx - cell * 0.32, cy - cell * 0.32, Math.max(2.6, cell * 0.09), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   // 8. Selected Tile Highlight & Range Ring
