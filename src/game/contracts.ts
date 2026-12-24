@@ -1,8 +1,10 @@
 import {
   CAMPAIGN_SECTOR_COUNT,
+  CLASSIC_SECTOR_COUNT,
   DAILY_SECTOR_ID,
   type CampaignData,
   type ContractId,
+  type GameMode,
 } from './types.ts';
 
 export const CONTRACT_IDS: readonly ContractId[] = [
@@ -78,12 +80,25 @@ export interface ContractEvalContext {
   soldTowersCount: number;
   earlyCalls: number;
   campaign: CampaignData;
+  mode?: GameMode;
 }
 
 function countEarnedCampaignStars(stars: Record<number, number> | undefined): number {
   if (!stars || typeof stars !== 'object') return 0;
   let total = 0;
   for (let id = 1; id <= CAMPAIGN_SECTOR_COUNT; id++) {
+    const raw = stars[id];
+    if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+      total += Math.min(3, Math.floor(raw));
+    }
+  }
+  return total;
+}
+
+function countClassicStars(stars: Record<number, number> | undefined): number {
+  if (!stars || typeof stars !== 'object') return 0;
+  let total = 0;
+  for (let id = 1; id <= CLASSIC_SECTOR_COUNT; id++) {
     const raw = stars[id];
     if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
       total += Math.min(3, Math.floor(raw));
@@ -110,12 +125,13 @@ export function evaluateContracts(ctx: ContractEvalContext): ContractId[] {
     }
   };
 
+  const isClassic = ctx.mode === 'classic';
   const isVictory = ctx.event === 'victory';
-  const isCampaign = ctx.sectorId >= 1 && ctx.sectorId <= CAMPAIGN_SECTOR_COUNT;
-  const isDaily = ctx.sectorId === DAILY_SECTOR_ID;
-  const isEndless = ctx.sectorId === 0;
+  const isCampaign = !isClassic && ctx.sectorId >= 1 && ctx.sectorId <= CAMPAIGN_SECTOR_COUNT;
+  const isDaily = !isClassic && ctx.sectorId === DAILY_SECTOR_ID;
+  const isEndless = !isClassic && ctx.sectorId === 0;
 
-  if (isVictory && isCampaign) {
+  if (isVictory && (isCampaign || isClassic)) {
     grant('first_clear');
     if (ctx.soldTowersCount === 0) {
       grant('no_sell_clear');
@@ -124,7 +140,7 @@ export function evaluateContracts(ctx: ContractEvalContext): ContractId[] {
   if (isVictory && ctx.starsEarned >= 3) {
     grant('perfect_defense');
   }
-  if (ctx.pathLen >= 50) {
+  if (!isClassic && ctx.pathLen >= 50) {
     grant('maze_architect');
   }
   if (ctx.fusionsCount >= 4) {
@@ -139,7 +155,11 @@ export function evaluateContracts(ctx: ContractEvalContext): ContractId[] {
   if (isVictory && isDaily) {
     grant('daily_commander');
   }
-  if (countEarnedCampaignStars(ctx.campaign.stars) >= 15) {
+  if (
+    countEarnedCampaignStars(ctx.campaign.stars) +
+      countClassicStars(ctx.campaign.classicStars) >=
+    15
+  ) {
     grant('star_collector');
   }
   if (clearedAllCampaignSectors(ctx.campaign.stars)) {

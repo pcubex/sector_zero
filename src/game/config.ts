@@ -1,13 +1,16 @@
+import { getClassicMapConfig, getClassicPowerNodes, isClassicPowerNode } from './classic.ts';
 import { getDailyPowerNodes } from './daily.ts';
 import { isDirectiveMilestoneWave, shouldOfferDirective } from './directives.ts';
 import { getSectorConfig } from './levels.ts';
 import {
   CELL_EMPTY,
   CELL_TEMP,
+  CELL_TOWER,
   CELL_WALL,
   DAILY_SECTOR_ID,
   MAX_LIVES,
   type AvailableFusion,
+  type BaseElement,
   type CellValue,
   type DifficultyId,
   type DirectiveId,
@@ -17,11 +20,13 @@ import {
   type FusionId,
   type FusionPair,
   type FusionResult,
+  type GameMode,
   type GamePhase,
   type GameScreen,
   type GameSpeed,
   type GameState,
   type GridPoint,
+  type SectorConfig,
   type TargetMode,
   type Tower,
   type TowerDef,
@@ -482,11 +487,117 @@ export function getTowerUpgradeRefund(tower: Tower): number {
 export const TOWER_BASE_COST_T1 = 30;
 export const TOWER_BASE_COST_T2 = 60;
 
-export function getTowerSellValue(tower: Tower, sellRefundBonus = 0): number {
+export const CLASSIC_TOWER_COSTS: Record<BaseElement, number> = {
+  gatling: 30,
+  cryo: 35,
+  plasma: 40,
+  sam: 40,
+  mortar: 45,
+  laser: 50,
+};
+export const CLASSIC_EVOLUTION_BASE_COST = 65;
+export const CLASSIC_T2_SELL_BASE = 85;
+
+export function getMissionSectorConfig(
+  sectorId: number,
+  mode: GameMode = 'maze',
+  dailyDate?: string
+): SectorConfig {
+  if (mode === 'classic') return getClassicMapConfig(sectorId);
+  return getSectorConfig(sectorId, dailyDate);
+}
+
+export function getClassicTowerCost(type: BaseElement): number {
+  return CLASSIC_TOWER_COSTS[type] ?? TOWER_BASE_COST_T1;
+}
+
+export function getClassicEvolutions(baseType: BaseElement): FusionId[] {
+  return FUSION_RECIPES.filter((id) => {
+    const recipe = TOWER_DEFS[id].recipe;
+    return Boolean(recipe && (recipe[0] === baseType || recipe[1] === baseType));
+  });
+}
+
+export function getClassicEvolutionCost(fusionRebateGold = 0): number {
+  return Math.max(40, CLASSIC_EVOLUTION_BASE_COST - Math.max(0, Math.round(fusionRebateGold)));
+}
+
+export function getTowerSellValue(
+  tower: Tower,
+  sellRefundBonus = 0,
+  mode: GameMode = 'maze'
+): number {
   const def = TOWER_DEFS[tower.type];
   if (!def) return 0;
-  const baseCost = def.tier >= 2 ? TOWER_BASE_COST_T2 : TOWER_BASE_COST_T1;
+  let baseCost: number;
+  if (mode === 'classic') {
+    baseCost =
+      def.tier >= 2
+        ? CLASSIC_T2_SELL_BASE
+        : CLASSIC_TOWER_COSTS[tower.type as BaseElement] ?? TOWER_BASE_COST_T1;
+  } else {
+    baseCost = def.tier >= 2 ? TOWER_BASE_COST_T2 : TOWER_BASE_COST_T1;
+  }
   return Math.floor((baseCost + getTowerUpgradeRefund(tower)) * (0.5 + sellRefundBonus));
+}
+
+export function buyClassicTower(
+  grid: CellValue[][],
+  towers: Tower[],
+  c: number,
+  r: number,
+  type: BaseElement,
+  gold: number
+): { tower: Tower; nextGold: number; cost: number } | null {
+  const cost = getClassicTowerCost(type);
+  if (gold < cost) return null;
+  if (!grid[r] || grid[r][c] !== CELL_EMPTY) return null;
+  if (towers.some((tw) => tw.c === c && tw.r === r)) return null;
+  const tower: Tower = {
+    c,
+    r,
+    type,
+    level: 1,
+    isTemp: false,
+    cooldown: 0,
+    totalDamage: 0,
+    kills: 0,
+    priority: 'first',
+    angle: -Math.PI / 2,
+    targetAngle: -Math.PI / 2,
+    recoil: 0,
+    muzzleFlash: 0,
+  };
+  grid[r][c] = CELL_TOWER;
+  towers.push(tower);
+  return { tower, nextGold: gold - cost, cost };
+}
+
+export function evolveClassicTower(
+  tower: Tower,
+  targetId: FusionId,
+  gold: number,
+  fusionRebateGold = 0,
+  labFusionBonusGold = 0
+): { cost: number; upgradeRefund: number; labBonus: number; nextGold: number } | null {
+  if (tower.isTemp) return null;
+  const curDef = TOWER_DEFS[tower.type];
+  if (!curDef || curDef.tier !== 1) return null;
+  const allowed = getClassicEvolutions(tower.type as BaseElement);
+  if (!allowed.includes(targetId)) return null;
+  const cost = getClassicEvolutionCost(fusionRebateGold);
+  if (gold < cost) return null;
+  const upgradeRefund = getTowerUpgradeRefund(tower);
+  const labBonus = Math.max(0, Math.round(labFusionBonusGold));
+  tower.type = targetId;
+  tower.level = 1;
+  tower.cooldown = 0;
+  return {
+    cost,
+    upgradeRefund,
+    labBonus,
+    nextGold: gold - cost + upgradeRefund + labBonus,
+  };
 }
 
 export function computeEarlyWaveBonus(aliveEnemies: number): number {
@@ -593,8 +704,10 @@ const SECTOR_POWER_NODES: Record<number, readonly { c: number; r: number }[]> = 
 
 export function getPowerNodes(
   sectorId: number,
-  dailyDate?: string
+  dailyDate?: string,
+  mode: GameMode = 'maze'
 ): readonly { c: number; r: number }[] {
+  if (mode === 'classic') return getClassicPowerNodes(sectorId);
   if (sectorId === DAILY_SECTOR_ID) return getDailyPowerNodes(dailyDate);
   return SECTOR_POWER_NODES[sectorId] ?? SECTOR_POWER_NODES[0];
 }
@@ -603,9 +716,11 @@ export function isPowerNode(
   sectorId: number,
   c: number,
   r: number,
-  dailyDate?: string
+  dailyDate?: string,
+  mode: GameMode = 'maze'
 ): boolean {
-  const nodes = getPowerNodes(sectorId, dailyDate);
+  if (mode === 'classic') return isClassicPowerNode(sectorId, c, r);
+  const nodes = getPowerNodes(sectorId, dailyDate, mode);
   for (let i = 0; i < nodes.length; i++) {
     if (nodes[i].c === c && nodes[i].r === r) return true;
   }
@@ -854,12 +969,18 @@ export function computeWaveClearGold(
   return Math.max(1, Math.round((15 + clearedWave * 3) * cfg.clearGoldMul));
 }
 
+const CLASSIC_SPEED_SCALES = [1.0, 1.03, 1.06, 1.1, 1.15] as const;
+
 export function getSectorSpeedScale(
   sectorId: number,
-  difficulty: DifficultyId = 'normal'
+  difficulty: DifficultyId = 'normal',
+  mode: GameMode = 'maze'
 ): number {
   let sectorMul = 1;
-  if (sectorId >= 4 && sectorId <= 10) {
+  if (mode === 'classic') {
+    const idx = Math.max(0, Math.min(CLASSIC_SPEED_SCALES.length - 1, Math.floor(sectorId) - 1));
+    sectorMul = CLASSIC_SPEED_SCALES[idx];
+  } else if (sectorId >= 4 && sectorId <= 10) {
     sectorMul = 1 + (sectorId - 3) * 0.03;
   } else if (sectorId >= 11) {
     sectorMul = 1.21 + Math.min(5, sectorId - 10) * 0.02;
@@ -941,18 +1062,23 @@ export function triggerBossPhase2IfReady(enemy: Enemy, towers: Tower[]): Tower[]
 export function getHpScale(
   wave: number,
   sectorId: number,
-  difficulty: DifficultyId = 'normal'
+  difficulty: DifficultyId = 'normal',
+  mode: GameMode = 'maze'
 ): number {
-  const sector = getSectorConfig(sectorId);
+  const sector = getMissionSectorConfig(sectorId, mode);
   const growth = sector.id !== 0 ? HP_GROWTH_CAMPAIGN : HP_GROWTH_ENDLESS;
   return Math.pow(growth, wave - 1) * sector.hpMult * getDifficultyConfig(difficulty).hpMul;
 }
 
-export function isAirWave(wave: number, sectorId: number): boolean {
-  const sector = getSectorConfig(sectorId);
+export function isAirWave(wave: number, sectorId: number, mode: GameMode = 'maze'): boolean {
+  const sector = getMissionSectorConfig(sectorId, mode);
   const isFiniteSector = sector.id !== 0;
   const isBossWave = isFiniteSector ? wave === sector.totalWaves : wave % 5 === 0;
   if (isBossWave) return false;
+  if (mode === 'classic') {
+    if (sectorId >= 4) return wave >= 4 && wave % 4 === 0;
+    return wave >= 6 && wave % 4 === 2;
+  }
   if (sectorId >= 11) {
     return wave >= 4 && wave % 4 === 0;
   }
@@ -960,18 +1086,23 @@ export function isAirWave(wave: number, sectorId: number): boolean {
   return wave % 4 === 2;
 }
 
-export function isMixedAirSector(sectorId: number): boolean {
+export function isMixedAirSector(sectorId: number, mode: GameMode = 'maze'): boolean {
+  if (mode === 'classic') return sectorId >= 3;
   return sectorId === DAILY_SECTOR_ID || sectorId >= 4;
 }
 
-export function isMixedAirWave(wave: number, sectorId: number): boolean {
-  if (!isMixedAirSector(sectorId)) return false;
-  const sector = getSectorConfig(sectorId);
+export function isMixedAirWave(
+  wave: number,
+  sectorId: number,
+  mode: GameMode = 'maze'
+): boolean {
+  if (!isMixedAirSector(sectorId, mode)) return false;
+  const sector = getMissionSectorConfig(sectorId, mode);
   const isFiniteSector = sector.id !== 0;
   const isBossWave = isFiniteSector ? wave === sector.totalWaves : wave % 5 === 0;
   if (isBossWave) return true;
-  if (isAirWave(wave, sectorId)) return false;
-  if (sectorId >= 11) {
+  if (isAirWave(wave, sectorId, mode)) return false;
+  if (mode !== 'classic' && sectorId >= 11) {
     return wave >= 6 && wave % 3 === 0;
   }
   return wave > 6 && wave % 3 === 0;
@@ -980,9 +1111,10 @@ export function isMixedAirWave(wave: number, sectorId: number): boolean {
 /** Which elite is the "featured" one for this wave (debut on its unlock wave, then rotating). */
 export function getFeaturedElite(
   wave: number,
-  sectorId = 1
+  sectorId = 1,
+  mode: GameMode = 'maze'
 ): { kind: EnemyKind; every: number } | null {
-  const effWave = sectorId >= 11 ? wave + 2 : wave;
+  const effWave = mode === 'classic' ? (sectorId >= 4 ? wave + 1 : wave) : sectorId >= 11 ? wave + 2 : wave;
   const unlocked = ELITE_SCHEDULE.filter((e) => effWave >= e.unlockWave);
   if (unlocked.length === 0) return null;
   const debut = unlocked.find((e) => e.unlockWave === effWave);
@@ -1003,20 +1135,25 @@ export interface NextWavePreview {
 }
 
 export function getNextWavePreview(
-  state: Pick<GameState, 'wave' | 'sectorId' | 'phase' | 'dailyDate'>
+  state: Pick<GameState, 'wave' | 'sectorId' | 'phase' | 'dailyDate'> & {
+    mode?: GameMode;
+    classicSectorId?: number;
+  }
 ): NextWavePreview | null {
-  const sec = getSectorConfig(state.sectorId, state.dailyDate);
+  const mode: GameMode = state.mode ?? 'maze';
+  const effectiveId = mode === 'classic' ? state.classicSectorId ?? state.sectorId : state.sectorId;
+  const sec = getMissionSectorConfig(effectiveId, mode, state.dailyDate);
   const targetWave = state.phase === 'WAVE_COMBAT' ? state.wave + 1 : state.wave;
   if (targetWave <= 0) return null;
   if (sec.id !== 0 && targetWave > sec.totalWaves) return null;
 
   const isBoss = sec.id !== 0 ? targetWave === sec.totalWaves : targetWave % 5 === 0;
   const doubleBoss = isBoss && sec.id !== 0 && sec.doubleBoss;
-  const isPureAir = isAirWave(targetWave, state.sectorId);
-  const hasMixedAir = !isPureAir && isMixedAirWave(targetWave, state.sectorId);
-  const drakeWave = state.sectorId >= 11 ? 8 : 12;
+  const isPureAir = isAirWave(targetWave, effectiveId, mode);
+  const hasMixedAir = !isPureAir && isMixedAirWave(targetWave, effectiveId, mode);
+  const drakeWave = mode === 'classic' ? (effectiveId >= 4 ? 9 : 12) : effectiveId >= 11 ? 8 : 12;
   const hasAir = isPureAir || hasMixedAir || targetWave >= drakeWave;
-  const featured = isPureAir ? null : getFeaturedElite(targetWave, state.sectorId);
+  const featured = isPureAir ? null : getFeaturedElite(targetWave, effectiveId, mode);
 
   return {
     wave: targetWave,
@@ -1063,20 +1200,21 @@ export function makeEnemySpec(
 export function buildWaveQueue(
   wave: number,
   sectorId: number,
-  difficulty: DifficultyId = 'normal'
+  difficulty: DifficultyId = 'normal',
+  mode: GameMode = 'maze'
 ): EnemySpec[] {
-  const sector = getSectorConfig(sectorId);
+  const sector = getMissionSectorConfig(sectorId, mode);
   const queue: EnemySpec[] = [];
-  const hpScale = getHpScale(wave, sectorId, difficulty);
-  const speedScale = getSectorSpeedScale(sectorId, difficulty);
+  const hpScale = getHpScale(wave, sectorId, difficulty, mode);
+  const speedScale = getSectorSpeedScale(sectorId, difficulty, mode);
   const isCampaign = sector.id !== 0;
   const isBossWave = isCampaign ? wave === sector.totalWaves : wave % 5 === 0;
-  const featured = getFeaturedElite(wave, sectorId);
-  const drakeWave = sectorId >= 11 ? 8 : 12;
+  const featured = getFeaturedElite(wave, sectorId, mode);
+  const drakeWave = mode === 'classic' ? (sectorId >= 4 ? 9 : 12) : sectorId >= 11 ? 8 : 12;
 
   if (isBossWave) {
     const escorts = 4 + Math.floor(wave * 0.55);
-    const mixedAir = isMixedAirSector(sectorId);
+    const mixedAir = isMixedAirSector(sectorId, mode);
     const airCount = mixedAir ? (wave >= 16 ? 4 : 3) : 0;
     const airStep = airCount > 0 ? Math.max(1, Math.floor(escorts / airCount)) : 0;
     let airAdded = 0;
@@ -1128,7 +1266,7 @@ export function buildWaveQueue(
     return queue;
   }
 
-  if (isAirWave(wave, sectorId)) {
+  if (isAirWave(wave, sectorId, mode)) {
     const count = 8 + Math.min(16, Math.floor(wave * 1.1));
     for (let i = 0; i < count; i++) {
       let kind: EnemyKind = 'wasp';
@@ -1140,7 +1278,7 @@ export function buildWaveQueue(
   }
 
   const count = 8 + Math.min(20, wave * 2);
-  const mixedAir = isMixedAirWave(wave, sectorId);
+  const mixedAir = isMixedAirWave(wave, sectorId, mode);
   const airCount = mixedAir ? (wave >= drakeWave ? 4 : 3) : 0;
   const airStep = airCount > 0 ? Math.max(1, Math.floor(count / airCount)) : 0;
   let airAdded = 0;

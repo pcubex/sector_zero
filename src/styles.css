@@ -374,6 +374,8 @@ button:disabled {
 
 #inspector-slot-mobile #inspector-row {
   pointer-events: none;
+  max-height: min(56vh, 330px);
+  overflow-y: auto;
   background: rgba(14, 20, 27, 0.92);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
@@ -4042,6 +4044,274 @@ html.tg-fullscreen .menu-emblem svg {
 .modal-btn-reroll:disabled {
   opacity: 0.65;
   cursor: wait;
+}
+
+/* ==================================================================
+   v2.11 Sprint 5: Classic TD Mode Tabs, Buy Grid & T2 Evolution
+   ================================================================== */
+.mode-tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  padding: 6px calc(12px + var(--safe-right)) 0 calc(12px + var(--safe-left));
+  background: rgba(13, 17, 22, 0.96);
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+  overflow-x: auto;
+}
+
+.mode-tab {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mode-tab[aria-selected='true'] {
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.mode-tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 3px solid var(--accent-amber);
+}
+
+.mode-tab:focus-visible {
+  outline: 2px solid var(--accent-amber);
+  outline-offset: -2px;
+}
+
+#app-shell.classic-mode #btn-recipes,
+#app-shell.classic-mode .sidebar-fusions-section {
+  display: none !important;
+}
+
+.inspector-classic-buy {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+}
+
+.classic-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.classic-rebate-tag {
+  color: #fde047;
+}
+
+.classic-buy-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  width: 100%;
+}
+
+.classic-buy-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 54px;
+  padding: 5px 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid #3c4857;
+  background: linear-gradient(180deg, #1b2430 0%, #121820 100%);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.classic-buy-btn:not(:disabled):hover,
+.classic-buy-btn:not(:disabled):focus-visible {
+  border-color: var(--accent-amber);
+  background: linear-gradient(180deg, #273241 0%, #18202a 100%);
+}
+
+.classic-buy-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.classic-buy-top {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.classic-buy-name {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.classic-buy-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #fbbf24;
+  font-variant-numeric: tabular-nums;
+}
+
+.classic-buy-hotkey {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  display: none;
+  padding: 0 3px;
+  border-radius: 2px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.85);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.inspector-classic-evolve {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  padding-top: 5px;
+  border-top: 1px solid rgba(71, 85, 105, 0.5);
+}
+
+.classic-evolve-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  width: 100%;
+}
+
+.classic-evolve-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 4px 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: linear-gradient(180deg, rgba(14, 165, 233, 0.16) 0%, rgba(15, 23, 42, 0.9) 100%);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.classic-evolve-btn:not(:disabled):hover,
+.classic-evolve-btn:not(:disabled):focus-visible {
+  border-color: #fde047;
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.24) 0%, rgba(15, 23, 42, 0.95) 100%);
+}
+
+.classic-evolve-btn:disabled {
+  opacity: 0.45;
+  border-color: #334155;
+  background: #141a22;
+  cursor: not-allowed;
+}
+
+.classic-evolve-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.classic-evolve-name {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.classic-evolve-cost {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 800;
+  color: #fde047;
+  font-variant-numeric: tabular-nums;
+}
+
+.classic-card-portals {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(239, 68, 68, 0.18);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+@media (min-width: 960px) {
+  .classic-buy-hotkey {
+    display: inline-block;
+  }
+
+  .mode-tabs {
+    padding: 8px 18px 0;
+  }
+
+  .classic-buy-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 380px) {
+  .classic-buy-btn {
+    min-height: 48px;
+    padding: 4px 3px;
+  }
+
+  .classic-buy-name {
+    font-size: 9px;
+  }
+
+  .mode-tab {
+    font-size: 10px;
+    padding: 6px 8px;
+  }
 }
 
 

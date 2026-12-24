@@ -1,5 +1,48 @@
 import { BGM_MUTE_KEY, MUTE_KEY, SFX_MUTE_KEY, type TowerId } from './types.ts';
 
+declare const __AVAILABLE_AUDIO_FILES__: string[] | undefined;
+
+export type MusicMode = 'menu' | 'combat' | 'boss';
+
+export const FALLBACK_BGM_URL = './assets/audio/sector_bgm.mp3';
+export const MUSIC_BASE_VOLUME = 0.22;
+export const MUSIC_PAUSE_DUCK_MUL = 0.4;
+export const MUSIC_CROSSFADE_MS = 600;
+
+export function getMusicTrackUrl(mode: MusicMode, trackVariant = 0): string {
+  if (mode === 'menu') return './assets/audio/bgm_menu.mp3';
+  if (mode === 'boss') return './assets/audio/bgm_boss.mp3';
+  return Math.abs(Math.floor(trackVariant)) % 2 === 1
+    ? './assets/audio/bgm_combat_2.mp3'
+    : './assets/audio/bgm_combat_1.mp3';
+}
+
+export function resolveMusicTrackUrl(
+  mode: MusicMode,
+  trackVariant = 0,
+  availableFiles: readonly string[] | null = typeof __AVAILABLE_AUDIO_FILES__ !== 'undefined'
+    ? __AVAILABLE_AUDIO_FILES__
+    : null,
+  failedUrls?: ReadonlySet<string>
+): string {
+  const desired = getMusicTrackUrl(mode, trackVariant);
+  if (failedUrls?.has(desired)) return FALLBACK_BGM_URL;
+  if (availableFiles !== null) {
+    const filename = desired.split('/').pop() ?? '';
+    if (!availableFiles.includes(filename)) {
+      return FALLBACK_BGM_URL;
+    }
+  }
+  return desired;
+}
+
+export function computeTargetMusicVolume(
+  paused: boolean,
+  baseVolume = MUSIC_BASE_VOLUME
+): number {
+  return paused ? +(baseVolume * MUSIC_PAUSE_DUCK_MUL).toFixed(4) : baseVolume;
+}
+
 type AudioWindow = Window & {
   webkitAudioContext?: typeof AudioContext;
 };
@@ -18,29 +61,191 @@ export function createAudioController() {
     sfxMuted = false;
   }
 
-  const bgm = new Audio('./assets/audio/sector_bgm.mp3');
-  bgm.loop = true;
-  bgm.volume = 0.22;
+  const availableFiles: readonly string[] | null =
+    typeof __AVAILABLE_AUDIO_FILES__ !== 'undefined' ? __AVAILABLE_AUDIO_FILES__ : null;
+  const tracks = new Map<string, HTMLAudioElement>();
+  const failedUrls = new Set<string>();
+  const fadingOut = new Map<HTMLAudioElement, number>();
 
   const audioState: {
     ctx: AudioContext | null;
     bgmMuted: boolean;
     sfxMuted: boolean;
     adMuted: boolean;
+    unlocked: boolean;
+    musicMode: MusicMode;
+    musicVariant: number;
+    musicPaused: boolean;
+    activeUrl: string | null;
+    activeTrack: HTMLAudioElement | null;
+    fadeRafId: number | null;
+    fadeIntervalId: ReturnType<typeof setInterval> | null;
   } = {
     ctx: null,
     bgmMuted,
     sfxMuted,
     adMuted: false,
+    unlocked: false,
+    musicMode: 'menu',
+    musicVariant: 0,
+    musicPaused: false,
+    activeUrl: null,
+    activeTrack: null,
+    fadeRafId: null,
+    fadeIntervalId: null,
   };
 
-  const syncBgm = (): void => {
-    if (audioState.bgmMuted || audioState.adMuted) {
-      bgm.pause();
-    } else if (bgm.paused) {
-      bgm.play().catch(() => {});
+  function cancelFade(): void {
+    if (audioState.fadeRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(audioState.fadeRafId);
+      audioState.fadeRafId = null;
     }
-  };
+    if (audioState.fadeIntervalId !== null) {
+      clearInterval(audioState.fadeIntervalId);
+      audioState.fadeIntervalId = null;
+    }
+  }
+
+  function pauseFadingTracks(): void {
+    for (const el of fadingOut.keys()) {
+      el.pause();
+      el.volume = 0;
+    }
+    fadingOut.clear();
+  }
+
+  function getOrCreateTrack(url: string): HTMLAudioElement {
+    const cached = tracks.get(url);
+    if (cached) return cached;
+    const el = new Audio();
+    el.preload = 'none';
+    el.loop = true;
+    el.volume = 0;
+    el.addEventListener('error', () => {
+      failedUrls.add(url);
+      if (url !== FALLBACK_BGM_URL && audioState.activeUrl === url) {
+        el.pause();
+        el.volume = 0;
+        const fallbackEl = getOrCreateTrack(FALLBACK_BGM_URL);
+        audioState.activeUrl = FALLBACK_BGM_URL;
+        audioState.activeTrack = fallbackEl;
+        if (audioState.unlocked && !audioState.bgmMuted && !audioState.adMuted) {
+          fallbackEl.volume = computeTargetMusicVolume(audioState.musicPaused);
+          fallbackEl.play().catch(() => {});
+        }
+      }
+    });
+    el.src = url;
+    tracks.set(url, el);
+    return el;
+  }
+
+  function runCrossfade(targetTrack: HTMLAudioElement, targetVol: number): void {
+    cancelFade();
+    const startMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const startInVol = Math.max(0, Math.min(1, targetTrack.volume));
+
+    const tick = (): boolean => {
+      const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const t = Math.min(1, Math.max(0, (nowMs - startMs) / MUSIC_CROSSFADE_MS));
+      targetTrack.volume = Math.max(0, Math.min(1, startInVol + (targetVol - startInVol) * t));
+      for (const [el, fromVol] of fadingOut.entries()) {
+        el.volume = Math.max(0, Math.min(1, fromVol * (1 - t)));
+        if (t >= 1) {
+          el.pause();
+          el.volume = 0;
+          fadingOut.delete(el);
+        }
+      }
+      return t >= 1;
+    };
+
+    if (typeof requestAnimationFrame === 'function') {
+      const step = (): void => {
+        if (tick()) {
+          audioState.fadeRafId = null;
+          return;
+        }
+        audioState.fadeRafId = requestAnimationFrame(step);
+      };
+      audioState.fadeRafId = requestAnimationFrame(step);
+    } else {
+      audioState.fadeIntervalId = setInterval(() => {
+        if (tick()) cancelFade();
+      }, 30);
+    }
+  }
+
+  function applyMusicState(crossfade: boolean): void {
+    const nextUrl = resolveMusicTrackUrl(
+      audioState.musicMode,
+      audioState.musicVariant,
+      availableFiles,
+      failedUrls
+    );
+    const targetVol = computeTargetMusicVolume(audioState.musicPaused);
+
+    if (audioState.activeUrl !== nextUrl) {
+      const prevTrack = audioState.activeTrack;
+      const nextTrack = getOrCreateTrack(nextUrl);
+      audioState.activeUrl = nextUrl;
+      audioState.activeTrack = nextTrack;
+
+      if (!audioState.unlocked || audioState.bgmMuted || audioState.adMuted) {
+        cancelFade();
+        pauseFadingTracks();
+        if (prevTrack && prevTrack !== nextTrack) {
+          prevTrack.pause();
+          prevTrack.volume = 0;
+        }
+        nextTrack.pause();
+        nextTrack.volume = 0;
+        return;
+      }
+
+      if (prevTrack && prevTrack !== nextTrack) {
+        if (crossfade && !prevTrack.paused) {
+          fadingOut.set(prevTrack, prevTrack.volume);
+        } else {
+          prevTrack.pause();
+          prevTrack.volume = 0;
+        }
+      }
+      fadingOut.delete(nextTrack);
+      nextTrack.volume = crossfade && prevTrack && prevTrack !== nextTrack ? 0 : targetVol;
+      nextTrack.play().catch(() => {});
+      if (crossfade && prevTrack && prevTrack !== nextTrack) {
+        runCrossfade(nextTrack, targetVol);
+      } else {
+        cancelFade();
+        pauseFadingTracks();
+      }
+      return;
+    }
+
+    const active = audioState.activeTrack;
+    if (!active) return;
+
+    if (audioState.bgmMuted || audioState.adMuted) {
+      cancelFade();
+      pauseFadingTracks();
+      active.pause();
+      return;
+    }
+
+    if (!audioState.unlocked) return;
+
+    if (active.paused) {
+      active.volume = targetVol;
+      active.play().catch(() => {});
+    } else if (Math.abs(active.volume - targetVol) > 0.005) {
+      runCrossfade(active, targetVol);
+    }
+  }
+
+  function syncBgm(): void {
+    applyMusicState(false);
+  }
 
   function ensureCtx(): AudioContext | null {
     try {
@@ -107,13 +312,46 @@ export function createAudioController() {
     get muted(): boolean {
       return audioState.bgmMuted && audioState.sfxMuted;
     },
+    get musicMode(): MusicMode {
+      return audioState.musicMode;
+    },
+    get currentTrackUrl(): string {
+      return (
+        audioState.activeUrl ??
+        resolveMusicTrackUrl(
+          audioState.musicMode,
+          audioState.musicVariant,
+          availableFiles,
+          failedUrls
+        )
+      );
+    },
+    get musicPaused(): boolean {
+      return audioState.musicPaused;
+    },
     unlock(): void {
+      audioState.unlocked = true;
       ensureCtx();
+    },
+    setMusicMode(mode: MusicMode, trackVariant = 0): void {
+      if (audioState.musicMode === mode && audioState.musicVariant === trackVariant) {
+        return;
+      }
+      audioState.musicMode = mode;
+      audioState.musicVariant = trackVariant;
+      applyMusicState(true);
+    },
+    setMusicPaused(paused: boolean): void {
+      if (audioState.musicPaused === paused) return;
+      audioState.musicPaused = paused;
+      applyMusicState(true);
     },
     setAdMuted(muted: boolean): void {
       audioState.adMuted = muted;
       if (muted) {
-        bgm.pause();
+        cancelFade();
+        pauseFadingTracks();
+        audioState.activeTrack?.pause();
         if (audioState.ctx && audioState.ctx.state === 'running') {
           audioState.ctx.suspend().catch(() => {});
         }

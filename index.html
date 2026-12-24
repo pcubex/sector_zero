@@ -185,6 +185,8 @@
                     Sell
                   </button>
                 </div>
+                <div id="inspector-classic-buy" class="inspector-classic-buy" style="display: none;"></div>
+                <div id="inspector-classic-evolve" class="inspector-classic-evolve" style="display: none;"></div>
               </div>
             </div>
 
@@ -305,12 +307,12 @@
       <!-- Full Main Menu Screen -->
       <section id="menu-screen" class="visible" aria-label="Main Menu" data-i18n-aria="menu.aria">
         <div class="menu-top-bar">
-          <div id="menu-stars-label" class="sector-star-total tabular-nums">★ 0/45</div>
+          <div id="menu-stars-label" class="sector-star-total tabular-nums">★ 0/60</div>
           <button id="btn-menu-lang" type="button" class="lang-btn" data-i18n-title="lang.tip" aria-label="Language">EN</button>
         </div>
 
         <div class="menu-hero">
-          <div class="menu-badge" data-i18n="menu.badge">TACTICAL DEFENSE · v2.10</div>
+          <div class="menu-badge" data-i18n="menu.badge">TACTICAL DEFENSE · v2.11</div>
           <div class="menu-emblem">
             <svg width="84" height="84" viewBox="0 0 88 88" fill="none" aria-hidden="true">
               <polygon points="26,4 62,4 84,26 84,62 62,84 26,84 4,62 4,26" fill="#090d11" stroke="#475569" stroke-width="2.5" />
@@ -382,8 +384,13 @@
           </div>
           <div class="sector-header-right">
             <button id="btn-lang" type="button" class="lang-btn" data-i18n-title="lang.tip" aria-label="Language">EN</button>
-            <div id="total-stars-label" class="sector-star-total tabular-nums">★ 0/45</div>
+            <div id="total-stars-label" class="sector-star-total tabular-nums">★ 0/60</div>
           </div>
+        </div>
+
+        <div id="mode-tabs" class="mode-tabs" role="tablist" aria-label="Game Mode" data-i18n-aria="mode.aria">
+          <button type="button" id="tab-mode-maze" class="mode-tab" role="tab" data-mode-tab="maze" aria-selected="true" tabindex="0" data-i18n="mode.maze">MAZE DRAFT (15)</button>
+          <button type="button" id="tab-mode-classic" class="mode-tab" role="tab" data-mode-tab="classic" aria-selected="false" tabindex="-1" data-i18n="mode.classic">CLASSIC TD (5)</button>
         </div>
 
         <div id="sector-loadout-bar" class="sector-loadout-bar">
@@ -414,7 +421,7 @@
           </button>
         </div>
 
-        <div id="sector-list"></div>
+        <div id="sector-list" role="tabpanel" aria-labelledby="tab-mode-maze"></div>
 
         <div class="sector-footer">
           <button id="btn-sectors-lab" type="button" class="btn-sectors-lab">

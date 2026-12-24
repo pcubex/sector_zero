@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import {
   ABILITY_LOADOUT_KEY,
   AUTO_WAVE_KEY,
+  BASE_ELEMENTS,
   CAMPAIGN_KEY,
   CELL_EMPTY,
   CELL_OBSTACLE,
   CELL_TEMP,
   CELL_TOWER,
   CELL_WALL,
+  CLASSIC_SECTOR_COUNT,
   COLS,
   DAILY_SECTOR_ID,
   DIFFICULTY_KEY,
@@ -22,10 +24,30 @@ import {
   type CampaignData,
   type ContractId,
   type Enemy,
+  type FusionId,
   type GridPoint,
   type SavedMission,
   type Tower,
 } from './game/types.ts';
+import {
+  CLASSIC_MAPS,
+  createClassicSplitChildParams,
+  createGridForClassicMap,
+  getClassicEnemyExitDistance,
+  getClassicMapConfig,
+  getUniqueClassicPortals,
+  spawnClassicEnemyInit,
+  stepClassicEnemyMovement,
+  validateClassicMap,
+} from './game/classic.ts';
+import {
+  FALLBACK_BGM_URL,
+  MUSIC_BASE_VOLUME,
+  MUSIC_PAUSE_DUCK_MUL,
+  computeTargetMusicVolume,
+  getMusicTrackUrl,
+  resolveMusicTrackUrl,
+} from './game/audio.ts';
 import {
   REVIVE_LIVES_RESTORED,
   canRerollDirectives,
@@ -97,10 +119,14 @@ import {
 import {
   BOSS_PHASE2_STUN_SEC,
   BOSS_PHASE2_SURGE_SEC,
+  CLASSIC_EVOLUTION_BASE_COST,
+  CLASSIC_T2_SELL_BASE,
+  FUSION_RECIPES,
   applyFreezeToEnemy,
   applyFusion,
   applySlowToEnemy,
   buildWaveQueue,
+  buyClassicTower,
   calculateStars,
   canAutoStartWave,
   canCallWaveEarly,
@@ -108,8 +134,12 @@ import {
   computeDirectDamage,
   computeEarlyWaveBonus,
   computeWaveClearGold,
+  evolveClassicTower,
   getAdjacencyBuffs,
   getAvailableFusions,
+  getClassicEvolutionCost,
+  getClassicEvolutions,
+  getClassicTowerCost,
   getDifficultyConfig,
   getFeaturedElite,
   getMvpTower,
@@ -2266,6 +2296,352 @@ test('ads.ts detects platforms, gates debugAds, manages pause/mute lifecycle, re
     assert.ok(!prev.includes(id as (typeof prev)[number]), `Reroll should avoid previous ${id}`);
   }
 });
+
+test('All 5 Classic TD maps validate orthogonally with zero overlap and expected portal counts', () => {
+  assert.equal(CLASSIC_MAPS.length, CLASSIC_SECTOR_COUNT);
+  assert.equal(CLASSIC_MAPS.length, 5);
+  const expectedPortals = [1, 1, 2, 2, 3];
+  for (let i = 0; i < CLASSIC_MAPS.length; i++) {
+    const map = CLASSIC_MAPS[i];
+    assert.equal(map.id, i + 1);
+    const errors = validateClassicMap(map);
+    assert.deepEqual(errors, [], `Classic map ${map.id} validation errors: ${errors.join('; ')}`);
+    assert.equal(
+      getUniqueClassicPortals(map).length,
+      expectedPortals[i],
+      `Classic map ${map.id} portal count`
+    );
+    assert.ok(map.startGold >= 95 && map.startGold <= 145, `Map ${map.id} startGold=${map.startGold}`);
+    assert.ok(map.buildPads.length >= 12, `Map ${map.id} pads=${map.buildPads.length}`);
+    assert.ok(
+      map.buildPads.some((p) => p.powerNode),
+      `Map ${map.id} should include at least one powerNode pad`
+    );
+  }
+  assert.ok(
+    CLASSIC_MAPS[0].buildPads.length >= 12 && CLASSIC_MAPS[0].buildPads.length <= 14,
+    'Map 1 should have 12..14 build pads'
+  );
+  assert.equal(CLASSIC_MAPS[4].doubleBoss, true, 'Map 5 Omega Trident must have doubleBoss=true');
+});
+
+test('getClassicEvolutions covers all 10 FusionId recipes and Classic buy/evolve/sell prevents gold exploits', () => {
+  const seen = new Set<FusionId>();
+  for (const base of BASE_ELEMENTS) {
+    const evos = getClassicEvolutions(base);
+    assert.ok(evos.length >= 1, `${base} should evolve into at least one T2 tower`);
+    for (const id of evos) seen.add(id);
+  }
+  assert.equal(seen.size, FUSION_RECIPES.length);
+  for (const id of FUSION_RECIPES) {
+    assert.ok(seen.has(id), `Missing Classic evolution for ${id}`);
+  }
+
+  // Buy -> Upgrade -> Evolve -> Sell lifecycle
+  const map1 = getClassicMapConfig(1);
+  const pad = map1.buildPads[0];
+  const grid = createGridForClassicMap(1);
+  const towers: Tower[] = [];
+
+  const buyRes = buyClassicTower(grid, towers, pad.c, pad.r, 'gatling', 200);
+  assert.ok(buyRes);
+  assert.equal(grid[pad.r][pad.c], CELL_TOWER);
+  assert.equal(buyRes.cost, getClassicTowerCost('gatling'));
+  assert.equal(buyRes.nextGold, 200 - buyRes.cost);
+
+  // Cannot buy twice on occupied pad
+  assert.equal(buyClassicTower(grid, towers, pad.c, pad.r, 'cryo', 200), null);
+
+  // Simulate combat stats + level 2 upgrade
+  const tw = buyRes.tower;
+  tw.totalDamage = 420;
+  tw.kills = 7;
+  tw.level = 2;
+  const upgradeCost = TOWER_DEFS.gatling.upgradeCosts[0];
+
+  const allowedEvos = getClassicEvolutions('gatling');
+  const targetEvo = allowedEvos[0];
+  const evoRes = evolveClassicTower(tw, targetEvo, buyRes.nextGold, 15, 20);
+  assert.ok(evoRes);
+  assert.equal(tw.type, targetEvo);
+  assert.equal(tw.level, 1);
+  assert.equal(tw.totalDamage, 420, 'Evolution preserves totalDamage');
+  assert.equal(tw.kills, 7, 'Evolution preserves kills');
+  assert.equal(evoRes.cost, getClassicEvolutionCost(15));
+  assert.equal(evoRes.upgradeRefund, upgradeCost);
+  assert.equal(evoRes.labBonus, 20);
+  assert.equal(evoRes.nextGold, buyRes.nextGold - evoRes.cost + upgradeCost + 20);
+
+  // Invalid evolution target (T2 already) returns null
+  assert.equal(evolveClassicTower(tw, allowedEvos[1], 500, 0, 0), null);
+
+  // Exploit check: cheapest T1 + cheapest T2 evolution - max Lab fusion bonus must exceed max Lv1 T2 sell value
+  const minT1Cost = Math.min(...BASE_ELEMENTS.map((el) => getClassicTowerCost(el)));
+  const minEvoCost = getClassicEvolutionCost(15); // fusion_rebate = 15
+  const maxLabBonus = computeLabBonuses({ fusion_yield: 3 }).fusionGoldBonus; // 20
+  const maxSellBonus = computeLabBonuses({ salvage_ops: 3 }).sellRefundBonus; // 0.15
+  const minNetSpend = minT1Cost + minEvoCost - maxLabBonus;
+  const maxT2Sell = getTowerSellValue(tw, maxSellBonus, 'classic');
+  assert.equal(maxT2Sell, Math.floor(CLASSIC_T2_SELL_BASE * (0.5 + maxSellBonus)));
+  assert.ok(
+    maxT2Sell < minNetSpend,
+    `Infinite gold exploit detected: maxT2Sell=${maxT2Sell} >= minNetSpend=${minNetSpend}`
+  );
+  assert.equal(CLASSIC_EVOLUTION_BASE_COST, 65);
+});
+
+test('Classic fixed-route ground, air, targeting distance, and splitter child inheritance work across portals', () => {
+  const map5 = getClassicMapConfig(5);
+  assert.equal(map5.paths.length, 3);
+
+  // Round-robin assignment across all 3 portals
+  const s0 = spawnClassicEnemyInit(map5, 0, false);
+  const s1 = spawnClassicEnemyInit(map5, 1, false);
+  const s2 = spawnClassicEnemyInit(map5, 2, false);
+  const s3 = spawnClassicEnemyInit(map5, 3, false);
+  assert.deepEqual([s0.pathIndex, s1.pathIndex, s2.pathIndex, s3.pathIndex], [0, 1, 2, 0]);
+  assert.equal(s1.x, map5.paths[1][0].c + 0.5);
+  assert.equal(s1.y, map5.paths[1][0].r + 0.5);
+
+  const mkEnemy = (overrides: Partial<Enemy>): Enemy => ({
+    id: 1,
+    kind: 'normal',
+    x: s1.x,
+    y: s1.y,
+    heading: s1.heading,
+    pathIndex: s1.pathIndex,
+    waypointIndex: s1.waypointIndex,
+    hp: 100,
+    maxHp: 100,
+    speed: 2,
+    reward: 3,
+    lifeCost: 1,
+    radius: 0.27,
+    flying: false,
+    slowTimer: 0,
+    slowFactor: 0,
+    freezeTimer: 0,
+    burnTimer: 0,
+    burnDps: 0,
+    hitFlash: 0,
+    dead: false,
+    armor: 0,
+    armorPct: 0,
+    regen: 0,
+    heal: 0,
+    splits: 0,
+    splitHp: 0,
+    ...overrides,
+  });
+
+  // Ground enemy steps cleanly through multiple waypoints along portal 1 path
+  const ground = mkEnemy({});
+  const d0 = getClassicEnemyExitDistance(ground, map5);
+  const step1 = stepClassicEnemyMovement(ground, map5, 3.5, 1.0);
+  assert.equal(step1.reachedExit, false);
+  assert.ok((ground.waypointIndex ?? 0) >= 3);
+  assert.ok(getClassicEnemyExitDistance(ground, map5) < d0);
+
+  // Splitter children inherit parent's exact pathIndex and waypointIndex
+  const child = createClassicSplitChildParams(ground, 1, 3);
+  assert.equal(child.pathIndex, ground.pathIndex);
+  assert.equal(child.waypointIndex, ground.waypointIndex);
+
+  // Air enemy flies straight from portal 2 to exit
+  const airInit = spawnClassicEnemyInit(map5, 2, true);
+  const air = mkEnemy({
+    kind: 'wasp',
+    flying: true,
+    x: airInit.x,
+    y: airInit.y,
+    heading: airInit.heading,
+    pathIndex: airInit.pathIndex,
+    waypointIndex: airInit.waypointIndex,
+  });
+  const airDone = stepClassicEnemyMovement(air, map5, 100, 1.0);
+  assert.equal(airDone.reachedExit, true);
+});
+
+test('Classic stars join 60★ Command Lab budget, merge in CloudStorage <= 4096, and Classic SavedMission round-trips', () => {
+  const mazeStars: Record<number, number> = {};
+  const diffClears: Record<number, 'hard' | 'insane'> = {};
+  for (let i = 1; i <= 15; i++) {
+    mazeStars[i] = 3;
+    diffClears[i] = 'insane';
+  }
+  const classicStars: Record<number, number> = {};
+  const classicHardClears: Record<number, 'hard' | 'insane'> = {};
+  for (let i = 1; i <= 5; i++) {
+    classicStars[i] = 3;
+    classicHardClears[i] = 'insane';
+  }
+
+  const fullCampaign: CampaignData = {
+    stars: mazeStars,
+    classicStars,
+    difficultyClears: diffClears,
+    classicHardClears,
+    endlessBest: 42,
+    lab: {
+      starting_gold: 3,
+      pod_veteran: 3,
+      emp_overclock: 3,
+      salvage_ops: 3,
+      outpost_armor: 3,
+      fusion_yield: 3,
+    },
+    labUpdatedAt: 1700000500000,
+    dailyBest: { date: '2026-12-24', wave: 12, stars: 3, pathLen: 58 },
+    contracts: CONTRACT_IDS.slice(),
+    updatedAt: 1700000500000,
+  };
+  const campaignJson = JSON.stringify(fullCampaign);
+  assert.ok(
+    campaignJson.length <= CLOUD_VALUE_LIMIT,
+    `Full 15 Maze + 5 Classic campaign exceeded ${CLOUD_VALUE_LIMIT}: ${campaignJson.length}`
+  );
+  assert.equal(getEarnedStarsTotal(mazeStars, classicStars), 60);
+  assert.equal(getAvailableStars({ stars: {}, classicStars: { 1: 3, 2: 2 }, endlessBest: 1 }), 5);
+
+  // upgradeLabPerk and respecLab preserve classicStars and classicHardClears
+  const withClassicBudget: CampaignData = {
+    stars: {},
+    classicStars: { 1: 3 },
+    classicHardClears: { 1: 'hard' },
+    endlessBest: 1,
+  };
+  const up = upgradeLabPerk(withClassicBudget, 'starting_gold', 500);
+  assert.ok(up);
+  assert.deepEqual(up.classicStars, { 1: 3 });
+  assert.deepEqual(up.classicHardClears, { 1: 'hard' });
+  const rp = respecLab(up, 600);
+  assert.deepEqual(rp.classicStars, { 1: 3 });
+  assert.deepEqual(rp.classicHardClears, { 1: 'hard' });
+
+  // mergeCampaignData unions classicStars (max) and classicHardClears (insane > hard)
+  const merged = mergeCampaignData(
+    {
+      stars: { 1: 2 },
+      classicStars: { 1: 2, 2: 3 },
+      classicHardClears: { 1: 'hard', 2: 'insane' },
+      endlessBest: 5,
+      updatedAt: 100,
+    },
+    {
+      stars: { 1: 3 },
+      classicStars: { 1: 3, 3: 1 },
+      classicHardClears: { 1: 'insane', 3: 'hard' },
+      endlessBest: 6,
+      updatedAt: 120,
+    }
+  );
+  assert.deepEqual(merged.merged.classicStars, { 1: 3, 2: 3, 3: 1 });
+  assert.deepEqual(merged.merged.classicHardClears, { 1: 'insane', 2: 'insane', 3: 'hard' });
+
+  // Classic SavedMission round-trips via compact v2 codec with m: 1
+  const classicMission: SavedMission = {
+    mode: 'classic',
+    sectorId: 5,
+    classicSectorId: 5,
+    phase: 'BUILD_READY',
+    wave: 4,
+    lives: 18,
+    maxLives: 20,
+    gold: 110,
+    kills: 28,
+    speed: 2,
+    grid: createGridForClassicMap(5),
+    towers: [
+      {
+        c: 4,
+        r: 7,
+        type: 'ion_beam',
+        level: 2,
+        isTemp: false,
+        priority: 'strong',
+        totalDamage: 1200,
+        kills: 9,
+      },
+    ],
+    draftQueue: [],
+    draftIndex: 0,
+    updatedAt: 1700000600000,
+  };
+  const enc = serializeMissionForCloud(classicMission);
+  assert.ok(enc.length <= CLOUD_VALUE_LIMIT);
+  assert.ok(enc.includes('"m":1'));
+  const dec = deserializeMissionEnvelope(enc);
+  assert.equal(dec.mission?.mode, 'classic');
+  assert.equal(dec.mission?.classicSectorId, 5);
+  assert.equal(dec.mission?.sectorId, 5);
+  assert.equal(dec.mission?.towers[0].type, 'ion_beam');
+  assert.equal(dec.mission?.towers[0].totalDamage, 1200);
+
+  // Classic contracts: star_collector counts Classic stars; maze_architect skipped in Classic
+  const classicContracts = evaluateContracts({
+    event: 'victory',
+    mode: 'classic',
+    sectorId: 1,
+    wave: 12,
+    starsEarned: 3,
+    pathLen: 99,
+    fusionsCount: 1,
+    soldTowersCount: 0,
+    earlyCalls: 0,
+    campaign: { stars: { 1: 3, 2: 3, 3: 3 }, classicStars: { 1: 3, 2: 3 }, endlessBest: 1 },
+  });
+  assert.ok(classicContracts.includes('first_clear'));
+  assert.ok(classicContracts.includes('no_sell_clear'));
+  assert.ok(classicContracts.includes('star_collector'));
+  assert.ok(!classicContracts.includes('maze_architect'));
+
+  // Classic share text omits Path:
+  const prevLang = getLang();
+  try {
+    setLang('en');
+    const shareText = formatShareResultText({
+      mode: 'classic',
+      sectorId: 1,
+      victory: true,
+      stars: 3,
+      wave: 12,
+      totalWaves: 12,
+      pathLen: 0,
+      mvpType: 'gatling',
+    });
+    assert.ok(shareText.includes('Classic C1'));
+    assert.ok(shareText.includes('★★★'));
+    assert.ok(!shareText.includes('Path:'));
+  } finally {
+    setLang(prevLang);
+  }
+});
+
+test('Adaptive audio helpers resolve tracks, fall back safely, and duck volume on pause', () => {
+  assert.equal(getMusicTrackUrl('menu'), './assets/audio/bgm_menu.mp3');
+  assert.equal(getMusicTrackUrl('combat', 0), './assets/audio/bgm_combat_1.mp3');
+  assert.equal(getMusicTrackUrl('combat', 1), './assets/audio/bgm_combat_2.mp3');
+  assert.equal(getMusicTrackUrl('boss'), './assets/audio/bgm_boss.mp3');
+
+  // Missing track falls back cleanly to sector_bgm.mp3
+  assert.equal(resolveMusicTrackUrl('boss', 0, ['sector_bgm.mp3']), FALLBACK_BGM_URL);
+  assert.equal(
+    resolveMusicTrackUrl('combat', 1, ['sector_bgm.mp3', 'bgm_combat_2.mp3']),
+    './assets/audio/bgm_combat_2.mp3'
+  );
+  // Failed URL forces fallback even if listed in manifest
+  assert.equal(
+    resolveMusicTrackUrl('boss', 0, ['sector_bgm.mp3', 'bgm_boss.mp3'], new Set(['./assets/audio/bgm_boss.mp3'])),
+    FALLBACK_BGM_URL
+  );
+
+  assert.equal(computeTargetMusicVolume(false), MUSIC_BASE_VOLUME);
+  assert.equal(
+    computeTargetMusicVolume(true),
+    +(MUSIC_BASE_VOLUME * MUSIC_PAUSE_DUCK_MUL).toFixed(4)
+  );
+});
+
 
 
 

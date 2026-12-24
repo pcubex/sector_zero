@@ -1,3 +1,9 @@
+import {
+  getClassicBuildPad,
+  getClassicMapConfig,
+  getUniqueClassicExits,
+  getUniqueClassicPortals,
+} from './classic.ts';
 import { t } from './i18n.ts';
 import { TOWER_DEFS, getPowerNodes, getTowerStats } from './config.ts';
 import { computeDirectiveModifiers, getEffectiveTowerRange } from './directives.ts';
@@ -13,8 +19,10 @@ import {
   ROWS,
   SPAWN,
   type CanvasLayout,
+  type ClassicMapConfig,
   type Enemy,
   type FloatingText,
+  type GameMode,
   type GameState,
   type GridPoint,
   type ObstacleStyle,
@@ -40,7 +48,7 @@ function tileHash(a: number, b: number, salt = 0): number {
   return ((n ^ (n >> 16)) >>> 0) / 4294967296;
 }
 
-// Offscreen floor texture cache (rebuilt only when sector, cell size, or DPR changes)
+// Offscreen floor texture cache (rebuilt only when sector, mode, cell size, or DPR changes)
 let floorCache: {
   key: string;
   canvas: HTMLCanvasElement;
@@ -51,9 +59,10 @@ function getSectorFloorCanvas(
   cell: number,
   w: number,
   h: number,
-  dpr: number
+  dpr: number,
+  mode: GameMode = 'maze'
 ): HTMLCanvasElement {
-  const key = `${sec.id}:${sec.bgColor}:${sec.obstacleStyle}:${cell}:${w}:${h}:${dpr}`;
+  const key = `${mode}:${sec.id}:${sec.bgColor}:${sec.obstacleStyle}:${cell}:${w}:${h}:${dpr}`;
   if (floorCache && floorCache.key === key) return floorCache.canvas;
 
   const canvas = document.createElement('canvas');
@@ -1228,93 +1237,216 @@ function drawXenosEnemy(
   ctx.restore();
 }
 
-export function renderCanvas(
+function drawClassicRoads(
   ctx: CanvasRenderingContext2D,
-  layout: CanvasLayout,
-  state: GameState,
-  particlePool: Particle[],
-  floatPool: FloatingText[],
-  fontSans: string
+  map: ClassicMapConfig,
+  cell: number,
+  animTime: number
 ): void {
-  const cell = layout.cell;
-  const w = layout.width;
-  const h = layout.height;
-  const sec = getSectorConfig(state.sectorId, state.dailyDate);
-
-  ctx.fillStyle = sec.bgColor;
-  ctx.fillRect(0, 0, w, h);
-
-  let shook = false;
-  if (state.screenShake && state.screenShake.timer > 0 && state.screenShake.maxTimer > 0) {
-    const decay = Math.max(0, state.screenShake.timer / state.screenShake.maxTimer);
-    const mag = Math.min(4.5, state.screenShake.intensity) * decay;
-    if (mag > 0.05) {
-      const sx = Math.sin(state.animTime * 95) * mag;
-      const sy = Math.cos(state.animTime * 117) * mag;
-      ctx.save();
-      ctx.translate(sx, sy);
-      shook = true;
-    }
-  }
-
-  // 1. Cached weathered industrial deck texture
-  const floor = getSectorFloorCanvas(sec, cell, w, h, layout.dpr);
-  ctx.drawImage(floor, 0, 0, w, h);
-
-  // 2. Tactical BFS Route with soft glow
-  if (state.currentPath && state.currentPath.length > 1) {
-    ctx.save();
-    ctx.strokeStyle = 'rgba(245, 158, 11, 0.14)';
-    ctx.lineWidth = Math.max(5, cell * 0.2);
+  const strokeAllPaths = (strokeStyle: string, lineWidth: number): void => {
+    ctx.strokeStyle = strokeStyle;
+    ctx.lineWidth = lineWidth;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+    for (let pi = 0; pi < map.paths.length; pi++) {
+      const path = map.paths[pi];
+      if (path.length < 2) continue;
+      ctx.beginPath();
+      for (let i = 0; i < path.length; i++) {
+        const px = (path[i].c + 0.5) * cell;
+        const py = (path[i].r + 0.5) * cell;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+  };
+
+  ctx.save();
+  // Dark armored outer curb
+  strokeAllPaths('rgba(6, 10, 15, 0.88)', Math.max(12, cell * 0.82));
+  // Subtle biome-tinted asphalt rim
+  strokeAllPaths(map.gridLine, Math.max(10, cell * 0.72));
+  // Inner recessed tactical deck
+  strokeAllPaths('#17202b', Math.max(8, cell * 0.62));
+
+  // Animated directional guide line
+  ctx.strokeStyle = map.accent;
+  ctx.globalAlpha = 0.36;
+  ctx.lineWidth = Math.max(1.8, cell * 0.065);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.setLineDash([cell * 0.2, cell * 0.24]);
+  ctx.lineDashOffset = -animTime * cell * 0.95;
+  for (let pi = 0; pi < map.paths.length; pi++) {
+    const path = map.paths[pi];
+    if (path.length < 2) continue;
     ctx.beginPath();
-    for (let i = 0; i < state.currentPath.length; i++) {
-      const pt = state.currentPath[i];
-      const px = (pt.c + 0.5) * cell;
-      const py = (pt.r + 0.5) * cell;
+    for (let i = 0; i < path.length; i++) {
+      const px = (path[i].c + 0.5) * cell;
+      const py = (path[i].r + 0.5) * cell;
       if (i === 0) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
     }
     ctx.stroke();
+  }
+  ctx.setLineDash([]);
 
-    ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
-    ctx.lineWidth = Math.max(2, cell * 0.08);
-    ctx.setLineDash([cell * 0.22, cell * 0.22]);
-    ctx.lineDashOffset = -state.animTime * cell * 0.9;
-    ctx.stroke();
-    ctx.restore();
+  // Spaced directional chevrons from portal toward exit
+  const drawn = new Set<string>();
+  ctx.fillStyle = map.accent;
+  for (let pi = 0; pi < map.paths.length; pi++) {
+    const path = map.paths[pi];
+    for (let i = 1; i < path.length - 1; i += 2) {
+      const cur = path[i];
+      const next = path[i + 1];
+      const key = `${cur.c},${cur.r}:${next.c},${next.r}`;
+      if (drawn.has(key)) continue;
+      drawn.add(key);
+      const cx = (cur.c + 0.5) * cell;
+      const cy = (cur.r + 0.5) * cell;
+      const ang = Math.atan2(next.r - cur.r, next.c - cur.c);
+      const pulse = 0.42 + 0.28 * Math.sin(animTime * 4 - i * 0.7);
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      ctx.translate(cx, cy);
+      ctx.rotate(ang);
+      const sz = cell * 0.14;
+      ctx.beginPath();
+      ctx.moveTo(sz, 0);
+      ctx.lineTo(-sz * 0.7, -sz * 0.72);
+      ctx.lineTo(-sz * 0.25, 0);
+      ctx.lineTo(-sz * 0.7, sz * 0.72);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+function drawClassicBuildPads(
+  ctx: CanvasRenderingContext2D,
+  map: ClassicMapConfig,
+  state: GameState,
+  cell: number
+): void {
+  const occupied = new Set<string>();
+  for (let i = 0; i < state.towers.length; i++) {
+    occupied.add(`${state.towers[i].c},${state.towers[i].r}`);
   }
 
-  // 3. Simulated Preview Route
-  if (state.previewCell && state.previewCell.valid && state.previewCell.path) {
+  for (let i = 0; i < map.buildPads.length; i++) {
+    const pad = map.buildPads[i];
+    const x = pad.c * cell + 2.5;
+    const y = pad.r * cell + 2.5;
+    const s = cell - 5;
+    const cx = (pad.c + 0.5) * cell;
+    const cy = (pad.r + 0.5) * cell;
+    const isFree = !occupied.has(`${pad.c},${pad.r}`);
+    const isPower = Boolean(pad.powerNode);
+    const pulse = 0.58 + 0.32 * Math.sin(state.animTime * 3.8 + i * 0.9);
+
     ctx.save();
-    ctx.strokeStyle = 'rgba(34, 197, 94, 0.72)';
-    ctx.lineWidth = Math.max(2.2, cell * 0.09);
-    ctx.setLineDash([cell * 0.18, cell * 0.18]);
-    ctx.lineDashOffset = -state.animTime * cell * 1.15;
-    ctx.beginPath();
-    for (let i = 0; i < state.previewCell.path.length; i++) {
-      const pt = state.previewCell.path[i];
-      const px = (pt.c + 0.5) * cell;
-      const py = (pt.r + 0.5) * cell;
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
+    // Pad plate base
+    ctx.fillStyle = isPower ? 'rgba(18, 36, 48, 0.9)' : 'rgba(20, 29, 39, 0.84)';
+    ctx.fillRect(x, y, s, s);
+
+    if (isPower) {
+      const grad = ctx.createRadialGradient(cx, cy, cell * 0.06, cx, cy, cell * 0.46);
+      grad.addColorStop(0, `rgba(251, 191, 36, ${(0.24 * pulse).toFixed(2)})`);
+      grad.addColorStop(0.65, `rgba(56, 189, 248, ${(0.18 * pulse).toFixed(2)})`);
+      grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y, s, s);
     }
+
+    // Main border
+    ctx.strokeStyle = isPower
+      ? `rgba(251, 191, 36, ${(0.62 + 0.28 * pulse).toFixed(2)})`
+      : 'rgba(100, 116, 139, 0.62)';
+    ctx.lineWidth = isPower ? 1.6 : 1.1;
+    ctx.strokeRect(x + 0.5, y + 0.5, s - 1, s - 1);
+
+    // Tactical corner brackets
+    const bLen = Math.max(4, s * 0.22);
+    ctx.strokeStyle = isPower ? '#38bdf8' : 'rgba(148, 163, 184, 0.8)';
+    ctx.lineWidth = isPower ? 1.8 : 1.3;
+    ctx.beginPath();
+    ctx.moveTo(x + 1, y + bLen);
+    ctx.lineTo(x + 1, y + 1);
+    ctx.lineTo(x + bLen, y + 1);
+    ctx.moveTo(x + s - bLen, y + 1);
+    ctx.lineTo(x + s - 1, y + 1);
+    ctx.lineTo(x + s - 1, y + bLen);
+    ctx.moveTo(x + 1, y + s - bLen);
+    ctx.lineTo(x + 1, y + s - 1);
+    ctx.lineTo(x + bLen, y + s - 1);
+    ctx.moveTo(x + s - bLen, y + s - 1);
+    ctx.lineTo(x + s - 1, y + s - 1);
+    ctx.lineTo(x + s - 1, y + s - bLen);
+    ctx.stroke();
+
+    // Free-pad '+' marker
+    if (isFree) {
+      const plus = Math.max(4, cell * 0.16);
+      ctx.strokeStyle = isPower ? 'rgba(254, 240, 138, 0.9)' : 'rgba(203, 213, 225, 0.65)';
+      ctx.lineWidth = isPower ? 2.0 : 1.5;
+      ctx.beginPath();
+      ctx.moveTo(cx - plus, cy);
+      ctx.lineTo(cx + plus, cy);
+      ctx.moveTo(cx, cy - plus);
+      ctx.lineTo(cx, cy + plus);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+function drawSpawnPortal(
+  ctx: CanvasRenderingContext2D,
+  pt: GridPoint,
+  cell: number,
+  animTime: number,
+  fontSans: string,
+  highlightMulti: boolean
+): void {
+  const spX = (pt.c + 0.5) * cell;
+  const spY = (pt.r + 0.5) * cell;
+  const spPulse = 0.65 + Math.sin(animTime * 4) * 0.25;
+  if (highlightMulti) {
+    ctx.save();
+    const ringGlow = ctx.createRadialGradient(spX, spY, cell * 0.1, spX, spY, cell * 0.72);
+    ringGlow.addColorStop(0, `rgba(239, 68, 68, ${(0.36 * spPulse).toFixed(2)})`);
+    ringGlow.addColorStop(1, 'rgba(239, 68, 68, 0)');
+    ctx.fillStyle = ringGlow;
+    ctx.beginPath();
+    ctx.arc(spX, spY, cell * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(248, 113, 113, ${(0.55 + 0.35 * spPulse).toFixed(2)})`;
+    ctx.lineWidth = Math.max(1.5, cell * 0.05);
+    ctx.beginPath();
+    ctx.arc(spX, spY, cell * 0.56, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
 
-  // 4. Spawn: Alien Breach / Hive Crater
-  const spX = (SPAWN.c + 0.5) * cell;
-  const spY = (SPAWN.r + 0.5) * cell;
   const hiveSp = getSprites()?.hiveSpawner;
   if (hiveSp && hiveSp.loaded) {
-    const fi = Math.floor(state.animTime * 10) % hiveSp.frames;
+    const fi = Math.floor(animTime * 10) % hiveSp.frames;
     const sz = cell * 1.24;
-    ctx.drawImage(hiveSp.img, fi * hiveSp.frameSize, 0, hiveSp.frameSize, hiveSp.img.naturalHeight, spX - sz / 2, spY - sz / 2, sz, sz);
+    ctx.drawImage(
+      hiveSp.img,
+      fi * hiveSp.frameSize,
+      0,
+      hiveSp.frameSize,
+      hiveSp.img.naturalHeight,
+      spX - sz / 2,
+      spY - sz / 2,
+      sz,
+      sz
+    );
   } else {
-    const spPulse = 0.65 + Math.sin(state.animTime * 4) * 0.25;
     ctx.save();
     const spGlow = ctx.createRadialGradient(spX, spY, 2, spX, spY, cell * 0.85);
     spGlow.addColorStop(0, `rgba(220, 38, 38, ${(0.55 * spPulse).toFixed(2)})`);
@@ -1337,35 +1469,52 @@ export function renderCanvas(
     ctx.fillText(t('map.spawn'), spX, spY);
     ctx.restore();
   }
+}
 
-  // 5. Exit: Heavy Armored Blast Door with blinking beacons
-  const exX = (EXIT.c + 0.5) * cell;
-  const exY = (EXIT.r + 0.5) * cell;
+function drawExitGate(
+  ctx: CanvasRenderingContext2D,
+  pt: GridPoint,
+  cell: number,
+  animTime: number,
+  fontSans: string
+): void {
+  const exX = (pt.c + 0.5) * cell;
+  const exY = (pt.r + 0.5) * cell;
   const gateSp = getSprites()?.exitGate;
   if (gateSp && gateSp.loaded) {
-    const fi = Math.floor(state.animTime * 6) % gateSp.frames;
+    const fi = Math.floor(animTime * 6) % gateSp.frames;
     const sz = cell * 1.18;
-    ctx.drawImage(gateSp.img, fi * gateSp.frameSize, 0, gateSp.frameSize, gateSp.img.naturalHeight, exX - sz / 2, exY - sz / 2, sz, sz);
+    ctx.drawImage(
+      gateSp.img,
+      fi * gateSp.frameSize,
+      0,
+      gateSp.frameSize,
+      gateSp.img.naturalHeight,
+      exX - sz / 2,
+      exY - sz / 2,
+      sz,
+      sz
+    );
   } else {
-    const blink = Math.sin(state.animTime * 6) > 0;
+    const blink = Math.sin(animTime * 6) > 0;
     ctx.save();
     ctx.fillStyle = 'rgba(245, 158, 11, 0.16)';
     ctx.beginPath();
     ctx.arc(exX, exY, cell * 0.72, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#1d2631';
-    ctx.fillRect(EXIT.c * cell + 2, EXIT.r * cell + 2, cell - 4, cell - 4);
+    ctx.fillRect(pt.c * cell + 2, pt.r * cell + 2, cell - 4, cell - 4);
     ctx.strokeStyle = '#f59e0b';
     ctx.lineWidth = 1.8;
-    ctx.strokeRect(EXIT.c * cell + 2.5, EXIT.r * cell + 2.5, cell - 5, cell - 5);
+    ctx.strokeRect(pt.c * cell + 2.5, pt.r * cell + 2.5, cell - 5, cell - 5);
     ctx.beginPath();
-    ctx.moveTo(exX, EXIT.r * cell + 4);
-    ctx.lineTo(exX, EXIT.r * cell + cell - 4);
+    ctx.moveTo(exX, pt.r * cell + 4);
+    ctx.lineTo(exX, pt.r * cell + cell - 4);
     ctx.strokeStyle = '#090d12';
     ctx.stroke();
     ctx.fillStyle = blink ? '#fbbf24' : '#78350f';
-    ctx.fillRect(EXIT.c * cell + 3.5, EXIT.r * cell + 3.5, 3, 3);
-    ctx.fillRect(EXIT.c * cell + cell - 6.5, EXIT.r * cell + 3.5, 3, 3);
+    ctx.fillRect(pt.c * cell + 3.5, pt.r * cell + 3.5, 3, 3);
+    ctx.fillRect(pt.c * cell + cell - 6.5, pt.r * cell + 3.5, 3, 3);
     ctx.fillStyle = '#fde68a';
     ctx.font = `800 ${Math.max(7, Math.round(cell * 0.19))}px ${fontSans}`;
     ctx.textAlign = 'center';
@@ -1373,24 +1522,145 @@ export function renderCanvas(
     ctx.fillText(t('map.exit'), exX, exY);
     ctx.restore();
   }
+}
 
-  // 5b. Aegis Base Shield Dome around EXIT
-  if (state.aegisShieldCharges > 0 && state.aegisShieldTimer > 0) {
-    const sPulse = 0.65 + 0.35 * Math.sin(state.animTime * 6);
-    ctx.save();
-    const sGrad = ctx.createRadialGradient(exX, exY, cell * 0.25, exX, exY, cell * 0.78);
-    sGrad.addColorStop(0, 'rgba(34, 211, 238, 0.08)');
-    sGrad.addColorStop(1, `rgba(34, 211, 238, ${(0.34 * sPulse).toFixed(2)})`);
-    ctx.fillStyle = sGrad;
-    ctx.beginPath();
-    ctx.arc(exX, exY, cell * 0.78, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = `rgba(103, 232, 249, ${(0.65 + 0.3 * sPulse).toFixed(2)})`;
-    ctx.lineWidth = Math.max(2, cell * 0.06);
-    ctx.beginPath();
-    ctx.arc(exX, exY, cell * 0.72, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
+function drawAegisShieldDome(
+  ctx: CanvasRenderingContext2D,
+  pt: GridPoint,
+  cell: number,
+  animTime: number
+): void {
+  const exX = (pt.c + 0.5) * cell;
+  const exY = (pt.r + 0.5) * cell;
+  const sPulse = 0.65 + 0.35 * Math.sin(animTime * 6);
+  ctx.save();
+  const sGrad = ctx.createRadialGradient(exX, exY, cell * 0.25, exX, exY, cell * 0.78);
+  sGrad.addColorStop(0, 'rgba(34, 211, 238, 0.08)');
+  sGrad.addColorStop(1, `rgba(34, 211, 238, ${(0.34 * sPulse).toFixed(2)})`);
+  ctx.fillStyle = sGrad;
+  ctx.beginPath();
+  ctx.arc(exX, exY, cell * 0.78, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = `rgba(103, 232, 249, ${(0.65 + 0.3 * sPulse).toFixed(2)})`;
+  ctx.lineWidth = Math.max(2, cell * 0.06);
+  ctx.beginPath();
+  ctx.arc(exX, exY, cell * 0.72, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function renderCanvas(
+  ctx: CanvasRenderingContext2D,
+  layout: CanvasLayout,
+  state: GameState,
+  particlePool: Particle[],
+  floatPool: FloatingText[],
+  fontSans: string
+): void {
+  const cell = layout.cell;
+  const w = layout.width;
+  const h = layout.height;
+  const isClassic = state.mode === 'classic';
+  const classicMap = isClassic ? getClassicMapConfig(state.classicSectorId || state.sectorId) : null;
+  const sec = classicMap ?? getSectorConfig(state.sectorId, state.dailyDate);
+
+  ctx.fillStyle = sec.bgColor;
+  ctx.fillRect(0, 0, w, h);
+
+  let shook = false;
+  if (state.screenShake && state.screenShake.timer > 0 && state.screenShake.maxTimer > 0) {
+    const decay = Math.max(0, state.screenShake.timer / state.screenShake.maxTimer);
+    const mag = Math.min(4.5, state.screenShake.intensity) * decay;
+    if (mag > 0.05) {
+      const sx = Math.sin(state.animTime * 95) * mag;
+      const sy = Math.cos(state.animTime * 117) * mag;
+      ctx.save();
+      ctx.translate(sx, sy);
+      shook = true;
+    }
+  }
+
+  // 1. Cached weathered industrial deck texture
+  const floor = getSectorFloorCanvas(sec, cell, w, h, layout.dpr, state.mode);
+  ctx.drawImage(floor, 0, 0, w, h);
+
+  if (isClassic && classicMap) {
+    // 2c. Classic solid roads & directional chevrons
+    drawClassicRoads(ctx, classicMap, cell, state.animTime);
+
+    // 3c. Tactical build pads (+ markers & Power Node glow)
+    drawClassicBuildPads(ctx, classicMap, state, cell);
+
+    // 4c. Spawn portals (1-3)
+    const portals = getUniqueClassicPortals(classicMap);
+    const multiPortal = portals.length >= 2;
+    for (let i = 0; i < portals.length; i++) {
+      drawSpawnPortal(ctx, portals[i], cell, state.animTime, fontSans, multiPortal);
+    }
+
+    // 5c. Exit gate(s) & Aegis shield domes
+    const exits = getUniqueClassicExits(classicMap);
+    for (let i = 0; i < exits.length; i++) {
+      drawExitGate(ctx, exits[i], cell, state.animTime, fontSans);
+      if (state.aegisShieldCharges > 0 && state.aegisShieldTimer > 0) {
+        drawAegisShieldDome(ctx, exits[i], cell, state.animTime);
+      }
+    }
+  } else {
+    // 2. Tactical BFS Route with soft glow
+    if (state.currentPath && state.currentPath.length > 1) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.14)';
+      ctx.lineWidth = Math.max(5, cell * 0.2);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (let i = 0; i < state.currentPath.length; i++) {
+        const pt = state.currentPath[i];
+        const px = (pt.c + 0.5) * cell;
+        const py = (pt.r + 0.5) * cell;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
+      ctx.lineWidth = Math.max(2, cell * 0.08);
+      ctx.setLineDash([cell * 0.22, cell * 0.22]);
+      ctx.lineDashOffset = -state.animTime * cell * 0.9;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 3. Simulated Preview Route
+    if (state.previewCell && state.previewCell.valid && state.previewCell.path) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(34, 197, 94, 0.72)';
+      ctx.lineWidth = Math.max(2.2, cell * 0.09);
+      ctx.setLineDash([cell * 0.18, cell * 0.18]);
+      ctx.lineDashOffset = -state.animTime * cell * 1.15;
+      ctx.beginPath();
+      for (let i = 0; i < state.previewCell.path.length; i++) {
+        const pt = state.previewCell.path[i];
+        const px = (pt.c + 0.5) * cell;
+        const py = (pt.r + 0.5) * cell;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 4. Spawn: Alien Breach / Hive Crater
+    drawSpawnPortal(ctx, SPAWN, cell, state.animTime, fontSans, false);
+
+    // 5. Exit: Heavy Armored Blast Door with blinking beacons
+    drawExitGate(ctx, EXIT, cell, state.animTime, fontSans);
+
+    // 5b. Aegis Base Shield Dome around EXIT
+    if (state.aegisShieldCharges > 0 && state.aegisShieldTimer > 0) {
+      drawAegisShieldDome(ctx, EXIT, cell, state.animTime);
+    }
   }
 
   // 6. Sector Obstacles & Armored Barricades
@@ -1405,34 +1675,36 @@ export function renderCanvas(
     }
   }
 
-  // 6a. Interactive Power Nodes (+20% tower fire rate)
-  const powerNodes = getPowerNodes(state.sectorId, state.dailyDate);
-  for (let i = 0; i < powerNodes.length; i++) {
-    const node = powerNodes[i];
-    const ncx = (node.c + 0.5) * cell;
-    const ncy = (node.r + 0.5) * cell;
-    const pulse = 0.55 + 0.35 * Math.sin(state.animTime * 4 + i * 1.7);
-    ctx.save();
-    const grad = ctx.createRadialGradient(ncx, ncy, cell * 0.08, ncx, ncy, cell * 0.48);
-    grad.addColorStop(0, `rgba(56, 189, 248, ${(0.34 * pulse).toFixed(2)})`);
-    grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(ncx, ncy, cell * 0.48, 0, Math.PI * 2);
-    ctx.fill();
+  // 6a. Interactive Power Nodes (+20% tower fire rate) — Maze only (Classic renders them as pad frames)
+  if (!isClassic) {
+    const powerNodes = getPowerNodes(state.sectorId, state.dailyDate, 'maze');
+    for (let i = 0; i < powerNodes.length; i++) {
+      const node = powerNodes[i];
+      const ncx = (node.c + 0.5) * cell;
+      const ncy = (node.r + 0.5) * cell;
+      const pulse = 0.55 + 0.35 * Math.sin(state.animTime * 4 + i * 1.7);
+      ctx.save();
+      const grad = ctx.createRadialGradient(ncx, ncy, cell * 0.08, ncx, ncy, cell * 0.48);
+      grad.addColorStop(0, `rgba(56, 189, 248, ${(0.34 * pulse).toFixed(2)})`);
+      grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(ncx, ncy, cell * 0.48, 0, Math.PI * 2);
+      ctx.fill();
 
-    ctx.strokeStyle = `rgba(125, 211, 252, ${(0.55 + 0.3 * pulse).toFixed(2)})`;
-    ctx.lineWidth = Math.max(1.2, cell * 0.035);
-    ctx.beginPath();
-    ctx.arc(ncx, ncy, cell * 0.36, 0, Math.PI * 2);
-    ctx.stroke();
+      ctx.strokeStyle = `rgba(125, 211, 252, ${(0.55 + 0.3 * pulse).toFixed(2)})`;
+      ctx.lineWidth = Math.max(1.2, cell * 0.035);
+      ctx.beginPath();
+      ctx.arc(ncx, ncy, cell * 0.36, 0, Math.PI * 2);
+      ctx.stroke();
 
-    ctx.strokeStyle = `rgba(56, 189, 248, ${(0.35 + 0.25 * pulse).toFixed(2)})`;
-    ctx.lineWidth = Math.max(1, cell * 0.025);
-    ctx.beginPath();
-    ctx.arc(ncx, ncy, cell * 0.22, state.animTime * 1.8, state.animTime * 1.8 + Math.PI * 1.35);
-    ctx.stroke();
-    ctx.restore();
+      ctx.strokeStyle = `rgba(56, 189, 248, ${(0.35 + 0.25 * pulse).toFixed(2)})`;
+      ctx.lineWidth = Math.max(1, cell * 0.025);
+      ctx.beginPath();
+      ctx.arc(ncx, ncy, cell * 0.22, state.animTime * 1.8, state.animTime * 1.8 + Math.PI * 1.35);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   // 6b. Adjacency Synergy Links between neighboring permanent towers
@@ -1561,12 +1833,39 @@ export function renderCanvas(
       ctx.lineWidth = 1.25;
       ctx.setLineDash([4, 4]);
       ctx.stroke();
+    } else if (isClassic && classicMap && getClassicBuildPad(classicMap, c, r)) {
+      const previewEl = state.classicPreviewTower ?? 'gatling';
+      const def = TOWER_DEFS[previewEl];
+      const effRange = getEffectiveTowerRange(def.range, def.targets, directiveMods);
+      const cx = (c + 0.5) * cell;
+      const cy = (r + 0.5) * cell;
+      ctx.beginPath();
+      ctx.arc(cx, cy, effRange * cell, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.09)';
+      ctx.fill();
+      ctx.strokeStyle = def.color;
+      ctx.globalAlpha = 0.72;
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (state.classicPreviewTower) {
+        ctx.globalAlpha = 0.55;
+        drawTurret(ctx, cx, cy, cell, {
+          type: state.classicPreviewTower,
+          level: 1,
+          angle: -Math.PI / 2,
+          recoil: 0,
+          muzzleFlash: 0,
+        });
+      }
+      ctx.globalAlpha = 1;
     }
     ctx.restore();
   }
 
-  // 9. Drop Pod Ghost Preview
-  if (state.previewCell) {
+  // 9. Drop Pod Ghost Preview (Maze only)
+  if (!isClassic && state.previewCell) {
     const { c, r, valid } = state.previewCell;
     const cx = (c + 0.5) * cell;
     const cy = (r + 0.5) * cell;

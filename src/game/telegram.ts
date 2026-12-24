@@ -1,6 +1,7 @@
-import { sectorName, t, towerShort } from './i18n.ts';
+import { getClassicMapConfig } from './classic.ts';
+import { classicMapName, sectorName, t, towerShort } from './i18n.ts';
 import { SECTORS } from './levels.ts';
-import { DAILY_SECTOR_ID, type TowerId } from './types.ts';
+import { DAILY_SECTOR_ID, type GameMode, type TowerId } from './types.ts';
 
 export interface TelegramHapticFeedback {
   notificationOccurred(kind: 'error' | 'success' | 'warning'): void;
@@ -345,6 +346,7 @@ export function createHaptic(tg: TelegramWebApp | null): (kind: HapticKind) => v
 export interface ShareResultInput {
   sectorId: number;
   dailyDate?: string;
+  mode?: GameMode;
   victory: boolean;
   stars: number;
   wave: number;
@@ -355,7 +357,16 @@ export interface ShareResultInput {
 
 export function formatShareResultText(input: ShareResultInput): string {
   const parts: string[] = [];
-  if (input.sectorId === DAILY_SECTOR_ID) {
+  const isClassic = input.mode === 'classic';
+  if (isClassic) {
+    const map = getClassicMapConfig(input.sectorId);
+    parts.push(
+      t('share.classicHeader', {
+        code: map.code,
+        name: classicMapName(map.id),
+      })
+    );
+  } else if (input.sectorId === DAILY_SECTOR_ID) {
     parts.push(t('share.dailyHeader', { date: input.dailyDate ?? '' }).trim());
   } else if (input.sectorId === 0) {
     parts.push(t('share.endlessHeader'));
@@ -369,20 +380,22 @@ export function formatShareResultText(input: ShareResultInput): string {
     );
   }
 
-  if (input.victory && input.sectorId !== 0) {
+  if (input.victory && (isClassic || input.sectorId !== 0)) {
     const clampedStars = Math.max(0, Math.min(3, Math.floor(input.stars)));
     parts.push('★'.repeat(clampedStars) + '☆'.repeat(3 - clampedStars));
   } else if (!input.victory) {
     parts.push(t('share.defeat'));
   }
 
-  if (input.sectorId === 0 || !Number.isFinite(input.totalWaves)) {
+  if ((!isClassic && input.sectorId === 0) || !Number.isFinite(input.totalWaves)) {
     parts.push(t('share.waveEndless', { n: input.wave }));
   } else {
     parts.push(t('share.waveFinite', { n: input.wave, total: input.totalWaves }));
   }
 
-  parts.push(t('share.path', { n: Math.max(0, Math.round(input.pathLen)) }));
+  if (!isClassic) {
+    parts.push(t('share.path', { n: Math.max(0, Math.round(input.pathLen)) }));
+  }
 
   if (input.mvpType) {
     parts.push(t('share.mvp', { name: towerShort(input.mvpType) }));

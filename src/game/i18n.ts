@@ -66,7 +66,7 @@ const en = {
 
   // ---- main menu
   'menu.aria': 'Main Menu',
-  'menu.badge': 'TACTICAL DEFENSE · v2.10',
+  'menu.badge': 'TACTICAL DEFENSE · v2.11',
   'menu.tagline': 'Fortify 15 colonial sectors against ground & aerial Xenos swarms.',
   'menu.play': 'PLAY CAMPAIGN',
   'menu.continue': 'CONTINUE MISSION',
@@ -521,6 +521,37 @@ const en = {
   'ads.reroll': '↻ REROLL DIRECTIVES',
   'ads.rerollLoading': 'LOADING AD...',
   'float.revive': 'BASE RESTORED +{n} ❤',
+
+  // ---- sprint 5: classic TD mode
+  'mode.aria': 'Game Mode',
+  'mode.maze': 'MAZE DRAFT (15)',
+  'mode.classic': 'CLASSIC TD (5)',
+  'classic.1.name': 'S-Corridor',
+  'classic.1.sub': 'Single breach · Winding kill-zone',
+  'classic.2.name': 'Split Junction',
+  'classic.2.sub': 'Twin branches · Re-converging exit',
+  'classic.3.name': 'Twin Breach',
+  'classic.3.sub': '2 portals · Central crossfire',
+  'classic.4.name': 'Dual Fronts',
+  'classic.4.sub': '2 portals · Split flanking lanes',
+  'classic.5.name': 'Omega Trident',
+  'classic.5.sub': '3 portals · Dual boss siege',
+  'classic.portals_one': '{n} Portal',
+  'classic.portals_other': '{n} Portals',
+  'classic.phase.ready': 'CLASSIC {code} · WAVE {n}',
+  'classic.pad.title': 'Build Pad',
+  'classic.pad.powerTitle': 'Power Node Pad (+20% SPD)',
+  'classic.pad.sub': 'Select a T1 turret to build directly',
+  'classic.buy.heading': 'BUILD TURRET',
+  'classic.evolve.heading': 'T2 EVOLUTION',
+  'classic.evolve.rebate': 'Rebate -{n}{g}',
+  'classic.idle.ready': 'Classic Defense Ready',
+  'classic.idle.readySub': 'Tap a + pad to build, or send the wave',
+  'classic.idle.engaged': 'Wave {n} Active',
+  'classic.idle.engagedSub': 'Build on + pads or evolve turrets live',
+  'classic.sidebar.hotkeys': 'Space Wave/Pause · 1-6 Build · Q/E Mods',
+  'victory.nextClassic': 'NEXT: MAP {code}',
+  'share.classicHeader': 'Sector Zero · Classic {code} {name}',
 } as const;
 
 export type TKey = keyof typeof en;
@@ -579,7 +610,7 @@ const uk: Record<TKey, string> & Record<string, string> = {
   'lang.tip': 'Мова',
 
   'menu.aria': 'Головне меню',
-  'menu.badge': 'ТАКТИЧНА ОБОРОНА · v2.10',
+  'menu.badge': 'ТАКТИЧНА ОБОРОНА · v2.11',
   'menu.tagline': 'Укріплюй 15 колоніальних секторів від наземних і повітряних роїв ксеносів.',
   'menu.play': 'ГРАТИ КАМПАНІЮ',
   'menu.continue': 'ПРОДОВЖИТИ МІСІЮ',
@@ -1014,6 +1045,38 @@ const uk: Record<TKey, string> & Record<string, string> = {
   'ads.reroll': '↻ ОНОВИТИ ДИРЕКТИВИ',
   'ads.rerollLoading': 'ЗАВАНТАЖЕННЯ...',
   'float.revive': 'БАЗУ ВІДНОВЛЕНО +{n} ❤',
+
+  'mode.aria': 'Режим гри',
+  'mode.maze': 'ЛАБІРИНТ (15)',
+  'mode.classic': 'КЛАСИКА (5)',
+  'classic.1.name': 'S-Коридор',
+  'classic.1.sub': '1 портал · Звивиста зона вогню',
+  'classic.2.name': 'Роздоріжжя',
+  'classic.2.sub': 'Дві гілки · Злиття перед виходом',
+  'classic.3.name': 'Подвійний прорив',
+  'classic.3.sub': '2 портали · Перехресний центр',
+  'classic.4.name': 'Паралельні фронти',
+  'classic.4.sub': '2 портали · Два окремі фланги',
+  'classic.5.name': 'Тризуб Омега',
+  'classic.5.sub': '3 портали · Подвійний бос',
+  'classic.portals_one': '{n} портал',
+  'classic.portals_few': '{n} портали',
+  'classic.portals_many': '{n} порталів',
+  'classic.portals_other': '{n} портали',
+  'classic.phase.ready': 'КЛАСИКА {code} · ХВИЛЯ {n}',
+  'classic.pad.title': 'Майданчик будівництва',
+  'classic.pad.powerTitle': 'Енерговузол (+20% ШВ)',
+  'classic.pad.sub': 'Обери башту T1 для прямої побудови',
+  'classic.buy.heading': 'ПОБУДУВАТИ БАШТУ',
+  'classic.evolve.heading': 'T2-ЕВОЛЮЦІЯ',
+  'classic.evolve.rebate': 'Знижка -{n}{g}',
+  'classic.idle.ready': 'Оборона готова',
+  'classic.idle.readySub': 'Тапни + майданчик або запускай хвилю',
+  'classic.idle.engaged': 'Хвиля {n} триває',
+  'classic.idle.engagedSub': 'Будуй на + майданчиках або еволюціонуй у бою',
+  'classic.sidebar.hotkeys': 'Space Хвиля/Пауза · 1-6 Буд · Q/E Модулі',
+  'victory.nextClassic': 'ДАЛІ: КАРТА {code}',
+  'share.classicHeader': 'Sector Zero · Класика {code} {name}',
 };
 
 const DICTS: Record<Lang, Record<string, string>> = { en, uk };
@@ -1134,6 +1197,12 @@ export function sectorName(id: number): string {
 }
 export function sectorSub(id: number): string {
   return t(`sec.${id}.sub` as TKey);
+}
+export function classicMapName(id: number): string {
+  return t(`classic.${id}.name` as TKey);
+}
+export function classicMapSub(id: number): string {
+  return t(`classic.${id}.sub` as TKey);
 }
 
 const REASON_KEYS: Record<string, TKey> = {

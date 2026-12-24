@@ -1,6 +1,7 @@
 import { EMP_COOLDOWN_SEC } from './config.ts';
 import {
   CAMPAIGN_SECTOR_COUNT,
+  CLASSIC_SECTOR_COUNT,
   WALL_REMOVE_COST,
   type CampaignData,
   type LabAllocations,
@@ -81,13 +82,25 @@ export function isLabPerkId(val: unknown): val is LabPerkId {
   return typeof val === 'string' && LAB_PERK_IDS.includes(val as LabPerkId);
 }
 
-export function getEarnedStarsTotal(stars: Record<number, number> | undefined): number {
-  if (!stars || typeof stars !== 'object') return 0;
+export function getEarnedStarsTotal(
+  stars: Record<number, number> | undefined,
+  classicStars?: Record<number, number> | undefined
+): number {
   let total = 0;
-  for (let id = 1; id <= CAMPAIGN_SECTOR_COUNT; id++) {
-    const raw = stars[id];
-    if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
-      total += Math.min(3, Math.floor(raw));
+  if (stars && typeof stars === 'object') {
+    for (let id = 1; id <= CAMPAIGN_SECTOR_COUNT; id++) {
+      const raw = stars[id];
+      if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+        total += Math.min(3, Math.floor(raw));
+      }
+    }
+  }
+  if (classicStars && typeof classicStars === 'object') {
+    for (let id = 1; id <= CLASSIC_SECTOR_COUNT; id++) {
+      const raw = classicStars[id];
+      if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+        total += Math.min(3, Math.floor(raw));
+      }
     }
   }
   return total;
@@ -122,7 +135,10 @@ export function getSpentStars(lab: LabAllocations | undefined): number {
 }
 
 export function getAvailableStars(campaign: CampaignData): number {
-  return Math.max(0, getEarnedStarsTotal(campaign.stars) - getSpentStars(campaign.lab));
+  return Math.max(
+    0,
+    getEarnedStarsTotal(campaign.stars, campaign.classicStars) - getSpentStars(campaign.lab)
+  );
 }
 
 export function sanitizeLabAllocations(
@@ -164,7 +180,7 @@ export function upgradeLabPerk(
   nowMs = Date.now()
 ): CampaignData | null {
   if (!canUpgradeLabPerk(campaign, perkId)) return null;
-  const earned = getEarnedStarsTotal(campaign.stars);
+  const earned = getEarnedStarsTotal(campaign.stars, campaign.classicStars);
   const nextLab = sanitizeLabAllocations(campaign.lab, earned);
   const nextLv = getPerkLevel(nextLab, perkId) + 1;
   nextLab[perkId] = nextLv;
@@ -180,6 +196,12 @@ export function upgradeLabPerk(
       : {}),
     ...(campaign.difficultyClears && Object.keys(campaign.difficultyClears).length > 0
       ? { difficultyClears: { ...campaign.difficultyClears } }
+      : {}),
+    ...(campaign.classicStars && Object.keys(campaign.classicStars).length > 0
+      ? { classicStars: { ...campaign.classicStars } }
+      : {}),
+    ...(campaign.classicHardClears && Object.keys(campaign.classicHardClears).length > 0
+      ? { classicHardClears: { ...campaign.classicHardClears } }
       : {}),
   };
   return result;
@@ -198,6 +220,12 @@ export function respecLab(campaign: CampaignData, nowMs = Date.now()): CampaignD
       : {}),
     ...(campaign.difficultyClears && Object.keys(campaign.difficultyClears).length > 0
       ? { difficultyClears: { ...campaign.difficultyClears } }
+      : {}),
+    ...(campaign.classicStars && Object.keys(campaign.classicStars).length > 0
+      ? { classicStars: { ...campaign.classicStars } }
+      : {}),
+    ...(campaign.classicHardClears && Object.keys(campaign.classicHardClears).length > 0
+      ? { classicHardClears: { ...campaign.classicHardClears } }
       : {}),
   };
 }

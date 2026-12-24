@@ -7,6 +7,9 @@ export const WALL_REMOVE_COST = 3;
 export const PODS_PER_DRAFT = 5;
 export const DAILY_SECTOR_ID = -1;
 export const CAMPAIGN_SECTOR_COUNT = 15;
+export const CLASSIC_SECTOR_COUNT = 5;
+
+export type GameMode = 'maze' | 'classic';
 
 export const CELL_EMPTY = 0;
 export const CELL_WALL = 1;
@@ -108,6 +111,14 @@ export type TowerId = BaseElement | FusionId;
 export type TargetMode = 'ground' | 'air' | 'both';
 
 export const BASE_ELEMENTS: BaseElement[] = ['plasma', 'cryo', 'mortar', 'gatling', 'laser', 'sam'];
+export const CLASSIC_BUILD_ORDER: readonly BaseElement[] = [
+  'gatling',
+  'laser',
+  'cryo',
+  'mortar',
+  'sam',
+  'plasma',
+];
 
 export type EnemyKind =
   | 'normal'
@@ -133,6 +144,12 @@ export interface GridPoint {
   r: number;
 }
 
+export interface ClassicBuildPad {
+  c: number;
+  r: number;
+  powerNode?: boolean;
+}
+
 export interface SectorConfig {
   id: number;
   code: string;
@@ -149,6 +166,11 @@ export interface SectorConfig {
   accent: string;
   obstacleStyle: ObstacleStyle;
   obstacles: GridPoint[];
+}
+
+export interface ClassicMapConfig extends SectorConfig {
+  paths: GridPoint[][];
+  buildPads: ClassicBuildPad[];
 }
 
 export interface TowerDef {
@@ -253,6 +275,8 @@ export interface Enemy {
   splitHp: number;
   phase2Triggered?: boolean;
   enrageTimer?: number;
+  pathIndex?: number;
+  waypointIndex?: number;
 }
 
 export interface Projectile {
@@ -402,6 +426,8 @@ export interface SavedMission {
   abilities?: AbilityLoadout;
   abilityCooldowns?: Partial<Record<AbilityId, number>>;
   reviveUsed?: boolean;
+  mode?: GameMode;
+  classicSectorId?: number;
 }
 
 export interface CampaignData {
@@ -414,6 +440,8 @@ export interface CampaignData {
   dailyBest?: DailyBestRecord;
   contracts?: ContractId[];
   difficultyClears?: Record<number, HardClearTier>;
+  classicStars?: Record<number, number>;
+  classicHardClears?: Record<number, HardClearTier>;
 }
 
 export interface CanvasLayout {
@@ -425,7 +453,10 @@ export interface CanvasLayout {
 
 export interface GameState {
   screen: GameScreen;
+  mode: GameMode;
   sectorId: number;
+  classicSectorId: number;
+  classicPreviewTower: BaseElement | null;
   dailyDate?: string;
   phase: GamePhase;
   wave: number;

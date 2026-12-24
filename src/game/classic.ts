@@ -1,0 +1,647 @@
+import {
+  CELL_EMPTY,
+  CELL_OBSTACLE,
+  COLS,
+  ROWS,
+  type CellValue,
+  type ClassicBuildPad,
+  type ClassicMapConfig,
+  type Enemy,
+  type GridPoint,
+} from './types.ts';
+
+function expandOrthogonalPath(corners: readonly GridPoint[]): GridPoint[] {
+  if (corners.length === 0) return [];
+  const out: GridPoint[] = [{ c: corners[0].c, r: corners[0].r }];
+  for (let i = 1; i < corners.length; i++) {
+    const prev = corners[i - 1];
+    const next = corners[i];
+    const dc = next.c - prev.c;
+    const dr = next.r - prev.r;
+    if (dc !== 0 && dr !== 0) {
+      throw new Error(
+        `Classic map path corner (${prev.c},${prev.r}) -> (${next.c},${next.r}) is not orthogonal`
+      );
+    }
+    const steps = Math.abs(dc) + Math.abs(dr);
+    const sc = Math.sign(dc);
+    const sr = Math.sign(dr);
+    for (let s = 1; s <= steps; s++) {
+      out.push({ c: prev.c + sc * s, r: prev.r + sr * s });
+    }
+  }
+  return out;
+}
+
+export const CLASSIC_MAPS: ClassicMapConfig[] = [
+  {
+    id: 1,
+    code: 'C1',
+    name: 'S-Corridor',
+    subtitle: 'Single breach · Winding kill-zone',
+    wavesBeforeBoss: 11,
+    totalWaves: 12,
+    doubleBoss: false,
+    hpMult: 1.0,
+    startGold: 95,
+    bgColor: '#271a14',
+    plateColor: '#2f2019',
+    gridLine: '#422c22',
+    accent: '#f97316',
+    obstacleStyle: 'rock',
+    paths: [
+      expandOrthogonalPath([
+        { c: 1, r: 0 },
+        { c: 1, r: 2 },
+        { c: 8, r: 2 },
+        { c: 8, r: 6 },
+        { c: 1, r: 6 },
+        { c: 1, r: 10 },
+        { c: 8, r: 10 },
+        { c: 8, r: 14 },
+      ]),
+    ],
+    buildPads: [
+      { c: 3, r: 1 },
+      { c: 6, r: 1 },
+      { c: 2, r: 4 },
+      { c: 4, r: 4, powerNode: true },
+      { c: 6, r: 4 },
+      { c: 3, r: 5 },
+      { c: 5, r: 5 },
+      { c: 3, r: 8 },
+      { c: 5, r: 8, powerNode: true },
+      { c: 7, r: 8 },
+      { c: 4, r: 9 },
+      { c: 6, r: 9 },
+      { c: 4, r: 12 },
+      { c: 6, r: 12 },
+    ],
+    obstacles: [
+      { c: 0, r: 4 },
+      { c: 9, r: 1 },
+      { c: 0, r: 12 },
+      { c: 2, r: 13 },
+      { c: 9, r: 8 },
+    ],
+  },
+  {
+    id: 2,
+    code: 'C2',
+    name: 'Split Junction',
+    subtitle: 'Twin branches · Re-converging exit',
+    wavesBeforeBoss: 13,
+    totalWaves: 14,
+    doubleBoss: false,
+    hpMult: 1.18,
+    startGold: 105,
+    bgColor: '#1e242b',
+    plateColor: '#252c35',
+    gridLine: '#343f4d',
+    accent: '#94a3b8',
+    obstacleStyle: 'bulkhead',
+    paths: [
+      expandOrthogonalPath([
+        { c: 5, r: 0 },
+        { c: 5, r: 2 },
+        { c: 1, r: 2 },
+        { c: 1, r: 6 },
+        { c: 3, r: 6 },
+        { c: 3, r: 9 },
+        { c: 1, r: 9 },
+        { c: 1, r: 12 },
+        { c: 5, r: 12 },
+        { c: 5, r: 14 },
+      ]),
+      expandOrthogonalPath([
+        { c: 5, r: 0 },
+        { c: 5, r: 2 },
+        { c: 8, r: 2 },
+        { c: 8, r: 6 },
+        { c: 6, r: 6 },
+        { c: 6, r: 9 },
+        { c: 8, r: 9 },
+        { c: 8, r: 12 },
+        { c: 5, r: 12 },
+        { c: 5, r: 14 },
+      ]),
+    ],
+    buildPads: [
+      { c: 3, r: 1 },
+      { c: 7, r: 1 },
+      { c: 3, r: 4 },
+      { c: 5, r: 4, powerNode: true },
+      { c: 6, r: 4 },
+      { c: 2, r: 7 },
+      { c: 4, r: 7 },
+      { c: 5, r: 7 },
+      { c: 7, r: 7 },
+      { c: 4, r: 10 },
+      { c: 5, r: 10, powerNode: true },
+      { c: 6, r: 10 },
+      { c: 3, r: 13 },
+      { c: 7, r: 13 },
+    ],
+    obstacles: [
+      { c: 0, r: 4 },
+      { c: 9, r: 4 },
+      { c: 0, r: 10 },
+      { c: 9, r: 10 },
+      { c: 0, r: 0 },
+      { c: 9, r: 0 },
+    ],
+  },
+  {
+    id: 3,
+    code: 'C3',
+    name: 'Twin Breach',
+    subtitle: '2 portals · Central crossfire',
+    wavesBeforeBoss: 15,
+    totalWaves: 16,
+    doubleBoss: false,
+    hpMult: 1.38,
+    startGold: 115,
+    bgColor: '#0f1f2e',
+    plateColor: '#14283b',
+    gridLine: '#1f3e59',
+    accent: '#0ea5e9',
+    obstacleStyle: 'ice',
+    paths: [
+      expandOrthogonalPath([
+        { c: 0, r: 2 },
+        { c: 3, r: 2 },
+        { c: 3, r: 6 },
+        { c: 5, r: 6 },
+        { c: 5, r: 8 },
+        { c: 8, r: 8 },
+        { c: 8, r: 11 },
+        { c: 2, r: 11 },
+        { c: 2, r: 13 },
+        { c: 5, r: 13 },
+        { c: 5, r: 14 },
+      ]),
+      expandOrthogonalPath([
+        { c: 9, r: 2 },
+        { c: 6, r: 2 },
+        { c: 6, r: 6 },
+        { c: 5, r: 6 },
+        { c: 5, r: 8 },
+        { c: 8, r: 8 },
+        { c: 8, r: 11 },
+        { c: 2, r: 11 },
+        { c: 2, r: 13 },
+        { c: 5, r: 13 },
+        { c: 5, r: 14 },
+      ]),
+    ],
+    buildPads: [
+      { c: 1, r: 4 },
+      { c: 4, r: 4 },
+      { c: 5, r: 4 },
+      { c: 8, r: 4 },
+      { c: 2, r: 7 },
+      { c: 4, r: 7, powerNode: true },
+      { c: 6, r: 7 },
+      { c: 3, r: 9 },
+      { c: 6, r: 9, powerNode: true },
+      { c: 7, r: 9 },
+      { c: 4, r: 10 },
+      { c: 6, r: 10 },
+      { c: 4, r: 12 },
+      { c: 7, r: 12 },
+    ],
+    obstacles: [
+      { c: 4, r: 1 },
+      { c: 5, r: 1 },
+      { c: 0, r: 7 },
+      { c: 9, r: 6 },
+      { c: 0, r: 13 },
+      { c: 9, r: 13 },
+    ],
+  },
+  {
+    id: 4,
+    code: 'C4',
+    name: 'Dual Fronts',
+    subtitle: '2 portals · Split flanking lanes',
+    wavesBeforeBoss: 15,
+    totalWaves: 16,
+    doubleBoss: false,
+    hpMult: 1.55,
+    startGold: 130,
+    bgColor: '#162118',
+    plateColor: '#1c2b1f',
+    gridLine: '#2a412f',
+    accent: '#84cc16',
+    obstacleStyle: 'crater',
+    paths: [
+      expandOrthogonalPath([
+        { c: 2, r: 0 },
+        { c: 2, r: 3 },
+        { c: 0, r: 3 },
+        { c: 0, r: 7 },
+        { c: 3, r: 7 },
+        { c: 3, r: 11 },
+        { c: 1, r: 11 },
+        { c: 1, r: 14 },
+        { c: 2, r: 14 },
+      ]),
+      expandOrthogonalPath([
+        { c: 7, r: 0 },
+        { c: 7, r: 3 },
+        { c: 9, r: 3 },
+        { c: 9, r: 7 },
+        { c: 6, r: 7 },
+        { c: 6, r: 11 },
+        { c: 8, r: 11 },
+        { c: 8, r: 14 },
+        { c: 7, r: 14 },
+      ]),
+    ],
+    buildPads: [
+      { c: 4, r: 2 },
+      { c: 5, r: 2 },
+      { c: 2, r: 5 },
+      { c: 4, r: 5, powerNode: true },
+      { c: 5, r: 5 },
+      { c: 7, r: 5 },
+      { c: 1, r: 8 },
+      { c: 4, r: 8 },
+      { c: 5, r: 8, powerNode: true },
+      { c: 8, r: 8 },
+      { c: 1, r: 10 },
+      { c: 8, r: 10 },
+      { c: 3, r: 13 },
+      { c: 6, r: 13 },
+    ],
+    obstacles: [
+      { c: 0, r: 0 },
+      { c: 9, r: 0 },
+      { c: 4, r: 0 },
+      { c: 5, r: 0 },
+      { c: 4, r: 14 },
+      { c: 5, r: 14 },
+    ],
+  },
+  {
+    id: 5,
+    code: 'C5',
+    name: 'Omega Trident',
+    subtitle: '3 portals · Dual boss siege',
+    wavesBeforeBoss: 17,
+    totalWaves: 18,
+    doubleBoss: true,
+    hpMult: 1.85,
+    startGold: 145,
+    bgColor: '#231214',
+    plateColor: '#2c171a',
+    gridLine: '#47252a',
+    accent: '#f43f5e',
+    obstacleStyle: 'hive',
+    paths: [
+      expandOrthogonalPath([
+        { c: 1, r: 0 },
+        { c: 1, r: 6 },
+        { c: 3, r: 6 },
+        { c: 3, r: 9 },
+        { c: 5, r: 9 },
+        { c: 5, r: 11 },
+        { c: 8, r: 11 },
+        { c: 8, r: 13 },
+        { c: 5, r: 13 },
+        { c: 5, r: 14 },
+      ]),
+      expandOrthogonalPath([
+        { c: 5, r: 0 },
+        { c: 5, r: 3 },
+        { c: 4, r: 3 },
+        { c: 4, r: 5 },
+        { c: 5, r: 5 },
+        { c: 5, r: 9 },
+        { c: 5, r: 11 },
+        { c: 8, r: 11 },
+        { c: 8, r: 13 },
+        { c: 5, r: 13 },
+        { c: 5, r: 14 },
+      ]),
+      expandOrthogonalPath([
+        { c: 8, r: 0 },
+        { c: 8, r: 6 },
+        { c: 6, r: 6 },
+        { c: 6, r: 9 },
+        { c: 5, r: 9 },
+        { c: 5, r: 11 },
+        { c: 8, r: 11 },
+        { c: 8, r: 13 },
+        { c: 5, r: 13 },
+        { c: 5, r: 14 },
+      ]),
+    ],
+    buildPads: [
+      { c: 3, r: 2 },
+      { c: 6, r: 2 },
+      { c: 2, r: 4 },
+      { c: 7, r: 4 },
+      { c: 2, r: 7 },
+      { c: 4, r: 7, powerNode: true },
+      { c: 7, r: 7 },
+      { c: 4, r: 8 },
+      { c: 4, r: 10, powerNode: true },
+      { c: 6, r: 10 },
+      { c: 7, r: 10 },
+      { c: 3, r: 12 },
+      { c: 5, r: 12, powerNode: true },
+      { c: 6, r: 12 },
+      { c: 3, r: 14 },
+    ],
+    obstacles: [
+      { c: 0, r: 2 },
+      { c: 9, r: 2 },
+      { c: 0, r: 9 },
+      { c: 9, r: 9 },
+      { c: 0, r: 13 },
+      { c: 1, r: 13 },
+    ],
+  },
+];
+
+export function getClassicMapConfig(mapId: number): ClassicMapConfig {
+  return CLASSIC_MAPS.find((m) => m.id === mapId) ?? CLASSIC_MAPS[0];
+}
+
+export function createGridForClassicMap(mapId: number): CellValue[][] {
+  const grid: CellValue[][] = [];
+  for (let r = 0; r < ROWS; r++) {
+    grid.push(new Array<CellValue>(COLS).fill(CELL_EMPTY));
+  }
+  const map = getClassicMapConfig(mapId);
+  for (let i = 0; i < map.obstacles.length; i++) {
+    const obs = map.obstacles[i];
+    if (obs.c >= 0 && obs.c < COLS && obs.r >= 0 && obs.r < ROWS) {
+      grid[obs.r][obs.c] = CELL_OBSTACLE;
+    }
+  }
+  return grid;
+}
+
+export function getClassicBuildPad(
+  map: ClassicMapConfig,
+  c: number,
+  r: number
+): ClassicBuildPad | null {
+  for (let i = 0; i < map.buildPads.length; i++) {
+    const pad = map.buildPads[i];
+    if (pad.c === c && pad.r === r) return pad;
+  }
+  return null;
+}
+
+export function getClassicPowerNodes(mapId: number): GridPoint[] {
+  const map = getClassicMapConfig(mapId);
+  return map.buildPads.filter((p) => p.powerNode).map((p) => ({ c: p.c, r: p.r }));
+}
+
+export function isClassicPowerNode(mapId: number, c: number, r: number): boolean {
+  const pad = getClassicBuildPad(getClassicMapConfig(mapId), c, r);
+  return Boolean(pad?.powerNode);
+}
+
+export function getUniqueClassicPortals(map: ClassicMapConfig): GridPoint[] {
+  const seen = new Set<string>();
+  const out: GridPoint[] = [];
+  for (const path of map.paths) {
+    if (path.length === 0) continue;
+    const p = path[0];
+    const key = `${p.c},${p.r}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(p);
+    }
+  }
+  return out;
+}
+
+export function getUniqueClassicExits(map: ClassicMapConfig): GridPoint[] {
+  const seen = new Set<string>();
+  const out: GridPoint[] = [];
+  for (const path of map.paths) {
+    if (path.length === 0) continue;
+    const p = path[path.length - 1];
+    const key = `${p.c},${p.r}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(p);
+    }
+  }
+  return out;
+}
+
+export function validateClassicMap(map: ClassicMapConfig): string[] {
+  const errors: string[] = [];
+  const inBounds = (p: GridPoint): boolean => p.c >= 0 && p.c < COLS && p.r >= 0 && p.r < ROWS;
+  const pathCells = new Set<string>();
+
+  if (map.paths.length === 0) {
+    errors.push(`Map ${map.id}: must have at least 1 path`);
+  }
+
+  for (let pi = 0; pi < map.paths.length; pi++) {
+    const path = map.paths[pi];
+    if (path.length < 2) {
+      errors.push(`Map ${map.id} path ${pi}: length < 2`);
+      continue;
+    }
+    const selfCells = new Set<string>();
+    for (let i = 0; i < path.length; i++) {
+      const p = path[i];
+      if (!inBounds(p)) {
+        errors.push(`Map ${map.id} path ${pi}[${i}]: (${p.c},${p.r}) out of bounds`);
+      }
+      const key = `${p.c},${p.r}`;
+      if (selfCells.has(key)) {
+        errors.push(`Map ${map.id} path ${pi}[${i}]: self-overlap at (${p.c},${p.r})`);
+      }
+      selfCells.add(key);
+      pathCells.add(key);
+      if (i > 0) {
+        const prev = path[i - 1];
+        const manhattan = Math.abs(p.c - prev.c) + Math.abs(p.r - prev.r);
+        if (manhattan !== 1) {
+          errors.push(
+            `Map ${map.id} path ${pi}: non-orthogonal step (${prev.c},${prev.r}) -> (${p.c},${p.r})`
+          );
+        }
+      }
+    }
+  }
+
+  const padCells = new Set<string>();
+  for (let i = 0; i < map.buildPads.length; i++) {
+    const pad = map.buildPads[i];
+    if (!inBounds(pad)) {
+      errors.push(`Map ${map.id} pad ${i}: (${pad.c},${pad.r}) out of bounds`);
+    }
+    const key = `${pad.c},${pad.r}`;
+    if (padCells.has(key)) {
+      errors.push(`Map ${map.id} pad ${i}: duplicate pad at (${pad.c},${pad.r})`);
+    }
+    if (pathCells.has(key)) {
+      errors.push(`Map ${map.id} pad ${i}: overlaps path at (${pad.c},${pad.r})`);
+    }
+    padCells.add(key);
+  }
+
+  const obsCells = new Set<string>();
+  for (let i = 0; i < map.obstacles.length; i++) {
+    const obs = map.obstacles[i];
+    if (!inBounds(obs)) {
+      errors.push(`Map ${map.id} obstacle ${i}: (${obs.c},${obs.r}) out of bounds`);
+    }
+    const key = `${obs.c},${obs.r}`;
+    if (obsCells.has(key)) {
+      errors.push(`Map ${map.id} obstacle ${i}: duplicate obstacle at (${obs.c},${obs.r})`);
+    }
+    if (pathCells.has(key)) {
+      errors.push(`Map ${map.id} obstacle ${i}: overlaps path at (${obs.c},${obs.r})`);
+    }
+    if (padCells.has(key)) {
+      errors.push(`Map ${map.id} obstacle ${i}: overlaps pad at (${obs.c},${obs.r})`);
+    }
+    obsCells.add(key);
+  }
+
+  return errors;
+}
+
+export function spawnClassicEnemyInit(
+  map: ClassicMapConfig,
+  spawnOrdinal: number,
+  flying: boolean
+): { x: number; y: number; heading: number; pathIndex: number; waypointIndex: number } {
+  const pathIndex = Math.abs(Math.floor(spawnOrdinal)) % map.paths.length;
+  const path = map.paths[pathIndex];
+  const start = path[0];
+  const target = flying ? path[path.length - 1] : path[Math.min(1, path.length - 1)];
+  const x = start.c + 0.5;
+  const y = start.r + 0.5;
+  const tx = target.c + 0.5;
+  const ty = target.r + 0.5;
+  const heading = tx === x && ty === y ? Math.PI / 2 : Math.atan2(ty - y, tx - x);
+  return {
+    x,
+    y,
+    heading,
+    pathIndex,
+    waypointIndex: flying ? path.length - 1 : Math.min(1, path.length - 1),
+  };
+}
+
+export function stepClassicEnemyMovement(
+  enemy: Enemy,
+  map: ClassicMapConfig,
+  effSpeed: number,
+  simDt: number
+): { reachedExit: boolean; exitX: number; exitY: number } {
+  const pathIdx =
+    typeof enemy.pathIndex === 'number' && enemy.pathIndex >= 0 && enemy.pathIndex < map.paths.length
+      ? enemy.pathIndex
+      : 0;
+  const path = map.paths[pathIdx];
+  const exitPt = path[path.length - 1];
+  const exitX = exitPt.c + 0.5;
+  const exitY = exitPt.r + 0.5;
+
+  let remaining = Math.max(0, effSpeed * simDt);
+  if (enemy.flying) {
+    const dx = exitX - enemy.x;
+    const dy = exitY - enemy.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 0.001) enemy.heading = Math.atan2(dy, dx);
+    if (dist <= remaining) {
+      enemy.x = exitX;
+      enemy.y = exitY;
+    } else if (dist > 0) {
+      enemy.x += (dx / dist) * remaining;
+      enemy.y += (dy / dist) * remaining;
+    }
+    return {
+      reachedExit: Math.hypot(enemy.x - exitX, enemy.y - exitY) < 0.22,
+      exitX,
+      exitY,
+    };
+  }
+
+  let wpIdx =
+    typeof enemy.waypointIndex === 'number' && enemy.waypointIndex >= 0
+      ? Math.min(path.length - 1, Math.floor(enemy.waypointIndex))
+      : 1;
+
+  let safety = path.length + 2;
+  while (remaining > 1e-6 && wpIdx < path.length && safety-- > 0) {
+    const wp = path[wpIdx];
+    const tx = wp.c + 0.5;
+    const ty = wp.r + 0.5;
+    const dx = tx - enemy.x;
+    const dy = ty - enemy.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 0.001) {
+      enemy.heading = Math.atan2(dy, dx);
+    }
+    if (dist <= remaining) {
+      enemy.x = tx;
+      enemy.y = ty;
+      remaining -= dist;
+      if (wpIdx < path.length - 1) {
+        wpIdx += 1;
+      } else {
+        remaining = 0;
+        break;
+      }
+    } else {
+      enemy.x += (dx / dist) * remaining;
+      enemy.y += (dy / dist) * remaining;
+      remaining = 0;
+    }
+  }
+  enemy.waypointIndex = wpIdx;
+
+  return {
+    reachedExit: Math.hypot(enemy.x - exitX, enemy.y - exitY) < 0.22,
+    exitX,
+    exitY,
+  };
+}
+
+export function getClassicEnemyExitDistance(enemy: Enemy, map: ClassicMapConfig): number {
+  const pathIdx =
+    typeof enemy.pathIndex === 'number' && enemy.pathIndex >= 0 && enemy.pathIndex < map.paths.length
+      ? enemy.pathIndex
+      : 0;
+  const path = map.paths[pathIdx];
+  const exitPt = path[path.length - 1];
+  if (enemy.flying) {
+    return Math.hypot(exitPt.c + 0.5 - enemy.x, exitPt.r + 0.5 - enemy.y);
+  }
+  const wpIdx =
+    typeof enemy.waypointIndex === 'number' && enemy.waypointIndex >= 0
+      ? Math.min(path.length - 1, Math.floor(enemy.waypointIndex))
+      : 1;
+  const wp = path[wpIdx];
+  const distToWp = Math.hypot(wp.c + 0.5 - enemy.x, wp.r + 0.5 - enemy.y);
+  return distToWp + Math.max(0, path.length - 1 - wpIdx);
+}
+
+export function createClassicSplitChildParams(
+  parent: Enemy,
+  index: number,
+  total: number
+): { x: number; y: number; heading: number; pathIndex: number; waypointIndex: number } {
+  const jitter = (index - (total - 1) / 2) * 0.18;
+  return {
+    x: Math.max(0.3, Math.min(COLS - 0.3, parent.x + Math.cos(parent.heading + Math.PI / 2) * jitter)),
+    y: Math.max(0.3, Math.min(ROWS - 0.3, parent.y + Math.sin(parent.heading + Math.PI / 2) * jitter)),
+    heading: parent.heading,
+    pathIndex: parent.pathIndex ?? 0,
+    waypointIndex: parent.waypointIndex ?? 1,
+  };
+}

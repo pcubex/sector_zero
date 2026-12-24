@@ -16,6 +16,10 @@ import {
   findFusionPair,
   getAdjacencyBuffs,
   getAvailableFusions,
+  getClassicEvolutionCost,
+  getClassicEvolutions,
+  getClassicTowerCost,
+  getMissionSectorConfig,
   getMvpTower,
   getNextWavePreview,
   getTowerSellValue,
@@ -25,6 +29,12 @@ import {
   isMixedAirWave,
   isPowerNode,
 } from './config.ts';
+import {
+  CLASSIC_MAPS,
+  getClassicBuildPad,
+  getClassicMapConfig,
+  getUniqueClassicPortals,
+} from './classic.ts';
 import { REVIVE_LIVES_RESTORED } from './ads.ts';
 import { CONTRACT_DEFS, CONTRACT_IDS, sanitizeContracts } from './contracts.ts';
 import { generateDailySector, getUtcDateString } from './daily.ts';
@@ -50,8 +60,11 @@ import {
   type LabBonuses,
 } from './meta.ts';
 import {
+  classicMapName,
+  classicMapSub,
   enemyDesc,
   enemyName,
+  getLang,
   sectorName,
   sectorSub,
   t,
@@ -70,14 +83,18 @@ import {
   CELL_EMPTY,
   CELL_OBSTACLE,
   CELL_WALL,
+  CLASSIC_BUILD_ORDER,
+  CLASSIC_SECTOR_COUNT,
   DAILY_SECTOR_ID,
   PODS_PER_DRAFT,
   type AbilityLoadout,
+  type BaseElement,
   type CampaignData,
   type ContractId,
   type DifficultyId,
   type DirectiveId,
   type EnemyKind,
+  type GameMode,
   type GameScreen,
   type GameState,
   type LabPerkId,
@@ -90,6 +107,7 @@ import {
 export type CodexTab = 'towers' | 'fusions' | 'enemies';
 
 export interface GameDOM {
+  appShell: HTMLElement;
   hudWave: HTMLElement;
   hudLives: HTMLElement;
   hudShield: HTMLElement;
@@ -125,6 +143,8 @@ export interface GameDOM {
   inspectorSub: HTMLElement;
   inspectorTelemetry: HTMLElement;
   inspectorActions: HTMLElement;
+  inspectorClassicBuy: HTMLElement;
+  inspectorClassicEvolve: HTMLElement;
   btnInspectorClose: HTMLButtonElement;
   btnInspectorAction: HTMLButtonElement;
   btnInspectorPrio: HTMLButtonElement;
@@ -137,6 +157,7 @@ export interface GameDOM {
   sidebarFuseReady: HTMLElement;
   sidebarFusionsList: HTMLElement;
   sidebarDirectivesList: HTMLElement;
+  sidebarHotkeys: HTMLElement;
 
   btnRecipes: HTMLButtonElement;
   fuseBadge: HTMLElement;
@@ -171,6 +192,7 @@ export interface GameDOM {
   sectorScreen: HTMLElement;
   btnSectorsBack: HTMLButtonElement;
   totalStarsLabel: HTMLElement;
+  modeTabs: HTMLElement;
   difficultySelector: HTMLElement;
   difficultyDesc: HTMLElement;
   abilitySelector: HTMLElement;
@@ -279,6 +301,7 @@ export function queryGameDOM(): GameDOM {
   }
 
   return {
+    appShell: byId('app-shell'),
     hudWave: byId('hud-wave'),
     hudLives: byId('hud-lives'),
     hudShield: byId('hud-shield'),
@@ -314,6 +337,8 @@ export function queryGameDOM(): GameDOM {
     inspectorSub: byId('inspector-sub'),
     inspectorTelemetry: byId('inspector-telemetry'),
     inspectorActions: byId('inspector-actions'),
+    inspectorClassicBuy: byId('inspector-classic-buy'),
+    inspectorClassicEvolve: byId('inspector-classic-evolve'),
     btnInspectorClose: byId<HTMLButtonElement>('btn-inspector-close'),
     btnInspectorAction: byId<HTMLButtonElement>('btn-inspector-action'),
     btnInspectorPrio: byId<HTMLButtonElement>('btn-inspector-prio'),
@@ -326,6 +351,7 @@ export function queryGameDOM(): GameDOM {
     sidebarFuseReady: byId('sidebar-fuse-ready'),
     sidebarFusionsList: byId('sidebar-fusions-list'),
     sidebarDirectivesList: byId('sidebar-directives-list'),
+    sidebarHotkeys: document.querySelector<HTMLElement>('.sidebar-hotkeys') ?? byId('desktop-sidebar'),
 
     btnRecipes: byId<HTMLButtonElement>('btn-recipes'),
     fuseBadge: byId('fuse-count-badge'),
@@ -360,6 +386,7 @@ export function queryGameDOM(): GameDOM {
     sectorScreen: byId('sector-screen'),
     btnSectorsBack: byId<HTMLButtonElement>('btn-sectors-back'),
     totalStarsLabel: byId('total-stars-label'),
+    modeTabs: byId('mode-tabs'),
     difficultySelector: byId('difficulty-selector'),
     difficultyDesc: byId('difficulty-desc'),
     abilitySelector: byId('ability-selector'),
@@ -492,8 +519,8 @@ export function renderMenuScreen(
   campaign: CampaignData,
   saved: SavedMission | null
 ): void {
-  const earnedTotal = getEarnedStarsTotal(campaign.stars);
-  const maxStars = SECTORS.length * 3;
+  const earnedTotal = getEarnedStarsTotal(campaign.stars, campaign.classicStars);
+  const maxStars = SECTORS.length * 3 + CLASSIC_MAPS.length * 3;
   dom.menuStarsLabel.textContent = `★ ${earnedTotal}/${maxStars}`;
   dom.menuEndlessBest.textContent = t('endless.best', { n: campaign.endlessBest });
   dom.btnMenuLang.textContent = t('lang.name');
@@ -501,10 +528,13 @@ export function renderMenuScreen(
   updateContractsBadge(dom, campaign);
 
   if (saved) {
-    const sec = getSectorConfig(saved.sectorId, saved.dailyDate);
+    const isClassicSave = saved.mode === 'classic';
+    const saveName = isClassicSave
+      ? classicMapName(getClassicMapConfig(saved.classicSectorId ?? saved.sectorId).id)
+      : sectorName(getSectorConfig(saved.sectorId, saved.dailyDate).id);
     dom.btnMenuContinue.style.display = 'flex';
     dom.menuContinueLabel.textContent = t('resume.label', {
-      name: sectorName(sec.id).toUpperCase(),
+      name: saveName.toUpperCase(),
       n: saved.wave,
     });
   } else {
@@ -518,10 +548,21 @@ export function renderSectorScreen(
   saved: SavedMission | null,
   highlightDaily = false,
   selectedDifficulty: DifficultyId = 'normal',
-  selectedAbilities: AbilityLoadout = DEFAULT_ABILITY_LOADOUT
+  selectedAbilities: AbilityLoadout = DEFAULT_ABILITY_LOADOUT,
+  activeModeTab: GameMode = 'maze'
 ): void {
-  const maxStars = SECTORS.length * 3;
-  let earnedTotal = 0;
+  const maxStars = SECTORS.length * 3 + CLASSIC_MAPS.length * 3;
+  const earnedTotal = getEarnedStarsTotal(campaign.stars, campaign.classicStars);
+
+  dom.modeTabs.querySelectorAll<HTMLButtonElement>('[data-mode-tab]').forEach((tab) => {
+    const isSelected = tab.dataset.modeTab === activeModeTab;
+    tab.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+    tab.setAttribute('tabindex', isSelected ? '0' : '-1');
+  });
+  dom.sectorList.setAttribute(
+    'aria-labelledby',
+    activeModeTab === 'classic' ? 'tab-mode-classic' : 'tab-mode-maze'
+  );
 
   dom.difficultySelector.querySelectorAll<HTMLButtonElement>('[data-diff]').forEach((btn) => {
     const active = btn.dataset.diff === selectedDifficulty;
@@ -557,90 +598,135 @@ export function renderSectorScreen(
   }
   dom.abilitySelector.innerHTML = abilityHtml;
 
-  const today = getUtcDateString();
-  const daily = generateDailySector(today);
-  const dailyCfg = daily.config;
-  const biomeLabel = t(`daily.biome.${daily.biomeKey}` as TKey);
-  const todayBest =
-    campaign.dailyBest && campaign.dailyBest.date === today ? campaign.dailyBest : null;
-  let dailyRecordText = t('daily.notPlayed');
-  if (todayBest) {
-    if (todayBest.stars > 0) {
-      dailyRecordText = t('daily.best', {
-        stars: '★'.repeat(todayBest.stars) + '☆'.repeat(3 - todayBest.stars),
-        w: todayBest.wave,
-        p: todayBest.pathLen,
-      });
-    } else {
-      dailyRecordText = t('daily.bestWave', {
-        w: todayBest.wave,
-        p: todayBest.pathLen,
-      });
-    }
-  }
-  const dailyActive = saved && saved.sectorId === DAILY_SECTOR_ID ? ' active-mission' : '';
-  const dailyHl = highlightDaily ? ' daily-highlight' : '';
-  const unlockedContracts = sanitizeContracts(campaign.contracts).length;
-
-  let html = `
-    <button id="daily-sector-card" type="button" class="sector-card daily-sector-card${dailyActive}${dailyHl}" data-sector="${DAILY_SECTOR_ID}">
-      <div class="sector-left">
-        <div class="sector-swatch" style="background-color: ${dailyCfg.bgColor}; color: ${dailyCfg.accent}; border-color: ${dailyCfg.accent}88;">
-          ${dailyCfg.code}
-        </div>
-        <div class="sector-meta">
-          <div class="daily-title-row">
-            <div class="sector-name">${t('daily.title')}</div>
-            <span class="daily-pill">${t('daily.badge')}</span>
+  let html = '';
+  if (activeModeTab === 'classic') {
+    for (let i = 0; i < CLASSIC_MAPS.length; i++) {
+      const m = CLASSIC_MAPS[i];
+      const st = campaign.classicStars?.[m.id] || 0;
+      const diffClear = campaign.classicHardClears?.[m.id];
+      const diffBadge =
+        diffClear === 'insane' || diffClear === 'hard'
+          ? `<span class="diff-clear-badge ${diffClear}">${t(`diff.${diffClear}` as TKey)}</span>`
+          : '';
+      const portalCount = getUniqueClassicPortals(m).length;
+      const portalTag = `<span class="classic-card-portals">${tn('classic.portals', portalCount)}</span>`;
+      let starHtml = '';
+      for (let k = 1; k <= 3; k++) {
+        starHtml += `<span class="${k <= st ? 'earned' : ''}">★</span>`;
+      }
+      const isActive =
+        saved && saved.mode === 'classic' && (saved.classicSectorId ?? saved.sectorId) === m.id
+          ? ' active-mission'
+          : '';
+      html += `
+        <button type="button" class="sector-card classic-map-card${isActive}" data-classic-map="${m.id}">
+          <div class="sector-left">
+            <div class="sector-swatch" style="background-color: ${m.bgColor}; color: ${m.accent}; border-color: ${m.accent}88;">
+              ${m.code}
+            </div>
+            <div class="sector-meta">
+              <div class="sector-name-row">
+                <div class="sector-name">${classicMapName(m.id)}</div>
+                ${portalTag}
+                ${diffBadge}
+              </div>
+              <div class="sector-detail">${tn('sector.waves', m.wavesBeforeBoss)} + ${m.doubleBoss ? t('sector.dualBoss') : t('sector.boss')} · ${classicMapSub(m.id)}</div>
+            </div>
           </div>
-          <div class="sector-detail">${t('daily.meta', { biome: biomeLabel, date: today })}</div>
-          <div class="daily-record tabular-nums">${dailyRecordText}</div>
-        </div>
-      </div>
-      <div class="sector-right">
-        <span class="sector-deploy-tag">${t('deploy.tag')}</span>
-      </div>
-    </button>
-    <button type="button" class="sector-contracts-bar" data-open-contracts="true">
-      <span>★ ${t('menu.contracts')}</span>
-      <span class="contracts-badge tabular-nums">${unlockedContracts}/${CONTRACT_IDS.length}</span>
-    </button>
-  `;
-
-  for (let i = 0; i < SECTORS.length; i++) {
-    const s = SECTORS[i];
-    const st = campaign.stars[s.id] || 0;
-    const diffClear = campaign.difficultyClears?.[s.id];
-    const diffBadge =
-      diffClear === 'insane' || diffClear === 'hard'
-        ? `<span class="diff-clear-badge ${diffClear}">${t(`diff.${diffClear}` as TKey)}</span>`
-        : '';
-    earnedTotal += st;
-    let starHtml = '';
-    for (let k = 1; k <= 3; k++) {
-      starHtml += `<span class="${k <= st ? 'earned' : ''}">★</span>`;
+          <div class="sector-right">
+            <div class="sector-stars" aria-label="${t('sector.stars.aria', { n: st })}">${starHtml}</div>
+            <span class="sector-deploy-tag">${t('deploy.tag')}</span>
+          </div>
+        </button>
+      `;
     }
-    const isActive = saved && saved.sectorId === s.id ? ' active-mission' : '';
-    html += `
-      <button type="button" class="sector-card${isActive}" data-sector="${s.id}">
+  } else {
+    const today = getUtcDateString();
+    const daily = generateDailySector(today);
+    const dailyCfg = daily.config;
+    const biomeLabel = t(`daily.biome.${daily.biomeKey}` as TKey);
+    const todayBest =
+      campaign.dailyBest && campaign.dailyBest.date === today ? campaign.dailyBest : null;
+    let dailyRecordText = t('daily.notPlayed');
+    if (todayBest) {
+      if (todayBest.stars > 0) {
+        dailyRecordText = t('daily.best', {
+          stars: '★'.repeat(todayBest.stars) + '☆'.repeat(3 - todayBest.stars),
+          w: todayBest.wave,
+          p: todayBest.pathLen,
+        });
+      } else {
+        dailyRecordText = t('daily.bestWave', {
+          w: todayBest.wave,
+          p: todayBest.pathLen,
+        });
+      }
+    }
+    const dailyActive =
+      saved && saved.mode !== 'classic' && saved.sectorId === DAILY_SECTOR_ID ? ' active-mission' : '';
+    const dailyHl = highlightDaily ? ' daily-highlight' : '';
+    const unlockedContracts = sanitizeContracts(campaign.contracts).length;
+
+    html = `
+      <button id="daily-sector-card" type="button" class="sector-card daily-sector-card${dailyActive}${dailyHl}" data-sector="${DAILY_SECTOR_ID}">
         <div class="sector-left">
-          <div class="sector-swatch" style="background-color: ${s.bgColor}; color: ${s.accent};">
-            ${s.code}
+          <div class="sector-swatch" style="background-color: ${dailyCfg.bgColor}; color: ${dailyCfg.accent}; border-color: ${dailyCfg.accent}88;">
+            ${dailyCfg.code}
           </div>
           <div class="sector-meta">
-            <div class="sector-name-row">
-              <div class="sector-name">${sectorName(s.id)}</div>
-              ${diffBadge}
+            <div class="daily-title-row">
+              <div class="sector-name">${t('daily.title')}</div>
+              <span class="daily-pill">${t('daily.badge')}</span>
             </div>
-            <div class="sector-detail">${tn('sector.waves', s.wavesBeforeBoss)} + ${s.doubleBoss ? t('sector.dualBoss') : t('sector.boss')} · ${sectorSub(s.id)}</div>
+            <div class="sector-detail">${t('daily.meta', { biome: biomeLabel, date: today })}</div>
+            <div class="daily-record tabular-nums">${dailyRecordText}</div>
           </div>
         </div>
         <div class="sector-right">
-          <div class="sector-stars" aria-label="${t('sector.stars.aria', { n: st })}">${starHtml}</div>
           <span class="sector-deploy-tag">${t('deploy.tag')}</span>
         </div>
       </button>
+      <button type="button" class="sector-contracts-bar" data-open-contracts="true">
+        <span>★ ${t('menu.contracts')}</span>
+        <span class="contracts-badge tabular-nums">${unlockedContracts}/${CONTRACT_IDS.length}</span>
+      </button>
     `;
+
+    for (let i = 0; i < SECTORS.length; i++) {
+      const s = SECTORS[i];
+      const st = campaign.stars[s.id] || 0;
+      const diffClear = campaign.difficultyClears?.[s.id];
+      const diffBadge =
+        diffClear === 'insane' || diffClear === 'hard'
+          ? `<span class="diff-clear-badge ${diffClear}">${t(`diff.${diffClear}` as TKey)}</span>`
+          : '';
+      let starHtml = '';
+      for (let k = 1; k <= 3; k++) {
+        starHtml += `<span class="${k <= st ? 'earned' : ''}">★</span>`;
+      }
+      const isActive =
+        saved && saved.mode !== 'classic' && saved.sectorId === s.id ? ' active-mission' : '';
+      html += `
+        <button type="button" class="sector-card${isActive}" data-sector="${s.id}">
+          <div class="sector-left">
+            <div class="sector-swatch" style="background-color: ${s.bgColor}; color: ${s.accent};">
+              ${s.code}
+            </div>
+            <div class="sector-meta">
+              <div class="sector-name-row">
+                <div class="sector-name">${sectorName(s.id)}</div>
+                ${diffBadge}
+              </div>
+              <div class="sector-detail">${tn('sector.waves', s.wavesBeforeBoss)} + ${s.doubleBoss ? t('sector.dualBoss') : t('sector.boss')} · ${sectorSub(s.id)}</div>
+            </div>
+          </div>
+          <div class="sector-right">
+            <div class="sector-stars" aria-label="${t('sector.stars.aria', { n: st })}">${starHtml}</div>
+            <span class="sector-deploy-tag">${t('deploy.tag')}</span>
+          </div>
+        </button>
+      `;
+    }
   }
 
   dom.sectorList.innerHTML = html;
@@ -650,9 +736,12 @@ export function renderSectorScreen(
   updateContractsBadge(dom, campaign);
 
   if (saved) {
-    const sec = getSectorConfig(saved.sectorId, saved.dailyDate);
+    const isClassicSave = saved.mode === 'classic';
+    const saveName = isClassicSave
+      ? classicMapName(getClassicMapConfig(saved.classicSectorId ?? saved.sectorId).id)
+      : sectorName(getSectorConfig(saved.sectorId, saved.dailyDate).id);
     dom.sectorResumeWrap.classList.add('visible');
-    dom.resumeLabel.textContent = t('resume.label', { name: sectorName(sec.id).toUpperCase(), n: saved.wave });
+    dom.resumeLabel.textContent = t('resume.label', { name: saveName.toUpperCase(), n: saved.wave });
   } else {
     dom.sectorResumeWrap.classList.remove('visible');
   }
@@ -1127,15 +1216,24 @@ function renderRunSummary(
     nameEl.textContent = t('summary.mvpNone');
     statsEl.textContent = t('summary.mvpStats', { dmg: '0', kills: 0 });
   }
-  const mazeLen = Math.max(0, state.currentPath.length - 1);
-  mazeEl.textContent = String(mazeLen);
+  if (state.mode === 'classic') {
+    mazeEl.textContent = '—';
+  } else {
+    const mazeLen = Math.max(0, state.currentPath.length - 1);
+    mazeEl.textContent = String(mazeLen);
+  }
   fusionsEl.textContent = String(state.fusionsCount);
   earlyEl.textContent = String(state.earlyCalls);
   damageEl.textContent = formatDamage(state.totalDamageDealt);
 }
 
 export function getTutorialStep(state: GameState): 1 | 2 | 3 | null {
-  if (state.screen !== 'playing' || state.sectorId !== 1 || state.tutorialDone) {
+  if (
+    state.mode === 'classic' ||
+    state.screen !== 'playing' ||
+    state.sectorId !== 1 ||
+    state.tutorialDone
+  ) {
     return null;
   }
   if (state.phase === 'BUILD_DRAFT') {
@@ -1189,7 +1287,8 @@ export function updateVictoryModalUI(
     starStr += `<span class="${i <= stars ? 'earned' : ''}">★</span>`;
   }
   dom.victoryStars.innerHTML = starStr;
-  dom.victorySub.textContent = t('victory.cleared', { name: sectorName(sec.id) });
+  const displayName = state.mode === 'classic' ? classicMapName(sec.id) : sectorName(sec.id);
+  dom.victorySub.textContent = t('victory.cleared', { name: displayName });
   dom.vicLives.textContent = String(lives);
   dom.vicKills.textContent = String(kills);
   dom.vicWaves.textContent = String(sec.totalWaves);
@@ -1206,7 +1305,14 @@ export function updateVictoryModalUI(
     state
   );
 
-  if (sec.id === DAILY_SECTOR_ID) {
+  if (state.mode === 'classic') {
+    if (sec.id > 0 && sec.id < CLASSIC_SECTOR_COUNT) {
+      const nextMap = getClassicMapConfig(sec.id + 1);
+      dom.btnVictoryNext.textContent = t('victory.nextClassic', { code: nextMap.code });
+    } else {
+      dom.btnVictoryNext.textContent = t('btn.sectors');
+    }
+  } else if (sec.id === DAILY_SECTOR_ID) {
     dom.btnVictoryNext.textContent = t('daily.replay');
   } else if (sec.id > 0 && sec.id < SECTORS.length) {
     const nextSec = getSectorConfig(sec.id + 1);
@@ -1247,7 +1353,14 @@ export function updateGameOverModalUI(
 export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuses): void {
   const bonuses = labBonuses ?? computeLabBonuses(undefined);
   const dirMods = computeDirectiveModifiers(state.directives);
-  const sec = getSectorConfig(state.sectorId, state.dailyDate);
+  const isClassic = state.mode === 'classic';
+  const effectiveId = isClassic ? state.classicSectorId || state.sectorId : state.sectorId;
+  const classicMap = isClassic ? getClassicMapConfig(effectiveId) : null;
+  const sec = getMissionSectorConfig(effectiveId, state.mode, state.dailyDate);
+
+  dom.appShell.classList.toggle('classic-mode', isClassic);
+  dom.sidebarHotkeys.textContent = t(isClassic ? 'classic.sidebar.hotkeys' : 'sidebar.hotkeys');
+
   dom.hudWave.textContent = sec.id !== 0 ? `${state.wave}/${sec.totalWaves}` : String(state.wave);
   dom.hudLives.textContent = String(Math.max(0, state.lives));
   dom.hudLives.classList.toggle('lives-low', state.lives <= 5);
@@ -1284,7 +1397,10 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
 
   const pathLen = Math.max(0, state.currentPath.length - 1);
   const pathDelta = pathLen - state.draftStartPathLen;
-  if (state.phase === 'BUILD_DRAFT' || state.phase === 'KEEP_SELECT' || state.phase === 'BUILD_READY') {
+  if (
+    !isClassic &&
+    (state.phase === 'BUILD_DRAFT' || state.phase === 'KEEP_SELECT' || state.phase === 'BUILD_READY')
+  ) {
     dom.pathLenBadge.style.display = 'inline-flex';
     const showDelta =
       (state.phase === 'BUILD_DRAFT' || state.phase === 'KEEP_SELECT') && pathDelta !== 0;
@@ -1308,7 +1424,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     spawnQueueLength: state.spawnQueue.length,
     aliveEnemies,
     wave: state.wave,
-    sectorId: state.sectorId,
+    sectorId: effectiveId,
     totalWaves: sec.totalWaves,
     pendingDirectivesCount: state.pendingDirectives.length,
     takenDirectives: state.directives,
@@ -1322,8 +1438,8 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
 
   dom.phaseSub.classList.remove('phase-air-warn');
   dom.phaseSub.style.display = '';
-  const nextIsAir = isAirWave(state.wave, state.sectorId);
-  const nextIsMixedAir = !nextIsAir && isMixedAirWave(state.wave, state.sectorId);
+  const nextIsAir = isAirWave(state.wave, effectiveId, state.mode);
+  const nextIsMixedAir = !nextIsAir && isMixedAirWave(state.wave, effectiveId, state.mode);
   const preview = state.phase === 'WAVE_COMBAT' ? null : getNextWavePreview(state);
 
   const previewPills: string[] = [];
@@ -1366,7 +1482,9 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     dom.phaseSub.textContent = '';
     dom.phaseSub.style.display = 'none';
   } else if (state.phase === 'BUILD_READY') {
-    dom.phaseText.textContent = t('phase.ready', { code: sec.code, n: state.wave });
+    dom.phaseText.textContent = isClassic
+      ? t('classic.phase.ready', { code: sec.code, n: state.wave })
+      : t('phase.ready', { code: sec.code, n: state.wave });
     dom.phaseSub.textContent = '';
     dom.phaseSub.style.display = 'none';
   } else if (state.phase === 'WAVE_COMBAT') {
@@ -1379,9 +1497,9 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
   }
 
   const hostKey = getSelectedHostKey(state);
-  const availableFusions = getAvailableFusions(state.towers, hostKey);
+  const availableFusions = isClassic ? [] : getAvailableFusions(state.towers, hostKey);
   const fuseCount = availableFusions.length;
-  if (fuseCount > 0) {
+  if (!isClassic && fuseCount > 0) {
     dom.fuseBadge.style.display = 'inline-flex';
     dom.fuseBadge.textContent = String(fuseCount);
     dom.btnRecipes.classList.add('has-fusions');
@@ -1390,7 +1508,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     dom.btnRecipes.classList.remove('has-fusions');
   }
 
-  const canUndo = state.phase === 'BUILD_DRAFT' && state.draftStack.length > 0;
+  const canUndo = !isClassic && state.phase === 'BUILD_DRAFT' && state.draftStack.length > 0;
   dom.btnUndo.style.display = canUndo ? 'inline-flex' : 'none';
   dom.btnUndo.disabled = !canUndo;
 
@@ -1399,6 +1517,8 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
   dom.btnCancelAutoWave.style.display = autoCountdownActive ? 'inline-flex' : 'none';
 
   dom.inspectorActions.style.display = 'none';
+  dom.inspectorClassicBuy.style.display = 'none';
+  dom.inspectorClassicEvolve.style.display = 'none';
   dom.btnInspectorAction.style.display = 'none';
   dom.btnInspectorAction.className = 'inspector-action-btn';
   dom.btnInspectorPrio.style.display = 'none';
@@ -1416,8 +1536,12 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
   const selCellVal = state.selectedCell
     ? state.grid[state.selectedCell.r][state.selectedCell.c]
     : CELL_EMPTY;
+  const selClassicPad =
+    isClassic && classicMap && state.selectedCell && !selTower
+      ? getClassicBuildPad(classicMap, state.selectedCell.c, state.selectedCell.r)
+      : null;
 
-  if (state.phase === 'BUILD_DRAFT' && state.previewCell) {
+  if (!isClassic && state.phase === 'BUILD_DRAFT' && state.previewCell) {
     const nextEl = state.draftQueue[state.draftIndex] || 'plasma';
     const nextLv = state.draftLevels[state.draftIndex] === 2 ? 2 : 1;
     const def = TOWER_DEFS[nextEl];
@@ -1474,10 +1598,10 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
         dom.btnInspectorAction.textContent = t('btn.maxMk');
         dom.btnInspectorAction.disabled = true;
       }
-      if (state.phase !== 'WAVE_COMBAT') {
+      if (isClassic || state.phase !== 'WAVE_COMBAT') {
         dom.btnInspectorSell.style.display = 'inline-flex';
         dom.btnInspectorSell.textContent = t('btn.sell', {
-          n: getTowerSellValue(selTower, bonuses.sellRefundBonus),
+          n: getTowerSellValue(selTower, bonuses.sellRefundBonus, state.mode),
         });
       }
       dom.btnInspectorPrio.style.display = 'inline-flex';
@@ -1497,17 +1621,93 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
       if (adj.rateMul > 1) {
         buffPills.push(`<span class="buff-pill">+${Math.round((adj.rateMul - 1) * 100)}% ${t('unit.spd')}</span>`);
       }
-      if (isPowerNode(state.sectorId, selTower.c, selTower.r, state.dailyDate)) {
+      if (isPowerNode(effectiveId, selTower.c, selTower.r, state.dailyDate, state.mode)) {
         buffPills.push(`<span class="buff-pill power-node">⚡ +20% ${t('unit.spd')}</span>`);
       }
       if (buffPills.length > 0) {
         dom.inspectorSub.classList.add('has-buffs');
         dom.inspectorSub.innerHTML = `<span class="inspector-stats-core">${stats.damage} ${t('unit.dmg')} · ${stats.fireRate}/${t('unit.sec')}</span>${buffPills.join('')}<span class="inspector-role">· ${towerRole(selTower.type)}</span>`;
       }
+
+      if (isClassic && stats.tier === 1) {
+        const evolutions = getClassicEvolutions(selTower.type as BaseElement);
+        if (evolutions.length > 0) {
+          const evoCost = getClassicEvolutionCost(dirMods.fusionBonusGold);
+          const canAfford = state.gold >= evoCost;
+          const evoKey = `${getLang()}:${selTower.c},${selTower.r}:${selTower.type}:${evoCost}:${canAfford ? 1 : 0}:${dirMods.fusionBonusGold}`;
+          dom.inspectorClassicEvolve.style.display = 'flex';
+          if (dom.inspectorClassicEvolve.dataset.renderKey !== evoKey) {
+            dom.inspectorClassicEvolve.dataset.renderKey = evoKey;
+            const rebateHtml =
+              dirMods.fusionBonusGold > 0
+                ? `<span class="classic-rebate-tag">${t('classic.evolve.rebate', { n: dirMods.fusionBonusGold })}</span>`
+                : '';
+            const btns = evolutions
+              .map((evoId) => {
+                const evoDef = TOWER_DEFS[evoId];
+                return `
+                  <button
+                    type="button"
+                    class="classic-evolve-btn"
+                    data-classic-evolve="${evoId}"
+                    title="${towerName(evoId)} — ${towerRole(evoId)}"
+                    ${canAfford ? '' : 'disabled'}
+                  >
+                    ${getTowerSvg(evoId, 22)}
+                    <span class="classic-evolve-meta">
+                      <span class="classic-evolve-name">${towerShort(evoId)}</span>
+                      <span class="classic-evolve-cost">${evoCost}${t('unit.gold')} · ${targetModeLabel(evoDef.targets)}</span>
+                    </span>
+                  </button>
+                `;
+              })
+              .join('');
+            dom.inspectorClassicEvolve.innerHTML = `<div class="classic-panel-head"><span>${t('classic.evolve.heading')}</span>${rebateHtml}</div><div class="classic-evolve-grid">${btns}</div>`;
+          }
+        }
+      }
       updateIdlePrimaryCta(dom, state);
     } else {
       updateIdlePrimaryCta(dom, state);
     }
+  } else if (selClassicPad) {
+    dom.inspectorIcon.innerHTML = '';
+    dom.inspectorTitle.textContent = selClassicPad.powerNode
+      ? t('classic.pad.powerTitle')
+      : t('classic.pad.title');
+    dom.inspectorSub.textContent = t('classic.pad.sub');
+    const affordMask = CLASSIC_BUILD_ORDER.map((id) =>
+      state.gold >= getClassicTowerCost(id) ? '1' : '0'
+    ).join('');
+    const buyKey = `${getLang()}:${selClassicPad.c},${selClassicPad.r}:${affordMask}:${state.classicPreviewTower ?? ''}`;
+    dom.inspectorClassicBuy.style.display = 'flex';
+    if (dom.inspectorClassicBuy.dataset.renderKey !== buyKey) {
+      dom.inspectorClassicBuy.dataset.renderKey = buyKey;
+      const btns = CLASSIC_BUILD_ORDER.map((id, idx) => {
+        const def = TOWER_DEFS[id];
+        const cost = getClassicTowerCost(id);
+        const canBuy = state.gold >= cost;
+        return `
+          <button
+            type="button"
+            class="classic-buy-btn"
+            data-classic-buy="${id}"
+            title="${towerName(id)} — ${towerRole(id)} [${idx + 1}]"
+            ${canBuy ? '' : 'disabled'}
+          >
+            <span class="classic-buy-hotkey">${idx + 1}</span>
+            <span class="classic-buy-top">
+              ${getTowerSvg(id, 20)}
+              ${targetBadgeHtml(def.targets)}
+            </span>
+            <span class="classic-buy-name">${towerShort(id)}</span>
+            <span class="classic-buy-meta">${cost}${t('unit.gold')}</span>
+          </button>
+        `;
+      }).join('');
+      dom.inspectorClassicBuy.innerHTML = `<div class="classic-panel-head"><span>${t('classic.buy.heading')}</span></div><div class="classic-buy-grid">${btns}</div>`;
+    }
+    updateIdlePrimaryCta(dom, state);
   } else if (selCellVal === CELL_WALL) {
     const wallCost = getEffectiveWallRemoveCost(bonuses);
     dom.inspectorIcon.innerHTML = getTowerSvg('wall', 24);
@@ -1530,7 +1730,15 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     updateIdlePrimaryCta(dom, state);
   } else {
     dom.inspectorIcon.innerHTML = '';
-    if (state.phase === 'BUILD_DRAFT') {
+    if (isClassic) {
+      if (state.phase === 'BUILD_READY') {
+        dom.inspectorTitle.textContent = t('classic.idle.ready');
+        dom.inspectorSub.textContent = t('classic.idle.readySub');
+      } else {
+        dom.inspectorTitle.textContent = t('classic.idle.engaged', { n: state.wave });
+        dom.inspectorSub.textContent = t('classic.idle.engagedSub');
+      }
+    } else if (state.phase === 'BUILD_DRAFT') {
       const nextEl = state.draftQueue[state.draftIndex] || 'plasma';
       const nextLv = state.draftLevels[state.draftIndex] === 2 ? 2 : 1;
       const def = TOWER_DEFS[nextEl];
@@ -1552,8 +1760,10 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     updateIdlePrimaryCta(dom, state);
   }
 
-  const hasPlacementPreview = state.phase === 'BUILD_DRAFT' && Boolean(state.previewCell);
-  const hasSelection = Boolean(selTower) || selCellVal === CELL_WALL || selCellVal === CELL_OBSTACLE;
+  const hasPlacementPreview = !isClassic && state.phase === 'BUILD_DRAFT' && Boolean(state.previewCell);
+  const hasSelectedClassicPad = Boolean(selClassicPad);
+  const hasSelection =
+    Boolean(selTower) || hasSelectedClassicPad || selCellVal === CELL_WALL || selCellVal === CELL_OBSTACLE;
   const hasInspectorError = Boolean(state.flashInvalid && state.flashInvalid.timer > 0);
   const mobileInspectorOpen =
     state.screen === 'playing' &&
@@ -1563,7 +1773,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
 
   renderSidebarPanels(dom, state);
 
-  if (state.drawerOpen) {
+  if (state.drawerOpen && !isClassic) {
     renderRecipesDrawer(dom, state);
   }
 }
