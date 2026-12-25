@@ -1092,3 +1092,53 @@ export function createClassicSplitChildParams(
     waypointIndex: parent.waypointIndex ?? 1,
   };
 }
+
+export function findNearestClassicPathWaypoint(
+  x: number,
+  y: number,
+  map: ClassicMapConfig,
+  preferredPathIndex?: number
+): { x: number; y: number; heading: number; pathIndex: number; waypointIndex: number } {
+  const pathIndex =
+    typeof preferredPathIndex === 'number' &&
+    preferredPathIndex >= 0 &&
+    preferredPathIndex < map.paths.length
+      ? preferredPathIndex
+      : 0;
+  const path = map.paths[pathIndex];
+  if (!path || path.length === 0) {
+    return { x, y, heading: Math.PI / 2, pathIndex: 0, waypointIndex: 0 };
+  }
+  let bestIdx = 0;
+  let bestDistSq = Infinity;
+  for (let i = 0; i < path.length; i++) {
+    const px = path[i].c + 0.5;
+    const py = path[i].r + 0.5;
+    const dSq = (px - x) * (px - x) + (py - y) * (py - y);
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestIdx = i;
+    }
+  }
+  const exitPt = path[path.length - 1];
+  const exitDist = Math.hypot(exitPt.c + 0.5 - x, exitPt.r + 0.5 - y);
+  if (bestIdx === path.length - 1 && path.length > 1 && exitDist >= 0.7) {
+    bestIdx = path.length - 2;
+  }
+  const wp = path[bestIdx];
+  const wx = wp.c + 0.5;
+  const wy = wp.r + 0.5;
+  const nextIdx = Math.min(path.length - 1, bestIdx + 1);
+  const next = path[nextIdx];
+  const heading =
+    next.c === wp.c && next.r === wp.r
+      ? Math.PI / 2
+      : Math.atan2(next.r - wp.r, next.c - wp.c);
+  return {
+    x: wx,
+    y: wy,
+    heading,
+    pathIndex,
+    waypointIndex: nextIdx,
+  };
+}

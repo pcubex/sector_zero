@@ -2,6 +2,7 @@ import { ABILITY_IDS, DEFAULT_ABILITY_LOADOUT, isAbilityId, sanitizeAbilityLoado
 import { mergeContracts, sanitizeContracts } from './contracts.ts';
 import { isValidUtcDateString } from './daily.ts';
 import { DIRECTIVE_IDS } from './directives.ts';
+import { isThreatKind } from './enemies.ts';
 import {
   LAB_PERK_IDS,
   getPerkLevel,
@@ -26,6 +27,7 @@ import {
   MISSION_SAVE_KEY,
   PREFERRED_MODE_KEY,
   ROWS,
+  SEEN_THREATS_KEY,
   SYNC_META_KEY,
   TUTORIAL_DONE_KEY,
   type AbilityId,
@@ -46,6 +48,7 @@ import {
   type SavedMission,
   type SavedTower,
   type TargetPriority,
+  type ThreatKind,
   type TowerId,
 } from './types.ts';
 
@@ -487,6 +490,42 @@ export function saveTutorialDone(done: boolean, storage?: StorageLike): void {
   }
 }
 
+export function loadSeenThreats(storage?: StorageLike): Set<ThreatKind> {
+  const store = resolveStorage(storage);
+  const out = new Set<ThreatKind>();
+  if (!store) return out;
+  try {
+    const raw = store.getItem(SEEN_THREATS_KEY);
+    if (!raw) return out;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return out;
+    for (const item of parsed) {
+      if (isThreatKind(item)) out.add(item);
+    }
+  } catch (_err) {
+    // Ignore corrupt local JSON
+  }
+  return out;
+}
+
+export function saveSeenThreats(seen: ReadonlySet<ThreatKind>, storage?: StorageLike): void {
+  const store = resolveStorage(storage);
+  if (!store) return;
+  try {
+    if (seen.size === 0) store.removeItem(SEEN_THREATS_KEY);
+    else store.setItem(SEEN_THREATS_KEY, JSON.stringify(Array.from(seen)));
+  } catch (_err) {
+    // Ignore quota errors
+  }
+}
+
+export function markThreatSeen(kind: ThreatKind, storage?: StorageLike): Set<ThreatKind> {
+  const seen = loadSeenThreats(storage);
+  seen.add(kind);
+  saveSeenThreats(seen, storage);
+  return seen;
+}
+
 export function resetAllProgress(storage?: StorageLike): void {
   const store = resolveStorage(storage);
   if (!store) return;
@@ -497,6 +536,7 @@ export function resetAllProgress(storage?: StorageLike): void {
     store.removeItem(LEGACY_MISSION_SAVE_KEY);
     store.removeItem(TUTORIAL_DONE_KEY);
     store.removeItem(PREFERRED_MODE_KEY);
+    store.removeItem(SEEN_THREATS_KEY);
   } catch (_err) {
     // Ignore
   }

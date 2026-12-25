@@ -24,8 +24,6 @@ import {
   applyFreezeToEnemy,
   applyFusion,
   applySlowToEnemy,
-  BOSS_PHASE2_ESCORT_COUNT,
-  BOSS_PHASE2_SURGE_MUL,
   ENEMY_BASE_STATS,
   buildWaveQueue,
   buyClassicTower,
@@ -33,7 +31,6 @@ import {
   canAutoStartWave,
   canCallWaveEarly,
   canTargetEnemy,
-  computeDirectDamage,
   computeEarlyWaveBonus,
   computeWaveClearGold,
   EMP_BASE_DMG,
@@ -57,7 +54,6 @@ import {
   nextGameSpeed,
   nextTargetPriority,
   recordTowerDamage,
-  triggerBossPhase2IfReady,
   undoLastDraftPod,
   isAirWave,
   type NextWavePreview,
@@ -65,6 +61,7 @@ import {
 import {
   createClassicSplitChildParams,
   createGridForClassicMap,
+  findNearestClassicPathWaypoint,
   getClassicBuildPad,
   getClassicEnemyExitDistance,
   getClassicMapByParam,
@@ -91,6 +88,18 @@ import {
   rollDirectiveChoices,
   shouldOfferDirective,
 } from './directives.ts';
+import {
+  MAX_DEATH_SPAWN_ENEMIES,
+  MAX_SPAWNED_MINIONS,
+  SPLITTER_CHILD_SPEED_MUL,
+  applyShieldedDamage,
+  evaluateBossPhaseTransition,
+  getBossEnrageSpeedMul,
+  isBossKind,
+  pickFirstUnseenThreat,
+  stepBossPeriodicAbility,
+  stepEnemyShield,
+} from './enemies.ts';
 import { SECTORS, createGridForSector } from './levels.ts';
 import { initLang, onLangChange, t as tr, toggleLang, towerShort, type TKey } from './i18n.ts';
 import {
@@ -101,7 +110,13 @@ import {
   getSpentStars,
   type LabBonuses,
 } from './meta.ts';
-import { checkPlacement, computeDistanceField, getEnemyExitDistance, reconstructPath } from './pathfinding.ts';
+import {
+  checkPlacement,
+  computeDistanceField,
+  findNearestWalkableMazeCell,
+  getEnemyExitDistance,
+  reconstructPath,
+} from './pathfinding.ts';
 import {
   getClassicMapLockStatus,
   getDifficultyLockStatus,
@@ -117,7 +132,9 @@ import {
   loadAutoWavePref,
   loadDifficultyPref,
   loadPreferredMode,
+  loadSeenThreats,
   loadTutorialDone,
+  markThreatSeen,
   saveAbilityLoadout,
   saveAutoWavePref,
   saveDifficultyPref,
@@ -164,6 +181,7 @@ import {
   type LabPerkId,
   type Particle,
   type SavedMission,
+  type ThreatKind,
   type Tower,
   type TowerId,
   type TowerStats,
@@ -438,13 +456,40 @@ export function bootGame(): void {
     animTime: 0,
     reviveUsed: false,
     directiveRerollUsed: false,
+    activeThreatBanner: null,
   };
 
   let nextEnemyId = 1;
   let pendingSpawns: Enemy[] | null = null;
   let tutorialSawStep3 = false;
+  let seenThreats: Set<ThreatKind> = loadSeenThreats();
+  let lastThreatKey = '';
   const contractToastQueue: ContractId[] = [];
   let contractToastTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function refreshThreatBanner(force = false): void {
+    if (
+      state.screen !== 'playing' ||
+      state.phase === 'WAVE_COMBAT'
+    ) {
+      state.activeThreatBanner = null;
+      lastThreatKey = '';
+      return;
+    }
+    const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
+    const key = `${state.mode}:${effectiveId}:${state.wave}:${state.difficulty}:${state.dailyDate ?? ''}:${seenThreats.size}`;
+    if (!force && key === lastThreatKey) return;
+    lastThreatKey = key;
+    const q = buildWaveQueue(state.wave, effectiveId, state.difficulty, state.mode, state.dailyDate);
+    state.activeThreatBanner = pickFirstUnseenThreat(q, seenThreats);
+  }
+
+  function dismissActiveThreatBanner(): void {
+    if (!state.activeThreatBanner) return;
+    seenThreats = markThreatSeen(state.activeThreatBanner);
+    state.activeThreatBanner = null;
+    lastThreatKey = '';
+  }
 
   function refreshSectorScreen(
     campaignOverride?: ReturnType<typeof progress.loadCampaign>,
@@ -691,6 +736,7 @@ export function bootGame(): void {
   }
 
   function updateUI(): void {
+    refreshThreatBanner();
     updateHUD(dom, state, getLabBonuses());
     if (getTutorialStep(state) === 3) {
       tutorialSawStep3 = true;
@@ -1439,7 +1485,7 @@ export function bootGame(): void {
         const e = state.enemies[i];
         if (e.dead) continue;
         const froze = applyFreezeToEnemy(e, EMP_FREEZE_SEC + dirMods.empFreezeBonusSec);
-        if (!froze && e.kind === 'boss') {
+        if (!froze && isBossKind(e.kind)) {
           spawnFloatingText(e.x, e.y - 0.52, tr('float.resist'), '#7dd3fc');
         }
         damageEnemy(e, EMP_BASE_DMG + state.wave * EMP_WAVE_DMG_STEP, '#38bdf8');
@@ -1593,9 +1639,10 @@ export function bootGame(): void {
     state.gold += bonus;
     state.earlyCalls += 1;
     if (state.mode !== 'classic' && sec.id === 0) saveEndlessProgress(state.wave);
+    dismissActiveThreatBanner();
     state.wave += 1;
     state.spawnQueue.push(
-      ...buildWaveQueue(state.wave, effectiveId, state.difficulty, state.mode)
+      ...buildWaveQueue(state.wave, effectiveId, state.difficulty, state.mode, state.dailyDate)
     );
     if (state.spawnTimer <= 0) state.spawnTimer = 0.25;
     const isBoss = sec.id !== 0 ? state.wave === sec.totalWaves : state.wave % 5 === 0;
@@ -1614,6 +1661,7 @@ export function bootGame(): void {
     if (state.mode !== 'classic' && state.sectorId === 1 && !state.tutorialDone && tutorialSawStep3) {
       completeTutorial();
     }
+    dismissActiveThreatBanner();
     const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
     state.autoWaveTimer = 0;
     state.autoWaveCancelled = false;
@@ -1621,7 +1669,7 @@ export function bootGame(): void {
     state.previewCell = null;
     state.classicPreviewTower = null;
     classicSpawnCounter = 0;
-    state.spawnQueue = buildWaveQueue(state.wave, effectiveId, state.difficulty, state.mode);
+    state.spawnQueue = buildWaveQueue(state.wave, effectiveId, state.difficulty, state.mode, state.dailyDate);
     state.spawnTimer = 0.25;
     const sec = getActiveSectorConfig();
     const isBoss = sec.id !== 0 ? state.wave === sec.totalWaves : state.wave % 5 === 0;
@@ -1798,25 +1846,102 @@ export function bootGame(): void {
       heal: spec.heal ?? 0,
       splits: spec.splits ?? 0,
       splitHp: spec.splitHp ?? 0,
+      armorHp: spec.armorHp ? Math.round(spec.armorHp * getWaveMutator(state.wave).hpMul) : 0,
+      maxArmorHp: spec.armorHp ? Math.round(spec.armorHp * getWaveMutator(state.wave).hpMul) : 0,
+      strippedSpeedMul: spec.strippedSpeedMul,
+      armorLayer: spec.armorLayers,
+      shield: spec.shield ? Math.round(spec.shield * getWaveMutator(state.wave).hpMul) : 0,
+      maxShield: spec.shield ? Math.round(spec.shield * getWaveMutator(state.wave).hpMul) : 0,
+      shieldDelayTimer: 0,
+      shieldRegenDelay: spec.shieldRegenDelay ?? 0,
+      shieldRegenRate: spec.shieldRegenRate ?? 0,
+      dropCount: spec.dropCount ?? 0,
+      dropHp: spec.dropHp ?? 0,
+      visualVariant: spec.visualVariant,
       phase2Triggered: false,
+      phase3Triggered: false,
       enrageTimer: 0,
     };
-    if (spec.kind === 'boss') {
+    if (isBossKind(spec.kind)) {
       haptic('warning');
     }
     if (pendingSpawns) pendingSpawns.push(enemy);
     else state.enemies.push(enemy);
   }
 
-  function checkBossPhase2(enemy: Enemy): void {
-    const stunned = triggerBossPhase2IfReady(enemy, state.towers);
-    if (!stunned) return;
+  function spawnCarapaceShards(x: number, y: number, color = '#cbd5e1'): void {
+    state.effects.push({
+      type: 'ring',
+      x,
+      y,
+      maxRadius: 0.9,
+      color,
+      life: 0.32,
+      maxLife: 0.32,
+    });
+    spawnParticles(x, y, color, 14, 3.2);
+  }
+
+  function spawnGroundTroopers(
+    origin: Enemy,
+    count: number,
+    hp: number,
+    reward: number,
+    speedMul = 1.0,
+    asDropling = false
+  ): void {
+    const aliveNow = state.enemies.filter((e) => !e.dead).length + (pendingSpawns?.length ?? 0);
+    const allowed = Math.max(0, Math.min(count, MAX_DEATH_SPAWN_ENEMIES - aliveNow));
+    if (allowed <= 0) return;
+
+    const base = ENEMY_BASE_STATS.fast;
+    const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
+    const speedScale = getSectorSpeedScale(effectiveId, state.difficulty, state.mode);
+    const classicMap = state.mode === 'classic' ? getClassicMapConfig(state.classicSectorId) : null;
+
+    for (let k = 0; k < allowed; k++) {
+      const jitter = (k - (allowed - 1) / 2) * 0.2;
+      let at: { x: number; y: number; heading: number; pathIndex?: number; waypointIndex?: number };
+      if (classicMap) {
+        const snap = findNearestClassicPathWaypoint(origin.x, origin.y, classicMap, origin.pathIndex);
+        at = {
+          x: Math.max(0.3, Math.min(COLS - 0.3, snap.x + Math.cos(snap.heading + Math.PI / 2) * jitter)),
+          y: Math.max(0.3, Math.min(ROWS - 0.3, snap.y + Math.sin(snap.heading + Math.PI / 2) * jitter)),
+          heading: snap.heading,
+          pathIndex: snap.pathIndex,
+          waypointIndex: snap.waypointIndex,
+        };
+      } else {
+        const cellPt = findNearestWalkableMazeCell(origin.x, origin.y, state.distField);
+        at = {
+          x: Math.max(0.3, Math.min(COLS - 0.3, cellPt.c + 0.5 + Math.cos(origin.heading + Math.PI / 2) * jitter)),
+          y: Math.max(0.3, Math.min(ROWS - 0.3, cellPt.r + 0.5 + Math.sin(origin.heading + Math.PI / 2) * jitter)),
+          heading: origin.heading,
+        };
+      }
+      spawnEnemy(
+        {
+          kind: 'swarm',
+          hp: Math.max(10, Math.round(hp)),
+          speed: +(base.speed * speedScale * speedMul).toFixed(2),
+          reward,
+          lifeCost: 1,
+          radius: 0.22,
+          interval: 0,
+          visualVariant: asDropling ? 'dropling' : undefined,
+        },
+        at
+      );
+    }
+  }
+
+  function renderEmpPulseEffect(enemy: Enemy, stunned: Tower[], radius: number): void {
     state.effects.push({
       type: 'ring',
       x: enemy.x,
       y: enemy.y,
-      maxRadius: 2.8,
-      color: '#ef4444',
+      maxRadius: radius,
+      color: '#38bdf8',
       life: 0.45,
       maxLife: 0.45,
     });
@@ -1827,47 +1952,105 @@ export function bootGame(): void {
           { x: enemy.x, y: enemy.y },
           { x: tw.c + 0.5, y: tw.r + 0.5 },
         ],
-        color: '#f87171',
+        color: '#38bdf8',
         life: 0.35,
         maxLife: 0.35,
       });
       spawnFloatingText(tw.c + 0.5, tw.r + 0.1, tr('float.offline'), '#f87171');
-      spawnParticles(tw.c + 0.5, tw.r + 0.5, '#f87171', 8, 2.2);
+      spawnParticles(tw.c + 0.5, tw.r + 0.5, '#38bdf8', 8, 2.2);
     }
-    triggerScreenShake(3.8, 0.28);
-    haptic('warning');
-    audio.sfxBossPhase2();
-    spawnFloatingText(enemy.x, enemy.y - 0.55, tr('float.bossPhase2'), '#ef4444');
-    const baseSwarm = ENEMY_BASE_STATS.swarm;
+    spawnFloatingText(enemy.x, enemy.y - 0.6, tr('float.empPulse'), '#38bdf8');
+  }
+
+  function checkBossPhase2(enemy: Enemy): void {
+    const action = evaluateBossPhaseTransition(enemy, state.towers);
+    if (!action) return;
+
+    if (action.armorShattered) {
+      spawnCarapaceShards(enemy.x, enemy.y, '#f59e0b');
+      spawnFloatingText(enemy.x, enemy.y - 0.42, tr('float.armorBreak'), '#fde68a');
+    }
+    if (action.shieldGranted > 0) {
+      state.effects.push({
+        type: 'ring',
+        x: enemy.x,
+        y: enemy.y,
+        maxRadius: 1.5,
+        color: '#38bdf8',
+        life: 0.4,
+        maxLife: 0.4,
+      });
+    }
+    if (action.empRadius > 0) {
+      renderEmpPulseEffect(enemy, action.stunnedTowers, action.empRadius);
+    } else {
+      state.effects.push({
+        type: 'ring',
+        x: enemy.x,
+        y: enemy.y,
+        maxRadius: 2.6,
+        color: '#ef4444',
+        life: 0.45,
+        maxLife: 0.45,
+      });
+    }
+
     const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
     const hpScale = getHpScale(state.wave, effectiveId, state.difficulty, state.mode);
     const speedScale = getSectorSpeedScale(effectiveId, state.difficulty, state.mode);
-    for (let k = 0; k < BOSS_PHASE2_ESCORT_COUNT; k++) {
-      const jitter = (k - (BOSS_PHASE2_ESCORT_COUNT - 1) / 2) * 0.24;
-      spawnEnemy(
-        {
-          kind: 'swarm',
-          hp: Math.max(10, Math.round(baseSwarm.hp * hpScale)),
-          speed: +(baseSwarm.speed * speedScale * 1.15).toFixed(2),
-          reward: Math.max(1, Math.round(baseSwarm.reward * 0.6)),
-          lifeCost: baseSwarm.lifeCost,
-          radius: baseSwarm.radius,
-          interval: 0,
-        },
-        {
-          x: Math.max(0.3, Math.min(COLS - 0.3, enemy.x + Math.cos(enemy.heading + Math.PI / 2) * jitter)),
-          y: Math.max(0.3, Math.min(ROWS - 0.3, enemy.y + Math.sin(enemy.heading + Math.PI / 2) * jitter)),
-          heading: enemy.heading,
-          pathIndex: enemy.pathIndex,
-          waypointIndex: enemy.waypointIndex,
-        }
+
+    if (action.spawnAirDrones > 0) {
+      const aliveNow = state.enemies.filter((e) => !e.dead).length + (pendingSpawns?.length ?? 0);
+      const count = Math.max(0, Math.min(action.spawnAirDrones, MAX_SPAWNED_MINIONS - aliveNow));
+      const baseWasp = ENEMY_BASE_STATS.wasp;
+      for (let k = 0; k < count; k++) {
+        const jitter = (k - (count - 1) / 2) * 0.28;
+        spawnEnemy(
+          {
+            kind: 'wasp',
+            hp: Math.max(12, Math.round(baseWasp.hp * hpScale * 0.85)),
+            speed: +(baseWasp.speed * speedScale * 1.05).toFixed(2),
+            reward: 2,
+            lifeCost: 1,
+            radius: baseWasp.radius,
+            interval: 0,
+            flying: true,
+          },
+          {
+            x: Math.max(0.3, Math.min(COLS - 0.3, enemy.x + jitter)),
+            y: Math.max(0.3, Math.min(ROWS - 0.3, enemy.y)),
+            heading: enemy.heading,
+            pathIndex: enemy.pathIndex,
+            waypointIndex: enemy.waypointIndex,
+          }
+        );
+      }
+      if (count > 0) {
+        spawnFloatingText(enemy.x, enemy.y - 0.68, tr('float.drones', { n: count }), '#38bdf8');
+      }
+    }
+
+    if (action.dropTroopers > 0) {
+      const baseFast = ENEMY_BASE_STATS.fast;
+      spawnGroundTroopers(enemy, action.dropTroopers, baseFast.hp * hpScale * 0.9, 2, 0.95, true);
+      spawnFloatingText(
+        enemy.x,
+        enemy.y - 0.68,
+        tr('float.troopsDropped', { n: action.dropTroopers }),
+        '#fbbf24'
       );
     }
+
+    triggerScreenShake(action.stage === 3 ? 4.8 : 3.8, 0.28);
+    haptic('warning');
+    audio.sfxBossPhase2();
+    spawnFloatingText(enemy.x, enemy.y - 0.55, tr('float.bossPhase2'), '#ef4444');
   }
 
   /** Single place that handles every enemy death caused by damage (direct hit or burn). */
   function killEnemy(enemy: Enemy, particleColor: string, textYOffset: number): void {
     const dirMods = getDirectiveMods();
+    const isBoss = isBossKind(enemy.kind);
     enemy.dead = true;
     state.gold += enemy.reward;
     state.kills += 1;
@@ -1880,7 +2063,7 @@ export function bootGame(): void {
         '#fde047'
       );
     }
-    if (enemy.kind === 'boss') {
+    if (isBoss) {
       triggerScreenShake(4.2, 0.3);
       if (dirMods.bossHealLives > 0 && state.lives < state.maxLives) {
         state.lives = Math.min(state.maxLives, state.lives + dirMods.bossHealLives);
@@ -1893,42 +2076,61 @@ export function bootGame(): void {
         );
       }
     }
-    spawnParticles(enemy.x, enemy.y, particleColor, enemy.kind === 'boss' ? 28 : 10, 2.8);
-    audio.sfxEnemyDie(enemy.kind === 'boss' || enemy.kind === 'juggernaut' || enemy.kind === 'drake');
+    spawnParticles(enemy.x, enemy.y, particleColor, isBoss ? 28 : 10, 2.8);
+    audio.sfxEnemyDie(isBoss || enemy.kind === 'juggernaut' || enemy.kind === 'drake' || enemy.kind === 'drop_carrier');
     spawnFloatingText(enemy.x, enemy.y - textYOffset, `+${enemy.reward}${tr('unit.gold')}`, '#fbbf24');
+
+    if (enemy.dropCount > 0) {
+      state.effects.push({
+        type: 'ring',
+        x: enemy.x,
+        y: enemy.y,
+        maxRadius: 1.15,
+        color: '#fbbf24',
+        life: 0.36,
+        maxLife: 0.36,
+      });
+      spawnGroundTroopers(enemy, enemy.dropCount, enemy.dropHp, 2, 0.92, true);
+      spawnFloatingText(enemy.x, enemy.y - 0.22, tr('float.troopsDropped', { n: enemy.dropCount }), '#fde047');
+    }
+
     if (enemy.splits > 0) {
-      const base = ENEMY_BASE_STATS.swarm;
+      const aliveNow = state.enemies.filter((e) => !e.dead).length + (pendingSpawns?.length ?? 0);
+      const count = Math.max(0, Math.min(enemy.splits, MAX_DEATH_SPAWN_ENEMIES - aliveNow));
+      const baseFast = ENEMY_BASE_STATS.fast;
       const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
       const speedScale = getSectorSpeedScale(effectiveId, state.difficulty, state.mode);
-      for (let k = 0; k < enemy.splits; k++) {
+      for (let k = 0; k < count; k++) {
         const at =
           state.mode === 'classic'
-            ? createClassicSplitChildParams(enemy, k, enemy.splits)
+            ? createClassicSplitChildParams(enemy, k, count)
             : {
                 x:
                   enemy.x +
                   Math.cos(enemy.heading + Math.PI / 2) *
-                    ((k - (enemy.splits - 1) / 2) * 0.18),
+                    ((k - (count - 1) / 2) * 0.18),
                 y:
                   enemy.y +
                   Math.sin(enemy.heading + Math.PI / 2) *
-                    ((k - (enemy.splits - 1) / 2) * 0.18),
+                    ((k - (count - 1) / 2) * 0.18),
                 heading: enemy.heading,
               };
         spawnEnemy(
           {
             kind: 'swarm',
             hp: enemy.splitHp,
-            speed: +(base.speed * speedScale).toFixed(2),
+            speed: +(baseFast.speed * SPLITTER_CHILD_SPEED_MUL * speedScale).toFixed(2),
             reward: 1,
-            lifeCost: base.lifeCost,
-            radius: base.radius,
+            lifeCost: 1,
+            radius: ENEMY_BASE_STATS.swarm.radius,
             interval: 0,
           },
           at
         );
       }
-      spawnFloatingText(enemy.x, enemy.y - 0.2, tr('float.split'), '#c084fc');
+      if (count > 0) {
+        spawnFloatingText(enemy.x, enemy.y - 0.2, tr('float.split'), '#c084fc');
+      }
     }
     updateUI();
   }
@@ -1943,19 +2145,28 @@ export function bootGame(): void {
     if (enemy.flying && dirMods.airDamageMul > 1) {
       effDmg *= dirMods.airDamageMul;
     }
-    const prevHp = Math.max(0, enemy.hp);
-    const actual = computeDirectDamage(effDmg, enemy.armor, enemy.armorPct);
-    const dealt = Math.min(prevHp, actual);
-    enemy.hp -= actual;
+    const res = applyShieldedDamage(enemy, effDmg, false);
     enemy.hitFlash = 0.08;
-    const killed = enemy.hp <= 0;
-    state.totalDamageDealt += dealt;
+    state.totalDamageDealt += res.totalDealt;
     if (sourceTower) {
-      recordTowerDamage(sourceTower, dealt, killed);
+      recordTowerDamage(sourceTower, res.totalDealt, res.killed);
     }
-    const armored = enemy.armor > 0 || enemy.armorPct > 0;
-    spawnFloatingText(enemy.x, enemy.y - 0.22, `-${actual}`, armored ? '#94a3b8' : color || '#f8fafc');
-    if (killed) killEnemy(enemy, '#84cc16', 0.45);
+    if (res.shieldBroken) {
+      spawnCarapaceShards(enemy.x, enemy.y, '#38bdf8');
+      spawnFloatingText(enemy.x, enemy.y - 0.44, tr('float.shieldBreak'), '#7dd3fc');
+    }
+    if (res.armorShattered) {
+      spawnCarapaceShards(enemy.x, enemy.y, '#cbd5e1');
+      triggerScreenShake(2.1, 0.14);
+      spawnFloatingText(enemy.x, enemy.y - 0.44, tr('float.armorBreak'), '#fde68a');
+    }
+    const shownColor = res.shieldDealt > 0 && res.hpDealt === 0
+      ? '#38bdf8'
+      : res.armorDealt > 0 || enemy.armor > 0 || enemy.armorPct > 0
+        ? '#94a3b8'
+        : color || '#f8fafc';
+    spawnFloatingText(enemy.x, enemy.y - 0.22, `-${Math.round(res.totalDealt)}`, shownColor);
+    if (res.killed) killEnemy(enemy, '#84cc16', 0.45);
     else checkBossPhase2(enemy);
   }
 
@@ -1968,7 +2179,7 @@ export function bootGame(): void {
       const froze = applyFreezeToEnemy(target, 0.85);
       if (froze) {
         spawnFloatingText(target.x, target.y - 0.35, tr('float.stun'), '#38bdf8');
-      } else if (target.kind === 'boss') {
+      } else if (isBossKind(target.kind)) {
         spawnFloatingText(target.x, target.y - 0.45, tr('float.resist'), '#7dd3fc');
       }
     }
@@ -2245,7 +2456,6 @@ export function bootGame(): void {
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - simDt);
 
       if (e.burnTimer > 0) {
-        const prevHp = Math.max(0, e.hp);
         let burnDmg = e.burnDps * simDt;
         if ((e.slowTimer > 0 || e.freezeTimer > 0) && dirMods.cryoShatterMul > 1) {
           burnDmg *= dirMods.cryoShatterMul;
@@ -2253,19 +2463,43 @@ export function bootGame(): void {
         if (e.flying && dirMods.airDamageMul > 1) {
           burnDmg *= dirMods.airDamageMul;
         }
-        const dealt = Math.min(prevHp, burnDmg);
         e.burnTimer -= simDt;
-        e.hp -= burnDmg;
-        const killed = e.hp <= 0;
-        state.totalDamageDealt += dealt;
+        const res = applyShieldedDamage(e, burnDmg, true);
+        state.totalDamageDealt += res.totalDealt;
         if (e.burnSource) {
-          recordTowerDamage(e.burnSource, dealt, killed);
+          recordTowerDamage(e.burnSource, res.totalDealt, res.killed);
         }
-        if (killed) {
+        if (res.shieldBroken) {
+          spawnCarapaceShards(e.x, e.y, '#38bdf8');
+          spawnFloatingText(e.x, e.y - 0.44, tr('float.shieldBreak'), '#7dd3fc');
+        }
+        if (res.killed) {
           killEnemy(e, '#f97316', 0.35);
           continue;
         }
         checkBossPhase2(e);
+      }
+
+      stepEnemyShield(e, simDt);
+
+      const periodic = stepBossPeriodicAbility(e, simDt, state.towers);
+      if (periodic) {
+        if (periodic.spawnSwarmlings > 0) {
+          const aliveNow = state.enemies.filter((x) => !x.dead).length + (pendingSpawns?.length ?? 0);
+          const count = Math.max(0, Math.min(periodic.spawnSwarmlings, MAX_SPAWNED_MINIONS - aliveNow));
+          if (count > 0) {
+            const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
+            const hpScale = getHpScale(state.wave, effectiveId, state.difficulty, state.mode);
+            spawnGroundTroopers(e, count, ENEMY_BASE_STATS.swarm.hp * hpScale, 1, 0.9, false);
+          }
+        }
+        if (periodic.empRadius > 0) {
+          renderEmpPulseEffect(e, periodic.stunnedTowers, periodic.empRadius);
+          if (periodic.stunnedTowers.length > 0) {
+            triggerScreenShake(2.6, 0.18);
+            haptic('warning');
+          }
+        }
       }
 
       if ((e.enrageTimer ?? 0) > 0) {
@@ -2296,7 +2530,7 @@ export function bootGame(): void {
         continue;
       }
 
-      const enrageMul = (e.enrageTimer ?? 0) > 0 ? BOSS_PHASE2_SURGE_MUL : 1;
+      const enrageMul = getBossEnrageSpeedMul(e);
       const effSpeed = e.speed * (1 - e.slowFactor) * enrageMul;
       let reachedExit = false;
       let exitX = EXIT.c + 0.5;
@@ -2724,6 +2958,12 @@ export function bootGame(): void {
     haptic('light');
     audio.sfxClick();
     completeTutorial();
+  });
+  dom.btnThreatDismiss.addEventListener('click', () => {
+    haptic('light');
+    audio.sfxClick();
+    dismissActiveThreatBanner();
+    updateUI();
   });
   dom.btnVictoryShare.addEventListener('click', () => {
     handleShareResult(true);
@@ -3300,6 +3540,9 @@ export function bootGame(): void {
       return;
     }
     progress.resetAll();
+    seenThreats = new Set();
+    lastThreatKey = '';
+    state.activeThreatBanner = null;
     state.tutorialDone = false;
     tutorialSawStep3 = false;
     unseenContractsCount = 0;

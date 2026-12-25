@@ -136,6 +136,14 @@
           <!-- 3. Main Tactical Grid -->
           <main id="canvas-wrap">
             <canvas id="game-canvas" data-testid="game-canvas" aria-label="Outpost Tactical Grid" data-i18n-aria="canvas.aria"></canvas>
+            <div id="threat-banner" class="threat-banner" role="status" aria-live="polite" style="display: none;">
+              <div id="threat-sprite" class="threat-sprite" aria-hidden="true"></div>
+              <div class="threat-meta">
+                <div id="threat-title" class="threat-title"></div>
+                <div id="threat-desc" class="threat-desc"></div>
+              </div>
+              <button id="btn-threat-dismiss" type="button" class="threat-dismiss-btn" aria-label="Dismiss threat alert" data-i18n-aria="threat.dismiss">×</button>
+            </div>
           </main>
 
           <!-- 4. Bottom Command Dock -->

@@ -28,15 +28,18 @@ import {
 } from './config.ts';
 import {
   buildCodexAbilityEntries,
+  buildCodexBossEntries,
   buildCodexDirectiveEntries,
   buildCodexEnemyEntries,
   buildCodexTowerEntries,
-  getCodexBossIntel,
+  getCodexBossResist,
   getCodexDirectiveSchedule,
   getCodexMechanicsData,
   type CodexDamageTrait,
   type CodexTab,
 } from './codex.ts';
+import { getBossKindForLevel } from './enemies.ts';
+import { ENEMY_SPRITE_FRAMES, getEnemySpriteUrl } from './sprites.ts';
 import {
   CLASSIC_MAPS,
   getClassicBuildPad,
@@ -158,6 +161,12 @@ export interface GameDOM {
   tutorialStepPill: HTMLElement;
   tutorialText: HTMLElement;
   btnTutorialSkip: HTMLButtonElement;
+
+  threatBanner: HTMLElement;
+  threatSprite: HTMLElement;
+  threatTitle: HTMLElement;
+  threatDesc: HTMLElement;
+  btnThreatDismiss: HTMLButtonElement;
 
   inspectorSlotMobile: HTMLElement;
   inspectorSlotDesktop: HTMLElement;
@@ -373,6 +382,12 @@ export function queryGameDOM(): GameDOM {
     tutorialStepPill: byId('tutorial-step-pill'),
     tutorialText: byId('tutorial-text'),
     btnTutorialSkip: byId<HTMLButtonElement>('btn-tutorial-skip'),
+
+    threatBanner: byId('threat-banner'),
+    threatSprite: byId('threat-sprite'),
+    threatTitle: byId('threat-title'),
+    threatDesc: byId('threat-desc'),
+    btnThreatDismiss: byId<HTMLButtonElement>('btn-threat-dismiss'),
 
     inspectorSlotMobile: byId('inspector-slot-mobile'),
     inspectorSlotDesktop: byId('inspector-slot-desktop'),
@@ -1016,10 +1031,22 @@ export function renderCodexModal(dom: GameDOM, tab: CodexTab): void {
     for (const en of enemies) {
       const name = enemyName(en.kind);
       const modeBadge = `<span class="target-badge ${en.flying ? 'air' : 'ground'}">${en.flying ? t('codex.flying') : t('codex.ground')}</span>`;
-      const unlockBadge = en.unlockWave
-        ? `<span class="codex-pill is-wave">${t('codex.unlock', { n: en.unlockWave })}</span>`
-        : '';
       const traitPills: string[] = [];
+      if (en.traits.armorHpPct > 0) {
+        traitPills.push(`<span class="codex-pill is-shell">${t('codex.xeno.shell', { pct: en.traits.armorHpPct })}</span>`);
+      }
+      if (en.traits.strippedSpeedPct > 0) {
+        traitPills.push(`<span class="codex-pill is-aoe">${t('codex.xeno.breakSpd', { pct: en.traits.strippedSpeedPct })}</span>`);
+      }
+      if (en.traits.shieldPct > 0) {
+        traitPills.push(`<span class="codex-pill is-shield">${t('codex.xeno.shield', { pct: en.traits.shieldPct })}</span>`);
+      }
+      if (en.traits.shieldRegenDelaySec > 0) {
+        traitPills.push(`<span class="codex-pill is-shield">${t('codex.xeno.shieldRegen', { sec: en.traits.shieldRegenDelaySec })}</span>`);
+      }
+      if (en.traits.dropMax > 0) {
+        traitPills.push(`<span class="codex-pill is-drop">${t('codex.xeno.drops', { min: en.traits.dropMin, max: en.traits.dropMax })}</span>`);
+      }
       if (en.traits.armorPct > 0) {
         traitPills.push(`<span class="codex-pill is-armor">${t('codex.xeno.armorPct', { pct: en.traits.armorPct })}</span>`);
       }
@@ -1035,7 +1062,11 @@ export function renderCodexModal(dom: GameDOM, tab: CodexTab): void {
       if (en.traits.splits > 0) {
         traitPills.push(`<span class="codex-pill is-split">${t('codex.xeno.split', { n: en.traits.splits })}</span>`);
       }
-      if (unlockBadge) traitPills.push(unlockBadge);
+      if (en.introBand) {
+        traitPills.push(`<span class="codex-pill is-band">${en.introBand}</span>`);
+      } else if (en.unlockWave) {
+        traitPills.push(`<span class="codex-pill is-wave">${t('codex.unlock', { n: en.unlockWave })}</span>`);
+      }
 
       html += `
         <article class="codex-card codex-enemy-card${en.flying ? ' is-flying' : ''}">
@@ -1057,39 +1088,114 @@ export function renderCodexModal(dom: GameDOM, tab: CodexTab): void {
       `;
     }
 
-    const boss = getCodexBossIntel();
-    const bossName = enemyName(boss.kind);
-    html += `<div class="codex-section-head"><span>${t('codex.sec.bossIntel')}</span></div>`;
+    const resist = getCodexBossResist();
+    const bosses = buildCodexBossEntries();
+    html += `<div class="codex-section-head"><span>${t('codex.sec.bossIntel')}</span><span class="codex-section-count">${bosses.length}</span></div>`;
     html += `
-      <article class="codex-card codex-boss-card">
-        <div class="codex-card-top">
-          ${codexSpriteHtml(boss.spriteUrl, boss.spriteFrames, bossName, 'is-boss')}
-          <div class="codex-item-meta">
-            <div class="codex-item-title">${bossName} <span class="target-badge boss">${t('codex.boss.badge')}</span></div>
-            <div class="codex-stats-row">
-              <span class="codex-stat">HP ${boss.hp}</span>
-              <span class="codex-stat">${t('unit.spd')} ${boss.speed}</span>
-              <span class="codex-stat">+${boss.reward}${g}</span>
-              <span class="codex-stat is-danger">${t('codex.xeno.lifeCost', { n: boss.lifeCost })}</span>
+      <div class="codex-intro-banner">
+        <strong>${t('codex.boss.resistTitle')}:</strong> ${t('codex.boss.resistBody', { slow: resist.slowResistPct, fSlow: resist.freezeSlowPct, fDur: resist.freezeDurPct })}
+      </div>
+    `;
+    for (const boss of bosses) {
+      const bossName = enemyName(boss.kind);
+      const bossPills: string[] = [];
+      if (boss.armorPct > 0) {
+        bossPills.push(`<span class="codex-pill is-armor">${t('codex.xeno.armorPct', { pct: boss.armorPct })}</span>`);
+      }
+      if (boss.armorLayers > 0) {
+        bossPills.push(`<span class="codex-pill is-shell">${t('codex.boss.layers', { n: boss.armorLayers })}</span>`);
+      }
+      if (boss.initialShieldPct > 0) {
+        bossPills.push(`<span class="codex-pill is-shield">${t('codex.boss.initShield', { pct: boss.initialShieldPct })}</span>`);
+      }
+      const bullets: string[] = [];
+      if (boss.kind === 'boss_titan') {
+        bullets.push(
+          t('codex.boss.titanP2', {
+            hp: boss.phase2HpPct,
+            shield: boss.phase2ShieldPct,
+            dur: boss.phase2ShieldDurSec,
+            spd: boss.phase2SpeedPermPct,
+          })
+        );
+      } else if (boss.kind === 'boss_matriarch') {
+        bullets.push(
+          t('codex.boss.matriarchPeriodic', {
+            sec: boss.periodicIntervalSec,
+            count: boss.periodicSpawnCount,
+          })
+        );
+        bullets.push(
+          t('codex.boss.matriarchP2', {
+            hp: boss.phase2HpPct,
+            count: boss.phase2AirDrones,
+          })
+        );
+      } else if (boss.kind === 'boss_emp') {
+        bullets.push(
+          t('codex.boss.empPeriodic', {
+            sec: boss.periodicIntervalSec,
+            count: boss.empCount,
+            r: boss.empRadius,
+            stun: boss.empStunSec,
+          })
+        );
+        bullets.push(
+          t('codex.boss.empP2', {
+            hp: boss.phase2HpPct,
+            r: boss.phase2EmpRadius,
+            count: boss.phase2EmpCount,
+            stun: boss.phase2EmpStunSec,
+            sec: boss.phase2EmpIntervalSec,
+          })
+        );
+      } else if (boss.kind === 'boss_leviathan') {
+        bullets.push(
+          t('codex.boss.levP2', {
+            hp: boss.phase2HpPct,
+            arm: Math.round(boss.armorPct * 0.5),
+            drop: boss.phase2DropTroopers,
+            spd: boss.phase2SurgePct,
+          })
+        );
+        bullets.push(
+          t('codex.boss.levP3', {
+            hp: boss.phase3HpPct ?? 33,
+            drop: boss.phase3DropTroopers,
+            perm: boss.phase3SpeedPermPct,
+          })
+        );
+      }
+
+      html += `
+        <article class="codex-card codex-boss-card" style="--card-accent:${boss.accent};">
+          <div class="codex-card-top">
+            ${codexSpriteHtml(boss.spriteUrl, boss.spriteFrames, bossName, 'is-boss')}
+            <div class="codex-item-meta">
+              <div class="codex-item-title">
+                ${bossName}
+                <span class="target-badge boss">${t('codex.boss.badge')}</span>
+                <span class="codex-boss-zone">${t('codex.boss.rangeLabel', { classic: boss.classicRangeLabel, maze: boss.mazeRangeLabel })}</span>
+              </div>
+              <div class="codex-stats-row">
+                <span class="codex-stat">HP ${boss.hp}</span>
+                <span class="codex-stat">${t('unit.spd')} ${boss.speed}</span>
+                <span class="codex-stat">+${boss.reward}${g}</span>
+                <span class="codex-stat is-danger">${t('codex.xeno.lifeCost', { n: boss.lifeCost })}</span>
+              </div>
             </div>
           </div>
-        </div>
-        <div class="codex-item-desc">${enemyDesc(boss.kind)}</div>
-        <div class="codex-boss-section">
-          <div class="codex-boss-subhead">${t('codex.boss.resistTitle')}</div>
-          <div class="codex-item-desc">${t('codex.boss.resistBody', { slow: boss.slowResistPct, fSlow: boss.freezeSlowPct, fDur: boss.freezeDurPct })}</div>
-        </div>
-        <div class="codex-boss-section is-phase2">
-          <div class="codex-boss-subhead">${t('codex.boss.phase2Title', { hp: boss.phase2HpPct })}</div>
-          <ul class="codex-boss-list">
-            <li>${t('codex.boss.phase2Stun', { count: boss.phase2StunCount, sec: boss.phase2StunSec })}</li>
-            <li>${t('codex.boss.phase2Surge', { pct: boss.phase2SurgePct, sec: boss.phase2SurgeSec })}</li>
-            <li>${t('codex.boss.phase2Escort', { count: boss.phase2EscortCount })}</li>
-          </ul>
-        </div>
-        <div class="codex-boss-dual">${t('codex.boss.dualNote')}</div>
-      </article>
-    `;
+          ${bossPills.length ? `<div class="codex-pill-row">${bossPills.join('')}</div>` : ''}
+          <div class="codex-item-desc">${enemyDesc(boss.kind)}</div>
+          <div class="codex-boss-section is-phase2">
+            <ul class="codex-boss-list">
+              ${bullets.map((b) => `<li>${b}</li>`).join('')}
+            </ul>
+          </div>
+        </article>
+      `;
+    }
+    html += `<div class="codex-boss-dual">${t('codex.boss.dualNote')} ${t('codex.boss.dailyEndlessNote')}</div>`;
   } else if (tab === 'abilities') {
     const abilities = buildCodexAbilityEntries();
     html += `<div class="codex-intro-banner">${t('codex.abilities.intro')}</div>`;
@@ -1843,6 +1949,19 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     dom.tutorialBanner.style.display = 'none';
   }
 
+  const showThreat = tutStep === null && state.activeThreatBanner !== null && state.screen === 'playing';
+  if (showThreat && state.activeThreatBanner) {
+    const tk = state.activeThreatBanner;
+    const spUrl = getEnemySpriteUrl(tk);
+    dom.threatBanner.style.display = 'flex';
+    dom.threatSprite.style.backgroundImage = `url("${spUrl}")`;
+    dom.threatSprite.style.backgroundSize = `${ENEMY_SPRITE_FRAMES * 100}% 100%`;
+    dom.threatTitle.textContent = `${t('threat.badge')}: ${enemyName(tk)}`;
+    dom.threatDesc.textContent = enemyDesc(tk);
+  } else {
+    dom.threatBanner.style.display = 'none';
+  }
+
   if (state.directives.length > 0) {
     dom.btnDirectivesHud.style.display = 'inline-flex';
     dom.btnDirectivesHud.textContent = `◈ ${state.directives.length}`;
@@ -1900,8 +2019,9 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
   const previewPills: string[] = [];
   if (preview) {
     if (preview.isBoss) {
+      const bossTip = preview.bossKind ? enemyName(preview.bossKind) : t('preview.bossTip');
       previewPills.push(
-        `<span class="wave-pill boss" title="${t('preview.bossTip')}">${t(preview.doubleBoss ? 'preview.doubleBoss' : 'preview.boss')}</span>`
+        `<span class="wave-pill boss" title="${bossTip}">${t(preview.doubleBoss ? 'preview.doubleBoss' : 'preview.boss')}</span>`
       );
     }
     if (preview.hasAir) {
@@ -1945,7 +2065,10 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
   } else if (state.phase === 'WAVE_COMBAT') {
     const alive = aliveEnemies + state.spawnQueue.length;
     const isBoss = sec.id !== 0 ? state.wave === sec.totalWaves : state.wave % 5 === 0;
-    const badge = isBoss ? ` · ${t('phase.matriarch')}` : nextIsAir ? ` · ${t('phase.airWave')}` : nextIsMixedAir ? ` · ${t('phase.mixedAirWarn')}` : '';
+    const bossLabel = isBoss
+      ? enemyName(getBossKindForLevel(effectiveId, state.wave, state.mode, state.dailyDate)).toUpperCase()
+      : '';
+    const badge = isBoss ? ` · ${bossLabel}` : nextIsAir ? ` · ${t('phase.airWave')}` : nextIsMixedAir ? ` · ${t('phase.mixedAirWarn')}` : '';
     dom.phaseText.textContent = `${t('phase.wave', { n: state.wave })}${badge}`;
     dom.phaseSub.textContent = t('phase.left', { n: alive });
     if (nextIsAir || nextIsMixedAir) dom.phaseSub.classList.add('phase-air-warn');

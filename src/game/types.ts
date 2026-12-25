@@ -33,6 +33,7 @@ export const TUTORIAL_DONE_KEY = 'sector_zero_tutorial_v1';
 export const DIFFICULTY_KEY = 'sector_zero_difficulty_v1';
 export const ABILITY_LOADOUT_KEY = 'sector_zero_abilities_v1';
 export const PREFERRED_MODE_KEY = 'sector_zero_mode_v1';
+export const SEEN_THREATS_KEY = 'sector_zero_seen_threats_v1';
 export const AUTO_WAVE_DELAY_SEC = 1.2;
 export const MAX_SIM_STEP = 1 / 60;
 
@@ -134,6 +135,8 @@ export const CLASSIC_BUILD_ORDER: readonly BaseElement[] = [
   'plasma',
 ];
 
+export type BossKind = 'boss_titan' | 'boss_matriarch' | 'boss_emp' | 'boss_leviathan';
+
 export type EnemyKind =
   | 'normal'
   | 'swarm'
@@ -147,7 +150,25 @@ export type EnemyKind =
   | 'juggernaut'
   | 'wasp'
   | 'drake'
-  | 'boss';
+  | 'drop_carrier'
+  | 'shield_weaver'
+  | BossKind;
+
+export type EnemySpriteVariant =
+  | 'armored_stripped'
+  | 'dropling'
+  | 'boss_titan_stripped'
+  | 'boss_leviathan_p2'
+  | 'boss_leviathan_p3';
+
+export type EnemySpriteKey = EnemyKind | EnemySpriteVariant;
+
+export type ThreatKind =
+  | 'armored'
+  | 'drop_carrier'
+  | 'shield_weaver'
+  | 'splitter'
+  | BossKind;
 
 export type GameScreen = 'title' | 'sectors' | 'playing' | 'paused' | 'victory' | 'gameover';
 export type GamePhase = 'BUILD_DRAFT' | 'KEEP_SELECT' | 'BUILD_READY' | 'WAVE_COMBAT';
@@ -258,6 +279,24 @@ export interface EnemySpec {
   splits?: number;
   /** HP of each released swarmling. */
   splitHp?: number;
+  /** Breakable outer carapace shell HP (Armored Husk). */
+  armorHp?: number;
+  /** Speed multiplier once breakable carapace shatters. */
+  strippedSpeedMul?: number;
+  /** Number of visual armor layers (Titan = 1, Leviathan = 2). */
+  armorLayers?: number;
+  /** Energy shield HP (Shield Weaver, EMP Disruptor). */
+  shield?: number;
+  /** Seconds without damage before energy shield starts regenerating. */
+  shieldRegenDelay?: number;
+  /** Fraction of maxShield restored per second once delay elapses. */
+  shieldRegenRate?: number;
+  /** Number of ground Drop Troopers spawned on death (Drop Carrier). */
+  dropCount?: number;
+  /** HP of each deployed Drop Trooper. */
+  dropHp?: number;
+  /** Alternate sprite strip variant (e.g. dropling). */
+  visualVariant?: EnemySpriteVariant;
   /** Pre-assigned Classic TD path index matching pre-wave portal preview. */
   classicPathIndex?: number;
 }
@@ -289,8 +328,29 @@ export interface Enemy {
   heal: number;
   splits: number;
   splitHp: number;
+  armorHp: number;
+  maxArmorHp: number;
+  armorBroken?: boolean;
+  strippedSpeedMul?: number;
+  armorLayer?: number;
+  shield: number;
+  maxShield: number;
+  shieldDelayTimer: number;
+  shieldRegenDelay: number;
+  shieldRegenRate: number;
+  shieldExpireTimer?: number;
+  shieldFlash?: number;
+  dropCount: number;
+  dropHp: number;
+  bossAbilityTimer?: number;
+  empPulseCount?: number;
+  empPulseRadius?: number;
+  empPulseStunSec?: number;
+  empPulseInterval?: number;
   phase2Triggered?: boolean;
+  phase3Triggered?: boolean;
   enrageTimer?: number;
+  visualVariant?: EnemySpriteVariant;
   pathIndex?: number;
   waypointIndex?: number;
 }
@@ -523,4 +583,5 @@ export interface GameState {
   directiveRerollUsed: boolean;
   abilitiesUsed: number;
   classicEvolutionsCount: number;
+  activeThreatBanner: ThreatKind | null;
 }

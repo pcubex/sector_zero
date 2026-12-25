@@ -23,6 +23,7 @@ import {
   MISSION_SAVE_KEY,
   PREFERRED_MODE_KEY,
   ROWS,
+  SEEN_THREATS_KEY,
   SPAWN,
   TUTORIAL_DONE_KEY,
   type CampaignData,
@@ -31,29 +32,58 @@ import {
   type FusionId,
   type GridPoint,
   type SavedMission,
+  type ThreatKind,
   type Tower,
 } from './game/types.ts';
 import {
   CODEX_TABS,
   buildCodexAbilityEntries,
+  buildCodexBossEntries,
   buildCodexDirectiveEntries,
   buildCodexEnemyEntries,
   buildCodexTowerEntries,
-  getCodexBossIntel,
+  getCodexBossResist,
   getCodexDirectiveSchedule,
   getCodexMechanicsData,
   isCodexTab,
 } from './game/codex.ts';
 import {
+  ALL_ENEMY_VARIANT_KEYS,
   ENEMY_SPRITE_FRAMES,
   TOWER_SPRITE_FRAMES,
   getEnemySpriteFilename,
   getTowerSpriteFilename,
 } from './game/sprites.ts';
 import {
+  ARMORED_HUSK_ARMOR_PCT,
+  ARMORED_HUSK_FLAT_BLOCK,
+  ARMORED_HUSK_SHELL_RATIO,
+  ARMORED_HUSK_STRIPPED_SPEED_MUL,
+  BANDED_ELITE_SCHEDULE,
+  BOSS_DEFS,
+  BOSS_KINDS,
+  DROP_CARRIER_MAX_TROOPS,
+  DROP_CARRIER_MIN_TROOPS,
+  SHIELD_REGEN_DELAY_SEC,
+  SHIELD_REGEN_RATE,
+  SHIELD_WEAVER_SHIELD_RATIO,
+  SPLITTER_CHILD_COUNT,
+  THREAT_KINDS,
+  applyShieldedDamage,
+  evaluateBossPhaseTransition,
+  getBossEnrageSpeedMul,
+  getBossKindForLevel,
+  getProgressionBand,
+  isBossKind,
+  pickFirstUnseenThreat,
+  stepBossPeriodicAbility,
+  stepEnemyShield,
+} from './game/enemies.ts';
+import {
   CLASSIC_MAPS,
   createClassicSplitChildParams,
   createGridForClassicMap,
+  findNearestClassicPathWaypoint,
   getClassicEnemyExitDistance,
   getClassicMapByParam,
   getClassicMapConfig,
@@ -117,7 +147,9 @@ import {
   loadDifficultyPref,
   loadPreferredMode,
   loadSavedMission,
+  loadSeenThreats,
   loadTutorialDone,
+  markThreatSeen,
   mergeCampaignData,
   reconcileSavedMission,
   resetAllProgress,
@@ -252,6 +284,7 @@ import { TOWER_DEFS } from './game/config.ts';
 import {
   checkPlacement,
   computeDistanceField,
+  findNearestWalkableMazeCell,
   getEnemyExitDistance,
   reconstructPath,
 } from './game/pathfinding.ts';
@@ -338,9 +371,9 @@ test('Campaign wave structure and star calculations match specification', () => 
   for (const [id, total] of Object.entries(lengths)) {
     const sid = Number(id);
     assert.equal(getSectorConfig(sid).totalWaves, total);
-    assert.equal(buildWaveQueue(total - 1, sid).some((e) => e.kind === 'boss'), false);
+    assert.equal(buildWaveQueue(total - 1, sid).some((e) => isBossKind(e.kind)), false);
     assert.equal(
-      buildWaveQueue(total, sid).filter((e) => e.kind === 'boss').length,
+      buildWaveQueue(total, sid).filter((e) => isBossKind(e.kind)).length,
       sid === 5 || sid === 10 || sid === 14 || sid === 15 ? 2 : 1
     );
   }
@@ -354,35 +387,49 @@ test('Campaign wave structure and star calculations match specification', () => 
 });
 
 test('Elite enemies debut on their unlock wave and carry their abilities', () => {
-  for (const elite of ELITE_SCHEDULE) {
-    const before = buildWaveQueue(elite.unlockWave - 1, 10).some((e) => e.kind === elite.kind);
-    const debut = buildWaveQueue(elite.unlockWave, 10).filter((e) => e.kind === elite.kind);
+  assert.equal(
+    new Set(BANDED_ELITE_SCHEDULE.map((e) => e.unlockWave)).size,
+    BANDED_ELITE_SCHEDULE.length,
+    'Every elite must have a unique unlockWave'
+  );
+  // Verify each elite in a sector where it is unlocked and its unlockWave is a ground wave.
+  for (const elite of BANDED_ELITE_SCHEDULE) {
+    const testSector = elite.kind === 'armored' || elite.kind === 'regen' ? 10 : 13;
+    const before = buildWaveQueue(elite.unlockWave - 1, testSector).some((e) => e.kind === elite.kind);
+    const debut = buildWaveQueue(elite.unlockWave, testSector).filter((e) => e.kind === elite.kind);
     assert.equal(before, false, `${elite.kind} must not appear before wave ${elite.unlockWave}`);
-    assert.ok(debut.length >= 3, `${elite.kind} must be featured on its debut wave`);
+    assert.ok(debut.length >= 2, `${elite.kind} must be featured on its debut wave`);
   }
-  const armored = buildWaveQueue(5, 5).find((e) => e.kind === 'armored')!;
-  assert.equal(armored.armorPct, 0.25);
-  const juggernaut = buildWaveQueue(13, 5).find((e) => e.kind === 'juggernaut')!;
-  assert.equal(juggernaut.armorPct, 0.35);
-  const burrower = buildWaveQueue(8, 5).find((e) => e.kind === 'burrower')!;
-  assert.ok((burrower.armor ?? 0) > 0);
-  const splitter = buildWaveQueue(9, 5).find((e) => e.kind === 'splitter')!;
-  assert.equal(splitter.splits, 3);
+  const armored = buildWaveQueue(4, 10).find((e) => e.kind === 'armored')!;
+  assert.equal(armored.armorPct, ARMORED_HUSK_ARMOR_PCT);
+  assert.equal(armored.armor, ARMORED_HUSK_FLAT_BLOCK);
+  assert.ok((armored.armorHp ?? 0) > 0);
+  const carrier = buildWaveQueue(5, 13).find((e) => e.kind === 'drop_carrier')!;
+  assert.equal(carrier.flying, true);
+  assert.ok((carrier.dropCount ?? 0) >= DROP_CARRIER_MIN_TROOPS && (carrier.dropCount ?? 0) <= DROP_CARRIER_MAX_TROOPS);
+  const splitter = buildWaveQueue(6, 13).find((e) => e.kind === 'splitter')!;
+  assert.equal(splitter.splits, SPLITTER_CHILD_COUNT);
   assert.ok((splitter.splitHp ?? 0) > 0);
-  assert.ok((buildWaveQueue(11, 5).find((e) => e.kind === 'medic')!.heal ?? 0) > 0);
-  assert.ok((buildWaveQueue(7, 5).find((e) => e.kind === 'regen')!.regen ?? 0) > 0);
+  const weaver = buildWaveQueue(7, 13).find((e) => e.kind === 'shield_weaver')!;
+  assert.ok((weaver.shield ?? 0) > 0);
+  assert.equal(weaver.shieldRegenDelay, SHIELD_REGEN_DELAY_SEC);
+  assert.ok((buildWaveQueue(8, 10).find((e) => e.kind === 'regen')!.regen ?? 0) > 0);
+  assert.ok((buildWaveQueue(9, 13).find((e) => e.kind === 'burrower')!.armor ?? 0) > 0);
+  assert.ok((buildWaveQueue(11, 13).find((e) => e.kind === 'medic')!.heal ?? 0) > 0);
+  const juggernaut = buildWaveQueue(13, 13).find((e) => e.kind === 'juggernaut')!;
+  assert.equal(juggernaut.armorPct, 0.35);
 });
 
 test('Rebalanced campaign HP curve scales late sectors strongly and every wave is spawnable', () => {
   // With HP_GROWTH_CAMPAIGN = 1.16 and S5 hpMult = 1.45, wave 20 is ~24.4x base.
   const finalScale = getHpScale(20, 5);
   assert.ok(finalScale > 20 && finalScale < 30, `final scale ${finalScale}`);
-  // Sector 10 final wave dual bosses should total ~70k-90k HP on Normal.
+  // Sector 10 final wave dual Matriarch bosses should total ~70k-95k HP on Normal.
   const s10TotalWaves = getSectorConfig(10).totalWaves;
-  const s10Bosses = buildWaveQueue(s10TotalWaves, 10, 'normal').filter((e) => e.kind === 'boss');
+  const s10Bosses = buildWaveQueue(s10TotalWaves, 10, 'normal').filter((e) => isBossKind(e.kind));
   assert.equal(s10Bosses.length, 2);
   const totalBossHp = s10Bosses.reduce((sum, b) => sum + b.hp, 0);
-  assert.ok(totalBossHp >= 70000 && totalBossHp <= 90000, `S10 dual boss HP ${totalBossHp}`);
+  assert.ok(totalBossHp >= 70000 && totalBossHp <= 95000, `S10 dual boss HP ${totalBossHp}`);
   for (const id of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]) {
     const total = getSectorConfig(id).totalWaves;
     let prev = 0;
@@ -1923,7 +1970,7 @@ test('Percentage armor reduces direct damage and bosses resist slow and convert 
   assert.equal(applyFreezeToEnemy(normalEnemy, 1.2), true);
   assert.equal(normalEnemy.freezeTimer, 1.2);
 
-  const bossEnemy = { kind: 'boss' as const, slowFactor: 0, slowTimer: 0, freezeTimer: 0 };
+  const bossEnemy = { kind: 'boss_titan' as const, slowFactor: 0, slowTimer: 0, freezeTimer: 0 };
   applySlowToEnemy(bossEnemy, 0.4, 2.0);
   assert.ok(Math.abs(bossEnemy.slowFactor - 0.2) < 1e-9, 'Boss resists 50% of slow');
   assert.equal(bossEnemy.slowTimer, 2.0);
@@ -1932,7 +1979,7 @@ test('Percentage armor reduces direct damage and bosses resist slow and convert 
   assert.ok(Math.abs(bossEnemy.slowFactor - 0.35) < 1e-9, 'Freeze converts to 35% slow on boss');
   assert.ok(Math.abs(bossEnemy.slowTimer - 2.0) < 1e-9, 'Slow timer keeps max duration');
 
-  const freshBoss = { kind: 'boss' as const, slowFactor: 0, slowTimer: 0, freezeTimer: 0 };
+  const freshBoss = { kind: 'boss_emp' as const, slowFactor: 0, slowTimer: 0, freezeTimer: 0 };
   assert.equal(applyFreezeToEnemy(freshBoss, 2.0), false);
   assert.equal(freshBoss.slowTimer, 1.0, 'Converted freeze uses half duration');
 });
@@ -1950,7 +1997,7 @@ test('Boss Phase 2 triggers once at <= 50% HP and stuns only the 2 nearest perma
   });
   const boss: Enemy = {
     id: 1,
-    kind: 'boss',
+    kind: 'boss_titan',
     x: 4.5,
     y: 4.5,
     heading: Math.PI / 2,
@@ -1970,6 +2017,15 @@ test('Boss Phase 2 triggers once at <= 50% HP and stuns only the 2 nearest perma
     dead: false,
     armor: 0,
     armorPct: 0,
+    armorHp: 0,
+    maxArmorHp: 0,
+    shield: 0,
+    maxShield: 0,
+    shieldDelayTimer: 0,
+    shieldRegenDelay: 0,
+    shieldRegenRate: 0,
+    dropCount: 0,
+    dropHp: 0,
     regen: 0,
     heal: 0,
     splits: 0,
@@ -2086,15 +2142,15 @@ test('Mixed ground-air waves and boss air escorts spawn in S4+ and Daily while S
   assert.ok(s4Mixed.some((e) => !e.flying), 'S4 wave 9 includes ground units');
 
   const s4BossWave = buildWaveQueue(getSectorConfig(4).totalWaves, 4, 'normal');
-  assert.ok(s4BossWave.some((e) => e.kind === 'boss'));
+  assert.ok(s4BossWave.some((e) => isBossKind(e.kind)));
   assert.ok(s4BossWave.some((e) => e.flying), 'S4 boss wave includes air escort');
 
   const dailyBossWave = buildWaveQueue(DAILY_TOTAL_WAVES, DAILY_SECTOR_ID, 'normal');
-  assert.ok(dailyBossWave.some((e) => e.kind === 'boss'));
+  assert.ok(dailyBossWave.some((e) => isBossKind(e.kind)));
   assert.ok(dailyBossWave.some((e) => e.flying), 'Daily boss wave includes air escort');
 
   const s1BossWave = buildWaveQueue(getSectorConfig(1).totalWaves, 1, 'normal');
-  assert.ok(s1BossWave.some((e) => e.kind === 'boss'));
+  assert.ok(s1BossWave.some((e) => isBossKind(e.kind)));
   assert.equal(s1BossWave.some((e) => e.flying), false, 'S1 boss wave stays ground-focused');
 });
 
@@ -2106,8 +2162,9 @@ test('Sectors 11-15 trigger earlier air/elite/drake waves and progressive speed 
   assert.equal(isMixedAirWave(6, 11), true);
   assert.equal(isMixedAirWave(6, 10), false);
 
-  assert.equal(getFeaturedElite(3, 11)?.kind, 'armored');
-  assert.equal(getFeaturedElite(3, 10), null);
+  // Band 4 (S11) debuts drop_carrier on wave 5, while Band 1 (S1) has no elites.
+  assert.equal(getFeaturedElite(5, 11)?.kind, 'drop_carrier');
+  assert.equal(getFeaturedElite(5, 1), null);
 
   assert.ok(buildWaveQueue(8, 11, 'normal').some((e) => e.flying && e.kind === 'drake'));
 
@@ -2500,6 +2557,15 @@ test('Classic fixed-route ground, air, targeting distance, and splitter child in
     dead: false,
     armor: 0,
     armorPct: 0,
+    armorHp: 0,
+    maxArmorHp: 0,
+    shield: 0,
+    maxShield: 0,
+    shieldDelayTimer: 0,
+    shieldRegenDelay: 0,
+    shieldRegenRate: 0,
+    dropCount: 0,
+    dropHp: 0,
     regen: 0,
     heal: 0,
     splits: 0,
@@ -3133,7 +3199,7 @@ test('Sprint 7.5: Codex Single Source of Truth matches live configs and all WebP
   }
 
   const enemies = buildCodexEnemyEntries();
-  assert.equal(enemies.length, ALL_ENEMY_KINDS.length - 1);
+  assert.equal(enemies.length, ALL_ENEMY_KINDS.length - BOSS_KINDS.length);
   for (const en of enemies) {
     const baseStats = ENEMY_BASE_STATS[en.kind];
     assert.equal(en.hp, baseStats.hp);
@@ -3148,14 +3214,37 @@ test('Sprint 7.5: Codex Single Source of Truth matches live configs and all WebP
     );
   }
 
-  const boss = getCodexBossIntel();
-  assert.equal(boss.hp, ENEMY_BASE_STATS.boss.hp);
-  assert.equal(boss.phase2HpPct, Math.round(BOSS_PHASE2_HP_RATIO * 100));
-  assert.equal(boss.phase2StunCount, BOSS_PHASE2_STUN_COUNT);
-  assert.equal(boss.phase2StunSec, BOSS_PHASE2_STUN_SEC);
-  assert.equal(boss.phase2SurgeSec, BOSS_PHASE2_SURGE_SEC);
-  assert.equal(boss.phase2EscortCount, BOSS_PHASE2_ESCORT_COUNT);
-  assert.ok(existsSync(join(imgDir, getEnemySpriteFilename('boss'))), 'Missing boss sprite');
+  const resist = getCodexBossResist();
+  assert.equal(resist.slowResistPct, 50);
+  assert.equal(resist.freezeSlowPct, 35);
+  assert.equal(resist.freezeDurPct, 50);
+
+  const bosses = buildCodexBossEntries();
+  assert.equal(bosses.length, BOSS_KINDS.length);
+  for (const boss of bosses) {
+    const baseStats = ENEMY_BASE_STATS[boss.kind];
+    const def = BOSS_DEFS[boss.kind];
+    assert.equal(boss.hp, baseStats.hp);
+    assert.equal(boss.speed, baseStats.speed);
+    assert.equal(boss.reward, baseStats.reward);
+    assert.equal(boss.lifeCost, baseStats.lifeCost);
+    assert.equal(boss.phase2HpPct, Math.round(def.phase2HpRatio * 100));
+    assert.equal(
+      boss.phase3HpPct,
+      def.phase3HpRatio !== null ? Math.round(def.phase3HpRatio * 100) : null
+    );
+    assert.ok(
+      existsSync(join(imgDir, getEnemySpriteFilename(boss.kind))),
+      `Missing boss sprite for ${boss.kind}`
+    );
+  }
+
+  for (const variant of ALL_ENEMY_VARIANT_KEYS) {
+    assert.ok(
+      existsSync(join(imgDir, getEnemySpriteFilename(variant))),
+      `Missing variant sprite for ${variant}`
+    );
+  }
 
   const abilities = buildCodexAbilityEntries();
   assert.equal(abilities.length, ABILITY_IDS.length);
@@ -3186,6 +3275,334 @@ test('Sprint 7.5: Codex Single Source of Truth matches live configs and all WebP
   assert.equal(mech.hardUnlockStars, DIFFICULTY_UNLOCK_STARS.hard);
   assert.equal(mech.insaneUnlockStars, DIFFICULTY_UNLOCK_STARS.insane);
 });
+
+function makeSprint8Enemy(overrides: Partial<Enemy>): Enemy {
+  return {
+    id: 1,
+    kind: 'normal',
+    x: 4.5,
+    y: 4.5,
+    heading: Math.PI / 2,
+    hp: 100,
+    maxHp: 100,
+    speed: 1.0,
+    reward: 5,
+    lifeCost: 1,
+    radius: 0.3,
+    flying: false,
+    slowTimer: 0,
+    slowFactor: 0,
+    freezeTimer: 0,
+    burnTimer: 0,
+    burnDps: 0,
+    hitFlash: 0,
+    dead: false,
+    armor: 0,
+    armorPct: 0,
+    armorHp: 0,
+    maxArmorHp: 0,
+    shield: 0,
+    maxShield: 0,
+    shieldDelayTimer: 0,
+    shieldRegenDelay: 0,
+    shieldRegenRate: 0,
+    dropCount: 0,
+    dropHp: 0,
+    regen: 0,
+    heal: 0,
+    splits: 0,
+    splitHp: 0,
+    ...overrides,
+  };
+}
+
+test('Sprint 8: Armored Husk carapace mitigates small hits, burn bypasses shell, and shatter boosts speed', () => {
+  const shell = Math.round(100 * ARMORED_HUSK_SHELL_RATIO);
+  const husk = makeSprint8Enemy({
+    kind: 'armored',
+    hp: 100,
+    maxHp: 100,
+    speed: 1.0,
+    armor: ARMORED_HUSK_FLAT_BLOCK,
+    armorPct: ARMORED_HUSK_ARMOR_PCT,
+    armorHp: shell,
+    maxArmorHp: shell,
+    strippedSpeedMul: ARMORED_HUSK_STRIPPED_SPEED_MUL,
+  });
+
+  // Small direct hit gets 25% + flat mitigation and only dents carapace.
+  const smallHit = applyShieldedDamage(husk, 8, false);
+  assert.equal(smallHit.armorDealt, Math.max(1, Math.round(8 * (1 - ARMORED_HUSK_ARMOR_PCT) - ARMORED_HUSK_FLAT_BLOCK)));
+  assert.equal(smallHit.hpDealt, 0);
+  assert.equal(smallHit.armorShattered, false);
+  assert.equal(husk.hp, 100);
+
+  // Burn bypasses intact carapace and hits HP directly without breaking shell.
+  const burnHit = applyShieldedDamage(husk, 12, true);
+  assert.equal(burnHit.armorDealt, 0);
+  assert.equal(burnHit.hpDealt, 12);
+  assert.equal(husk.hp, 88);
+  assert.ok(husk.armorHp > 0);
+
+  // Big direct hit shatters shell, strips armor, switches variant, and accelerates once.
+  const bigHit = applyShieldedDamage(husk, 100, false);
+  assert.equal(bigHit.armorShattered, true);
+  assert.equal(husk.armorHp, 0);
+  assert.equal(husk.armorBroken, true);
+  assert.equal(husk.armor, 0);
+  assert.equal(husk.armorPct, 0);
+  assert.equal(husk.visualVariant, 'armored_stripped');
+  assert.equal(husk.speed, ARMORED_HUSK_STRIPPED_SPEED_MUL);
+
+  // Further hits never multiply speed a second time.
+  applyShieldedDamage(husk, 10, false);
+  assert.equal(husk.speed, ARMORED_HUSK_STRIPPED_SPEED_MUL);
+});
+
+test('Sprint 8: Drop Carrier snaps ground troopers safely in Classic and Maze Draft', () => {
+  const carrier = buildWaveQueue(5, 13).find((e) => e.kind === 'drop_carrier')!;
+  assert.equal(carrier.flying, true);
+  assert.ok((carrier.dropCount ?? 0) >= DROP_CARRIER_MIN_TROOPS);
+  assert.ok((carrier.dropCount ?? 0) <= DROP_CARRIER_MAX_TROOPS);
+
+  // Classic: off-road position snaps to a valid waypoint on one of the map's paths.
+  const map5 = getClassicMapConfig(5);
+  const snapClassic = findNearestClassicPathWaypoint(4.7, 7.2, map5, 1);
+  assert.ok(snapClassic.pathIndex >= 0 && snapClassic.pathIndex < map5.paths.length);
+  assert.ok(
+    snapClassic.waypointIndex >= 0 &&
+      snapClassic.waypointIndex < map5.paths[snapClassic.pathIndex].length
+  );
+
+  // Maze: obstacle tile snaps to a finite BFS-walkable cell.
+  const grid = createGridForSector(5);
+  const dist = computeDistanceField(grid);
+  const snapMaze = findNearestWalkableMazeCell(0.5, 7.5, dist);
+  assert.ok(Number.isFinite(dist[snapMaze.r]?.[snapMaze.c]));
+});
+
+test('Sprint 8: Shield Weaver absorbs direct and burn damage and regens after blind-spot delay', () => {
+  const maxShield = Math.round(100 * SHIELD_WEAVER_SHIELD_RATIO);
+  const weaver = makeSprint8Enemy({
+    kind: 'shield_weaver',
+    hp: 100,
+    maxHp: 100,
+    shield: maxShield,
+    maxShield,
+    shieldDelayTimer: 0,
+    shieldRegenDelay: SHIELD_REGEN_DELAY_SEC,
+    shieldRegenRate: SHIELD_REGEN_RATE,
+  });
+
+  // Direct hit hits shield and arms delay timer.
+  const hit1 = applyShieldedDamage(weaver, 20, false);
+  assert.equal(hit1.shieldDealt, 20);
+  assert.equal(hit1.hpDealt, 0);
+  assert.equal(weaver.shieldDelayTimer, SHIELD_REGEN_DELAY_SEC);
+
+  // Burn hit also hits shield and resets delay timer.
+  stepEnemyShield(weaver, 1.5);
+  assert.equal(weaver.shield, maxShield - 20, 'Shield must not regen during delay');
+  const hit2 = applyShieldedDamage(weaver, maxShield, true);
+  assert.equal(hit2.shieldBroken, true);
+  assert.equal(weaver.shield, 0);
+  assert.equal(weaver.shieldDelayTimer, SHIELD_REGEN_DELAY_SEC);
+
+  // After delay expires, shield rapidly regenerates from zero.
+  const stillWaiting = stepEnemyShield(weaver, SHIELD_REGEN_DELAY_SEC - 0.1);
+  assert.equal(stillWaiting.rechargedFromZero, false);
+  assert.equal(weaver.shield, 0);
+
+  const delayFinished = stepEnemyShield(weaver, 0.2);
+  assert.equal(delayFinished.rechargedFromZero, false);
+  assert.equal(weaver.shieldDelayTimer, 0);
+  assert.equal(weaver.shield, 0);
+
+  const firstRecharge = stepEnemyShield(weaver, 0.5);
+  assert.equal(firstRecharge.rechargedFromZero, true);
+  assert.ok(weaver.shield > 0);
+  const shieldAfterFirst = weaver.shield;
+
+  const secondRecharge = stepEnemyShield(weaver, 0.5);
+  assert.equal(secondRecharge.rechargedFromZero, false);
+  assert.ok(weaver.shield > shieldAfterFirst);
+});
+
+test('Sprint 8: 4 unique bosses execute distinct phase transitions and periodic abilities', () => {
+  const mkTower = (c: number, r: number, isTemp = false): Tower => ({
+    c,
+    r,
+    type: 'gatling',
+    level: 1,
+    isTemp,
+    cooldown: 0,
+    totalDamage: 0,
+    kills: 0,
+  });
+
+  // 1. Assault Titan: 50% HP sheds armor, grants temporary shield, permanently boosts speed
+  const titan = makeSprint8Enemy({
+    kind: 'boss_titan',
+    hp: 500,
+    maxHp: 1000,
+    speed: 1.0,
+    armorPct: BOSS_DEFS.boss_titan.armorPct,
+    armorLayer: 1,
+  });
+  const titanAct = evaluateBossPhaseTransition(titan, [])!;
+  assert.equal(titanAct.stage, 2);
+  assert.equal(titanAct.armorShattered, true);
+  assert.ok(titanAct.shieldGranted > 0);
+  assert.equal(titan.visualVariant, 'boss_titan_stripped');
+  assert.equal(titan.armorPct, 0);
+  assert.equal(titan.speed, BOSS_DEFS.boss_titan.phase2SpeedPermMul);
+  assert.ok((titan.shieldExpireTimer ?? 0) > 0);
+  const exp = stepEnemyShield(titan, BOSS_DEFS.boss_titan.phase2ShieldDurSec + 0.1);
+  assert.equal(exp.expired, true);
+  assert.equal(titan.shield, 0);
+
+  // 2. Brood Matriarch: periodic swarmlings + 50% HP air drones
+  const matriarch = makeSprint8Enemy({
+    kind: 'boss_matriarch',
+    hp: 500,
+    maxHp: 1000,
+    bossAbilityTimer: 0.2,
+  });
+  const matPeriodic = stepBossPeriodicAbility(matriarch, 0.3, [])!;
+  assert.equal(matPeriodic.spawnSwarmlings, 2);
+  const matPhase = evaluateBossPhaseTransition(matriarch, [])!;
+  assert.equal(matPhase.spawnAirDrones, 4);
+
+  // 3. EMP Disruptor: periodic 2-tower stun (radius 2.8) + 50% HP expands to radius 4.2 / 3 towers / 5.5s
+  const empTowers = [mkTower(4, 5), mkTower(5, 4), mkTower(7, 4), mkTower(4, 4, true)];
+  const empBoss = makeSprint8Enemy({
+    kind: 'boss_emp',
+    x: 4.5,
+    y: 4.5,
+    hp: 800,
+    maxHp: 1000,
+    shield: 200,
+    maxShield: 200,
+    bossAbilityTimer: 0.1,
+  });
+  const empPeriodic = stepBossPeriodicAbility(empBoss, 0.2, empTowers)!;
+  assert.equal(empPeriodic.empRadius, 2.8);
+  assert.equal(empPeriodic.stunnedTowers.length, 2);
+  assert.equal(empTowers[3].stunTimer, undefined, 'Temp tower ignored by EMP Disruptor');
+
+  empBoss.hp = 500;
+  const empPhase = evaluateBossPhaseTransition(empBoss, empTowers)!;
+  assert.equal(empPhase.empRadius, 4.2);
+  assert.equal(empPhase.stunnedTowers.length, 3);
+  assert.equal(empBoss.empPulseRadius, 4.2);
+  assert.equal(empBoss.empPulseCount, 3);
+  assert.equal(empBoss.empPulseStunSec, 3.0);
+  assert.equal(empBoss.empPulseInterval, 5.5);
+
+  // 4. Leviathan: 66% Stage 2 & 33% Stage 3 armor sheds, droplings, and distinct surge multipliers
+  const lev = makeSprint8Enemy({
+    kind: 'boss_leviathan',
+    hp: 660,
+    maxHp: 1000,
+    speed: 1.0,
+    armorPct: BOSS_DEFS.boss_leviathan.armorPct,
+    armorLayer: 2,
+  });
+  const lev2 = evaluateBossPhaseTransition(lev, [])!;
+  assert.equal(lev2.stage, 2);
+  assert.equal(lev2.dropTroopers, 3);
+  assert.equal(lev.armorLayer, 1);
+  assert.equal(lev.visualVariant, 'boss_leviathan_p2');
+  assert.equal(getBossEnrageSpeedMul(lev), BOSS_DEFS.boss_leviathan.phase2SurgeMul);
+
+  lev.hp = 330;
+  const lev3 = evaluateBossPhaseTransition(lev, [])!;
+  assert.equal(lev3.stage, 3);
+  assert.equal(lev3.dropTroopers, 3);
+  assert.equal(lev.armorLayer, 0);
+  assert.equal(lev.armorPct, 0);
+  assert.equal(lev.visualVariant, 'boss_leviathan_p3');
+  assert.equal(lev.speed, BOSS_DEFS.boss_leviathan.phase3SpeedPermMul);
+  assert.equal(getBossEnrageSpeedMul(lev), BOSS_DEFS.boss_leviathan.phase3SurgeMul);
+});
+
+test('Sprint 8: 5-band progression, unique boss mapping, Daily seed, and Endless rotation', () => {
+  // Classic progression uses sorted map rank (C1..C10), not raw ID.
+  assert.equal(getProgressionBand(CLASSIC_MAPS[0].id, 'classic'), 1);
+  assert.equal(getProgressionBand(CLASSIC_MAPS[1].id, 'classic'), 1);
+  assert.equal(getProgressionBand(CLASSIC_MAPS[2].id, 'classic'), 2);
+  assert.equal(getProgressionBand(CLASSIC_MAPS[4].id, 'classic'), 3);
+  assert.equal(getProgressionBand(CLASSIC_MAPS[6].id, 'classic'), 4);
+  assert.equal(getProgressionBand(CLASSIC_MAPS[8].id, 'classic'), 5);
+
+  // Maze bands
+  assert.equal(getProgressionBand(1, 'maze'), 1);
+  assert.equal(getProgressionBand(4, 'maze'), 2);
+  assert.equal(getProgressionBand(7, 'maze'), 3);
+  assert.equal(getProgressionBand(10, 'maze'), 4);
+  assert.equal(getProgressionBand(13, 'maze'), 5);
+
+  // Band 1 never spawns Sprint 8 elites.
+  for (let w = 1; w <= 10; w++) {
+    const q = buildWaveQueue(w, 1, 'normal', 'maze');
+    assert.equal(
+      q.some((e) => e.kind === 'armored' || e.kind === 'drop_carrier' || e.kind === 'shield_weaver' || e.kind === 'splitter'),
+      false
+    );
+  }
+
+  // Boss assignment by Classic rank & Maze sector
+  assert.equal(getBossKindForLevel(CLASSIC_MAPS[0].id, 12, 'classic'), 'boss_titan');
+  assert.equal(getBossKindForLevel(CLASSIC_MAPS[3].id, 14, 'classic'), 'boss_matriarch');
+  assert.equal(getBossKindForLevel(CLASSIC_MAPS[6].id, 16, 'classic'), 'boss_emp');
+  assert.equal(getBossKindForLevel(CLASSIC_MAPS[9].id, 20, 'classic'), 'boss_leviathan');
+
+  assert.equal(getBossKindForLevel(1, 10, 'maze'), 'boss_titan');
+  assert.equal(getBossKindForLevel(6, 15, 'maze'), 'boss_matriarch');
+  assert.equal(getBossKindForLevel(11, 14, 'maze'), 'boss_emp');
+  assert.equal(getBossKindForLevel(14, 17, 'maze'), 'boss_leviathan');
+
+  // Daily deterministic boss
+  const d1 = getBossKindForLevel(DAILY_SECTOR_ID, 12, 'maze', '2026-12-25');
+  const d2 = getBossKindForLevel(DAILY_SECTOR_ID, 12, 'maze', '2026-12-25');
+  assert.equal(d1, d2);
+  assert.ok(BOSS_KINDS.includes(d1));
+
+  // Endless rotates all 4 bosses every 5 waves
+  assert.deepEqual(
+    [5, 10, 15, 20].map((w) => getBossKindForLevel(0, w, 'maze')),
+    ['boss_titan', 'boss_matriarch', 'boss_emp', 'boss_leviathan']
+  );
+});
+
+test('Sprint 8: First-encounter threat banner selection and seenThreats persistence', () => {
+  const mem = createMemStorage();
+  assert.equal(loadSeenThreats(mem).size, 0);
+
+  const mixedQueue = [
+    { kind: 'armored' as const },
+    { kind: 'boss_emp' as const },
+  ];
+  assert.equal(pickFirstUnseenThreat(mixedQueue, new Set()), 'boss_emp', 'Prefer unseen boss first');
+  assert.equal(
+    pickFirstUnseenThreat(mixedQueue, new Set<ThreatKind>(['boss_emp'])),
+    'armored'
+  );
+  assert.equal(
+    pickFirstUnseenThreat(mixedQueue, new Set<ThreatKind>(THREAT_KINDS)),
+    null
+  );
+
+  const updated = markThreatSeen('boss_emp', mem);
+  assert.equal(updated.has('boss_emp'), true);
+  assert.equal(loadSeenThreats(mem).has('boss_emp'), true);
+  assert.ok(mem.getItem(SEEN_THREATS_KEY));
+
+  resetAllProgress(mem);
+  assert.equal(mem.getItem(SEEN_THREATS_KEY), null);
+  assert.equal(loadSeenThreats(mem).size, 0);
+});
+
 
 
 

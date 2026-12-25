@@ -13,12 +13,6 @@ import {
   ALL_ENEMY_KINDS,
   BOSS_FREEZE_CONVERT_SLOW,
   BOSS_FREEZE_DUR_MUL,
-  BOSS_PHASE2_ESCORT_COUNT,
-  BOSS_PHASE2_HP_RATIO,
-  BOSS_PHASE2_STUN_COUNT,
-  BOSS_PHASE2_STUN_SEC,
-  BOSS_PHASE2_SURGE_MUL,
-  BOSS_PHASE2_SURGE_SEC,
   BOSS_SLOW_RESIST,
   CLASSIC_EVOLUTION_BASE_COST,
   DRAKE_UNLOCK_WAVE,
@@ -26,7 +20,6 @@ import {
   EARLY_WAVE_BONUS_MAX,
   EARLY_WAVE_BONUS_MIN,
   EARLY_WAVE_BONUS_PER_ENEMY,
-  ELITE_SCHEDULE,
   EMP_BASE_DMG,
   EMP_FREEZE_SEC,
   EMP_WAVE_DMG_STEP,
@@ -51,6 +44,19 @@ import {
   computeDirectiveModifiers,
   type DirectiveCategory,
 } from './directives.ts';
+import {
+  ARMORED_HUSK_SHELL_RATIO,
+  ARMORED_HUSK_STRIPPED_SPEED_MUL,
+  BOSS_DEFS,
+  BOSS_KINDS,
+  DROP_CARRIER_MAX_TROOPS,
+  DROP_CARRIER_MIN_TROOPS,
+  SHIELD_REGEN_DELAY_SEC,
+  SHIELD_WEAVER_SHIELD_RATIO,
+  getArchetypeCodexBandLabel,
+  getArchetypeFirstUnlockWave,
+  isBossKind,
+} from './enemies.ts';
 import { SECTORS } from './levels.ts';
 import {
   CONTRACTS_PER_BONUS_STAR,
@@ -71,6 +77,7 @@ import {
   PODS_PER_DRAFT,
   type AbilityId,
   type BaseElement,
+  type BossKind,
   type DirectiveId,
   type EnemyKind,
   type FusionId,
@@ -144,13 +151,19 @@ export interface CodexFusionTowerEntry {
 export interface CodexEnemyTraits {
   armorPct: number;
   flatArmorBase: number;
+  armorHpPct: number;
+  strippedSpeedPct: number;
+  shieldPct: number;
+  shieldRegenDelaySec: number;
+  dropMin: number;
+  dropMax: number;
   regenPct: number;
   healPct: number;
   splits: number;
 }
 
 export interface CodexEnemyEntry {
-  kind: Exclude<EnemyKind, 'boss'>;
+  kind: Exclude<EnemyKind, BossKind>;
   spriteUrl: string;
   spriteFrames: number;
   flying: boolean;
@@ -159,26 +172,52 @@ export interface CodexEnemyEntry {
   reward: number;
   lifeCost: number;
   unlockWave: number | null;
+  introBand: string | null;
   traits: CodexEnemyTraits;
 }
 
-export interface CodexBossIntel {
-  kind: 'boss';
+export interface CodexBossResist {
+  slowResistPct: number;
+  freezeSlowPct: number;
+  freezeDurPct: number;
+}
+
+export interface CodexBossEntry {
+  kind: BossKind;
   spriteUrl: string;
   spriteFrames: number;
+  classicRangeLabel: string;
+  mazeRangeLabel: string;
+  accent: string;
   hp: number;
   speed: number;
   reward: number;
   lifeCost: number;
-  slowResistPct: number;
-  freezeSlowPct: number;
-  freezeDurPct: number;
+  armorPct: number;
+  armorLayers: number;
+  initialShieldPct: number;
   phase2HpPct: number;
-  phase2StunCount: number;
-  phase2StunSec: number;
+  phase3HpPct: number | null;
+  phase2ShieldPct: number;
+  phase2ShieldDurSec: number;
+  phase2SpeedPermPct: number;
   phase2SurgePct: number;
   phase2SurgeSec: number;
-  phase2EscortCount: number;
+  phase3SurgePct: number;
+  phase3SurgeSec: number;
+  phase3SpeedPermPct: number;
+  phase2AirDrones: number;
+  phase2DropTroopers: number;
+  phase3DropTroopers: number;
+  periodicIntervalSec: number;
+  periodicSpawnCount: number;
+  empRadius: number;
+  empCount: number;
+  empStunSec: number;
+  phase2EmpRadius: number;
+  phase2EmpCount: number;
+  phase2EmpStunSec: number;
+  phase2EmpIntervalSec: number;
 }
 
 export interface CodexAbilityEntry {
@@ -339,15 +378,14 @@ export function buildCodexTowerEntries(): {
 export function buildCodexEnemyEntries(): CodexEnemyEntry[] {
   const out: CodexEnemyEntry[] = [];
   for (const kind of ALL_ENEMY_KINDS) {
-    if (kind === 'boss') continue;
+    if (isBossKind(kind)) continue;
     const base = ENEMY_BASE_STATS[kind];
-    const eliteInfo = ELITE_SCHEDULE.find((e) => e.kind === kind);
     const unlockWave =
       kind === 'wasp'
         ? WASP_UNLOCK_WAVE
         : kind === 'drake'
           ? DRAKE_UNLOCK_WAVE
-          : eliteInfo?.unlockWave ?? null;
+          : getArchetypeFirstUnlockWave(kind);
     const sample = makeEnemySpec(kind, unlockWave ?? 1, 1, 1);
     out.push({
       kind,
@@ -359,9 +397,16 @@ export function buildCodexEnemyEntries(): CodexEnemyEntry[] {
       reward: base.reward,
       lifeCost: base.lifeCost,
       unlockWave,
+      introBand: getArchetypeCodexBandLabel(kind),
       traits: {
         armorPct: Math.round((sample.armorPct ?? 0) * 100),
         flatArmorBase: sample.armor ?? 0,
+        armorHpPct: kind === 'armored' ? Math.round(ARMORED_HUSK_SHELL_RATIO * 100) : 0,
+        strippedSpeedPct: kind === 'armored' ? Math.round((ARMORED_HUSK_STRIPPED_SPEED_MUL - 1) * 100) : 0,
+        shieldPct: kind === 'shield_weaver' ? Math.round(SHIELD_WEAVER_SHIELD_RATIO * 100) : 0,
+        shieldRegenDelaySec: kind === 'shield_weaver' ? SHIELD_REGEN_DELAY_SEC : 0,
+        dropMin: kind === 'drop_carrier' ? DROP_CARRIER_MIN_TROOPS : 0,
+        dropMax: kind === 'drop_carrier' ? DROP_CARRIER_MAX_TROOPS : 0,
         regenPct: Math.round((sample.regen ?? 0) * 100),
         healPct: Math.round((sample.heal ?? 0) * 100),
         splits: sample.splits ?? 0,
@@ -371,26 +416,56 @@ export function buildCodexEnemyEntries(): CodexEnemyEntry[] {
   return out;
 }
 
-export function getCodexBossIntel(): CodexBossIntel {
-  const base = ENEMY_BASE_STATS.boss;
+export function getCodexBossResist(): CodexBossResist {
   return {
-    kind: 'boss',
-    spriteUrl: getEnemySpriteUrl('boss'),
-    spriteFrames: ENEMY_SPRITE_FRAMES,
-    hp: base.hp,
-    speed: base.speed,
-    reward: base.reward,
-    lifeCost: base.lifeCost,
     slowResistPct: Math.round(BOSS_SLOW_RESIST * 100),
     freezeSlowPct: Math.round(BOSS_FREEZE_CONVERT_SLOW * 100),
     freezeDurPct: Math.round(BOSS_FREEZE_DUR_MUL * 100),
-    phase2HpPct: Math.round(BOSS_PHASE2_HP_RATIO * 100),
-    phase2StunCount: BOSS_PHASE2_STUN_COUNT,
-    phase2StunSec: BOSS_PHASE2_STUN_SEC,
-    phase2SurgePct: Math.round((BOSS_PHASE2_SURGE_MUL - 1) * 100),
-    phase2SurgeSec: BOSS_PHASE2_SURGE_SEC,
-    phase2EscortCount: BOSS_PHASE2_ESCORT_COUNT,
   };
+}
+
+export function buildCodexBossEntries(): CodexBossEntry[] {
+  return BOSS_KINDS.map((kind) => {
+    const base = ENEMY_BASE_STATS[kind];
+    const def = BOSS_DEFS[kind];
+    return {
+      kind,
+      spriteUrl: getEnemySpriteUrl(kind),
+      spriteFrames: ENEMY_SPRITE_FRAMES,
+      classicRangeLabel: def.classicRangeLabel,
+      mazeRangeLabel: def.mazeRangeLabel,
+      accent: def.accent,
+      hp: base.hp,
+      speed: base.speed,
+      reward: base.reward,
+      lifeCost: base.lifeCost,
+      armorPct: Math.round(def.armorPct * 100),
+      armorLayers: def.armorLayers,
+      initialShieldPct: Math.round(def.initialShieldRatio * 100),
+      phase2HpPct: Math.round(def.phase2HpRatio * 100),
+      phase3HpPct: def.phase3HpRatio !== null ? Math.round(def.phase3HpRatio * 100) : null,
+      phase2ShieldPct: Math.round(def.phase2ShieldRatio * 100),
+      phase2ShieldDurSec: def.phase2ShieldDurSec,
+      phase2SpeedPermPct: Math.round((def.phase2SpeedPermMul - 1) * 100),
+      phase2SurgePct: Math.round((def.phase2SurgeMul - 1) * 100),
+      phase2SurgeSec: def.phase2SurgeSec,
+      phase3SurgePct: Math.round((def.phase3SurgeMul - 1) * 100),
+      phase3SurgeSec: def.phase3SurgeSec,
+      phase3SpeedPermPct: Math.round((def.phase3SpeedPermMul - 1) * 100),
+      phase2AirDrones: def.phase2AirDrones,
+      phase2DropTroopers: def.phase2DropTroopers,
+      phase3DropTroopers: def.phase3DropTroopers,
+      periodicIntervalSec: def.periodicIntervalSec,
+      periodicSpawnCount: def.periodicSpawnCount,
+      empRadius: def.empRadius,
+      empCount: def.empCount,
+      empStunSec: def.empStunSec,
+      phase2EmpRadius: def.phase2EmpRadius,
+      phase2EmpCount: def.phase2EmpCount,
+      phase2EmpStunSec: def.phase2EmpStunSec,
+      phase2EmpIntervalSec: def.phase2EmpIntervalSec,
+    };
+  });
 }
 
 export function buildCodexAbilityEntries(): CodexAbilityEntry[] {

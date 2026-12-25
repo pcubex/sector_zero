@@ -1,4 +1,10 @@
-import type { EnemyKind, ObstacleStyle, TowerId } from './types.ts';
+import type {
+  EnemyKind,
+  EnemySpriteKey,
+  EnemySpriteVariant,
+  ObstacleStyle,
+  TowerId,
+} from './types.ts';
 
 export interface SpriteAsset {
   img: HTMLImageElement;
@@ -41,8 +47,29 @@ const ENEMY_FILES: Record<EnemyKind, string> = {
   juggernaut: 'xeno_juggernaut_idle.webp',
   wasp: 'xeno_wasp_idle.webp',
   drake: 'xeno_drake_idle.webp',
-  boss: 'xeno_boss_idle.webp',
+  drop_carrier: 'xeno_drop_carrier_idle.webp',
+  shield_weaver: 'xeno_shield_weaver_idle.webp',
+  boss_titan: 'xeno_boss_titan_idle.webp',
+  boss_matriarch: 'xeno_boss_matriarch_idle.webp',
+  boss_emp: 'xeno_boss_emp_idle.webp',
+  boss_leviathan: 'xeno_boss_leviathan_idle.webp',
 };
+
+const ENEMY_VARIANT_FILES: Record<EnemySpriteVariant, string> = {
+  armored_stripped: 'xeno_armored_stripped_idle.webp',
+  dropling: 'xeno_dropling_idle.webp',
+  boss_titan_stripped: 'xeno_boss_titan_stripped_idle.webp',
+  boss_leviathan_p2: 'xeno_boss_leviathan_p2_idle.webp',
+  boss_leviathan_p3: 'xeno_boss_leviathan_p3_idle.webp',
+};
+
+export const ALL_ENEMY_VARIANT_KEYS: readonly EnemySpriteVariant[] = [
+  'armored_stripped',
+  'dropling',
+  'boss_titan_stripped',
+  'boss_leviathan_p2',
+  'boss_leviathan_p3',
+];
 
 const OBSTACLE_FILES: Record<ObstacleStyle, string> = {
   rock: 'obstacle_rock.webp',
@@ -71,16 +98,19 @@ export function getTowerSpriteFilename(id: TowerId): string {
   return TOWER_FILES[id];
 }
 
-export function getEnemySpriteFilename(kind: EnemyKind): string {
-  return ENEMY_FILES[kind];
+export function getEnemySpriteFilename(key: EnemySpriteKey): string {
+  if (key in ENEMY_VARIANT_FILES) {
+    return ENEMY_VARIANT_FILES[key as EnemySpriteVariant];
+  }
+  return ENEMY_FILES[key as EnemyKind];
 }
 
 export function getTowerSpriteUrl(id: TowerId): string {
   return resolveImageUrl(TOWER_FILES[id]);
 }
 
-export function getEnemySpriteUrl(kind: EnemyKind): string {
-  return resolveImageUrl(ENEMY_FILES[kind]);
+export function getEnemySpriteUrl(key: EnemySpriteKey): string {
+  return resolveImageUrl(getEnemySpriteFilename(key));
 }
 
 function loadAsset(filename: string, frames: number): SpriteAsset {
@@ -103,6 +133,7 @@ function loadAsset(filename: string, frames: number): SpriteAsset {
 export interface SpriteLibrary {
   towers: Partial<Record<TowerId, SpriteAsset>>;
   enemies: Partial<Record<EnemyKind, SpriteAsset>>;
+  enemyVariants: Partial<Record<EnemySpriteVariant, SpriteAsset>>;
   obstacles: Record<ObstacleStyle, SpriteAsset>;
   barricade: SpriteAsset;
   hiveSpawner: SpriteAsset;
@@ -127,6 +158,12 @@ export function getSprites(): SpriteLibrary | null {
     if (file) enemies[k] = loadAsset(file, ENEMY_SPRITE_FRAMES);
   });
 
+  const enemyVariants: Partial<Record<EnemySpriteVariant, SpriteAsset>> = {};
+  (Object.keys(ENEMY_VARIANT_FILES) as EnemySpriteVariant[]).forEach((k) => {
+    const file = ENEMY_VARIANT_FILES[k];
+    if (file) enemyVariants[k] = loadAsset(file, ENEMY_SPRITE_FRAMES);
+  });
+
   const obstacles = {} as Record<ObstacleStyle, SpriteAsset>;
   (Object.keys(OBSTACLE_FILES) as ObstacleStyle[]).forEach((k) => {
     obstacles[k] = loadAsset(OBSTACLE_FILES[k], 1);
@@ -135,6 +172,7 @@ export function getSprites(): SpriteLibrary | null {
   cachedLibrary = {
     towers,
     enemies,
+    enemyVariants,
     obstacles,
     barricade: loadAsset('armored_barricade.webp', 1),
     hiveSpawner: loadAsset('hive_spawner_idle.webp', 16),

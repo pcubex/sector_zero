@@ -12,6 +12,7 @@ import {
   type ClassicPortalPreview,
 } from './config.ts';
 import { computeDirectiveModifiers, getEffectiveTowerRange } from './directives.ts';
+import { isBossKind } from './enemies.ts';
 import { getSectorConfig } from './levels.ts';
 import { getSprites } from './sprites.ts';
 import {
@@ -939,6 +940,99 @@ function drawHitFlashOverlay(
   ctx.restore();
 }
 
+function drawHexShieldOverlay(
+  ctx: CanvasRenderingContext2D,
+  ex: number,
+  ey: number,
+  er: number,
+  animTime: number,
+  shieldFlash: number,
+  ratio: number
+): void {
+  const r = er * 1.24 + (shieldFlash > 0 ? 2.5 : Math.sin(animTime * 6) * 0.8);
+  const alpha = shieldFlash > 0 ? 0.92 : 0.42 + ratio * 0.32;
+  ctx.save();
+  ctx.translate(ex, ey);
+  ctx.rotate(animTime * 0.55);
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3;
+    const vx = Math.cos(a) * r;
+    const vy = Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(vx, vy);
+    else ctx.lineTo(vx, vy);
+  }
+  ctx.closePath();
+  ctx.fillStyle = shieldFlash > 0
+    ? 'rgba(56, 189, 248, 0.32)'
+    : `rgba(56, 189, 248, ${(0.08 + ratio * 0.1).toFixed(2)})`;
+  ctx.fill();
+  ctx.strokeStyle = `rgba(125, 211, 252, ${alpha.toFixed(2)})`;
+  ctx.lineWidth = shieldFlash > 0 ? 2.4 : 1.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawEnemyOverheadBars(
+  ctx: CanvasRenderingContext2D,
+  e: Enemy,
+  ex: number,
+  ey: number,
+  er: number
+): void {
+  const isBoss = isBossKind(e.kind);
+  ctx.save();
+  const barW = Math.max(isBoss ? 28 : 16, er * 2.35);
+  const barH = isBoss ? 4.5 : 3;
+  const bx = ex - barW / 2;
+  let curY = ey - er - 8;
+
+  // HP bar
+  ctx.fillStyle = 'rgba(5, 7, 10, 0.94)';
+  ctx.fillRect(bx - 0.8, curY - 0.8, barW + 1.6, barH + 1.6);
+  const ratio = Math.max(0, Math.min(1, e.hp / e.maxHp));
+  ctx.fillStyle = ratio > 0.5 ? '#22c55e' : ratio > 0.25 ? '#eab308' : '#ef4444';
+  ctx.fillRect(bx, curY, barW * ratio, barH);
+
+  // Breakable carapace Armor bar (Armored Husk)
+  if (e.maxArmorHp > 0 && e.armorHp > 0) {
+    curY -= 4;
+    const armH = 2.6;
+    ctx.fillStyle = 'rgba(5, 7, 10, 0.94)';
+    ctx.fillRect(bx - 0.8, curY - 0.6, barW + 1.6, armH + 1.2);
+    const armRatio = Math.max(0, Math.min(1, e.armorHp / e.maxArmorHp));
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(bx, curY, barW * armRatio, armH);
+  } else if (isBoss && (e.armorLayer ?? 0) > 0) {
+    // Segmented carapace layer pips for Titan / Leviathan
+    const layers = e.armorLayer ?? 0;
+    const maxLayers = e.kind === 'boss_leviathan' ? 2 : 1;
+    curY -= 4.5;
+    const gap = 2;
+    const pipW = (barW - gap * (maxLayers - 1)) / maxLayers;
+    for (let i = 0; i < maxLayers; i++) {
+      const px = bx + i * (pipW + gap);
+      ctx.fillStyle = 'rgba(5, 7, 10, 0.9)';
+      ctx.fillRect(px - 0.5, curY - 0.5, pipW + 1, 3.2);
+      ctx.fillStyle = i < layers ? '#f59e0b' : 'rgba(100, 116, 139, 0.35)';
+      ctx.fillRect(px, curY, pipW, 2.2);
+    }
+  }
+
+  // Energy Shield bar (Shield Weaver, EMP Disruptor, Titan Phase 2)
+  if (e.maxShield > 0 && e.shield > 0) {
+    curY -= 4;
+    const shH = 2.6;
+    ctx.fillStyle = 'rgba(5, 7, 10, 0.94)';
+    ctx.fillRect(bx - 0.8, curY - 0.6, barW + 1.6, shH + 1.2);
+    const shRatio = Math.max(0, Math.min(1, e.shield / e.maxShield));
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(bx, curY, barW * shRatio, shH);
+  }
+
+  ctx.restore();
+}
+
 function drawXenosEnemy(
   ctx: CanvasRenderingContext2D,
   e: Enemy,
@@ -946,22 +1040,24 @@ function drawXenosEnemy(
   animTime: number
 ): void {
   const isAir = !!e.flying;
-  const hoverBob = isAir ? Math.sin(animTime * 7 + e.id) * cell * 0.07 : 0;
+  const isBoss = isBossKind(e.kind);
+  const isCarrier = e.kind === 'drop_carrier';
+  const hoverBob = isAir ? Math.sin(animTime * (isCarrier ? 4.5 : 7) + e.id) * cell * (isCarrier ? 0.05 : 0.07) : 0;
   const ex = e.x * cell;
   const ey = e.y * cell + hoverBob;
   const er = e.radius * cell;
   const pulse = 1 + Math.sin(animTime * 8 + e.id) * 0.07;
   const legSwing = Math.sin(animTime * 16 + e.id) * 0.3;
 
-  // Contact / elevated shadow
+  // Contact / elevated shadow (deeper & offset under Drop Carrier to separate air/ground)
   ctx.save();
-  ctx.fillStyle = isAir ? 'rgba(0,0,0,0.28)' : 'rgba(0,0,0,0.44)';
+  ctx.fillStyle = isCarrier ? 'rgba(0,0,0,0.42)' : isAir ? 'rgba(0,0,0,0.28)' : 'rgba(0,0,0,0.44)';
   ctx.beginPath();
   ctx.ellipse(
-    ex + (isAir ? cell * 0.18 : 1.5),
-    e.y * cell + (isAir ? cell * 0.24 : 2.5),
-    er * (isAir ? 0.85 : 1.05),
-    er * (isAir ? 0.56 : 0.72),
+    ex + (isCarrier ? cell * 0.24 : isAir ? cell * 0.18 : 1.5),
+    e.y * cell + (isCarrier ? cell * 0.34 : isAir ? cell * 0.24 : 2.5),
+    er * (isCarrier ? 0.95 : isAir ? 0.85 : 1.05),
+    er * (isCarrier ? 0.64 : isAir ? 0.56 : 0.72),
     e.heading,
     0,
     Math.PI * 2
@@ -982,16 +1078,20 @@ function drawXenosEnemy(
     ctx.restore();
   }
 
-  const sp = getSprites()?.enemies[e.kind];
+  const spLib = getSprites();
+  const sp = e.visualVariant ? spLib?.enemyVariants[e.visualVariant] ?? spLib?.enemies[e.kind] : spLib?.enemies[e.kind];
   if (sp && sp.loaded) {
     const speedMul = e.freezeTimer > 0 ? 0 : Math.max(0.25, 1 - e.slowFactor);
     const frameIdx = e.freezeTimer > 0 ? 0 : Math.floor((animTime * 14 * speedMul + e.id * 3)) % sp.frames;
-    const sz = Math.max(cell * 0.92, er * 3.85);
+    const sz = Math.max(cell * 0.92, er * (isBoss ? 4.0 : 3.85));
     ctx.save();
     ctx.translate(ex, ey);
     ctx.rotate(e.heading);
     ctx.drawImage(sp.img, frameIdx * sp.frameSize, 0, sp.frameSize, sp.img.naturalHeight, -sz / 2, -sz / 2, sz, sz);
     ctx.restore();
+    if (e.shield > 0 && e.maxShield > 0) {
+      drawHexShieldOverlay(ctx, ex, ey, er, animTime, e.shieldFlash ?? 0, e.shield / e.maxShield);
+    }
     if (e.freezeTimer > 0) {
       drawFreezeOverlay(ctx, ex, ey, er);
     }
@@ -1008,17 +1108,23 @@ function drawXenosEnemy(
       ctx.stroke();
       ctx.restore();
     }
-    ctx.save();
-    const barW = Math.max(16, er * 2.35);
-    const barH = e.kind === 'boss' ? 4.5 : 3;
-    const bx = ex - barW / 2;
-    const by = ey - er - 8;
-    ctx.fillStyle = 'rgba(5, 7, 10, 0.94)';
-    ctx.fillRect(bx - 0.8, by - 0.8, barW + 1.6, barH + 1.6);
-    const ratio = Math.max(0, Math.min(1, e.hp / e.maxHp));
-    ctx.fillStyle = ratio > 0.5 ? '#22c55e' : ratio > 0.25 ? '#eab308' : '#ef4444';
-    ctx.fillRect(bx, by, barW * ratio, barH);
-    ctx.restore();
+    if (isBoss && (e.enrageTimer ?? 0) > 0) {
+      const auraPulse = 0.55 + 0.45 * Math.sin(animTime * 14);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle =
+        e.kind === 'boss_emp'
+          ? `rgba(56, 189, 248, ${(0.55 + 0.35 * auraPulse).toFixed(2)})`
+          : e.kind === 'boss_matriarch'
+            ? `rgba(236, 72, 153, ${(0.55 + 0.35 * auraPulse).toFixed(2)})`
+            : `rgba(244, 63, 94, ${(0.55 + 0.35 * auraPulse).toFixed(2)})`;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(ex, ey, er + 4 + auraPulse * 3, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    drawEnemyOverheadBars(ctx, e, ex, ey, er);
     return;
   }
 
@@ -1042,9 +1148,9 @@ function drawXenosEnemy(
     carapaceColor = '#4c0519';
     coreColor = '#fbbf24';
   } else if (e.kind === 'armored') {
-    bodyColor = '#64748b';
-    carapaceColor = '#1e293b';
-    coreColor = '#cbd5e1';
+    bodyColor = e.armorBroken ? '#7f1d1d' : '#64748b';
+    carapaceColor = e.armorBroken ? '#450a0a' : '#1e293b';
+    coreColor = e.armorBroken ? '#fb923c' : '#cbd5e1';
   } else if (e.kind === 'regen') {
     bodyColor = '#16a34a';
     carapaceColor = '#14532d';
@@ -1073,10 +1179,30 @@ function drawXenosEnemy(
     bodyColor = '#0284c7';
     carapaceColor = '#082f49';
     coreColor = '#fde047';
-  } else if (e.kind === 'boss') {
-    bodyColor = '#9f1239';
-    carapaceColor = '#2a0511';
+  } else if (e.kind === 'drop_carrier') {
+    bodyColor = '#334155';
+    carapaceColor = '#0f172a';
     coreColor = '#fbbf24';
+  } else if (e.kind === 'shield_weaver') {
+    bodyColor = '#0ea5e9';
+    carapaceColor = '#0c4a6e';
+    coreColor = '#bae6fd';
+  } else if (e.kind === 'boss_titan') {
+    bodyColor = e.armorBroken ? '#ea580c' : '#475569';
+    carapaceColor = '#1e293b';
+    coreColor = '#fbbf24';
+  } else if (e.kind === 'boss_matriarch') {
+    bodyColor = '#9d174d';
+    carapaceColor = '#3b0724';
+    coreColor = '#f472b6';
+  } else if (e.kind === 'boss_emp') {
+    bodyColor = '#1d4ed8';
+    carapaceColor = '#0f172a';
+    coreColor = '#38bdf8';
+  } else if (e.kind === 'boss_leviathan') {
+    bodyColor = e.phase3Triggered ? '#b91c1c' : e.phase2Triggered ? '#c2410c' : '#334155';
+    carapaceColor = '#0f172a';
+    coreColor = '#f97316';
   }
 
   if (e.hitFlash > 0) {
@@ -1093,10 +1219,14 @@ function drawXenosEnemy(
 
   if (isAir) {
     // Flapping translucent wings for aerial Xenos
-    const flap = Math.sin(animTime * (e.kind === 'drake' ? 14 : 26) + e.id) * 0.45;
-    const wSpan = e.kind === 'drake' ? er * 1.95 : er * 1.55;
+    const flap = Math.sin(animTime * (e.kind === 'drake' || isCarrier ? 14 : 26) + e.id) * 0.45;
+    const wSpan = isCarrier ? er * 1.85 : e.kind === 'drake' ? er * 1.95 : er * 1.55;
     ctx.save();
-    ctx.fillStyle = e.kind === 'drake' ? 'rgba(56, 189, 248, 0.45)' : 'rgba(224, 242, 254, 0.55)';
+    ctx.fillStyle = isCarrier
+      ? 'rgba(56, 189, 248, 0.35)'
+      : e.kind === 'drake'
+        ? 'rgba(56, 189, 248, 0.45)'
+        : 'rgba(224, 242, 254, 0.55)';
     ctx.strokeStyle = carapaceColor;
     ctx.lineWidth = 1.1;
     // Left wing
@@ -1119,9 +1249,9 @@ function drawXenosEnemy(
   }
 
   // Articulated chitin legs (ground only)
-  const legPairs = isAir ? 0 : e.kind === 'boss' ? 4 : e.kind === 'juggernaut' ? 4 : 3;
+  const legPairs = isAir ? 0 : isBoss ? 4 : e.kind === 'juggernaut' ? 4 : 3;
   ctx.strokeStyle = carapaceColor;
-  ctx.lineWidth = e.kind === 'boss' ? 2.4 : 1.5;
+  ctx.lineWidth = isBoss ? 2.4 : 1.5;
   ctx.lineCap = 'round';
   for (let i = 0; i < legPairs; i++) {
     const lx = -er * 0.45 + (i * er * 0.9) / Math.max(1, legPairs - 1);
@@ -1137,7 +1267,7 @@ function drawXenosEnemy(
   }
 
   // Segmented carapace body
-  const isWide = e.kind === 'tank' || e.kind === 'boss' || e.kind === 'armored' || e.kind === 'splitter';
+  const isWide = e.kind === 'tank' || isBoss || e.kind === 'armored' || e.kind === 'splitter' || isCarrier;
   ctx.fillStyle = carapaceColor;
   ctx.strokeStyle = '#07090d';
   ctx.lineWidth = 1.4;
@@ -1159,7 +1289,7 @@ function drawXenosEnemy(
   ctx.fill();
 
   // Elite markers
-  if (e.kind === 'armored') {
+  if (e.kind === 'armored' && !e.armorBroken) {
     ctx.strokeStyle = '#e2e8f0';
     ctx.lineWidth = 2.1;
     ctx.beginPath();
@@ -1173,9 +1303,9 @@ function drawXenosEnemy(
     ctx.stroke();
   } else if (e.kind === 'splitter') {
     ctx.fillStyle = '#e9d5ff';
-    for (let k = -1; k <= 1; k++) {
+    for (let k = -1; k <= 1; k += 2) {
       ctx.beginPath();
-      ctx.arc(-er * 0.52, k * er * 0.36, er * 0.14, 0, Math.PI * 2);
+      ctx.arc(-er * 0.45, k * er * 0.34, er * 0.16, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (e.kind === 'medic') {
@@ -1196,6 +1326,9 @@ function drawXenosEnemy(
 
   ctx.restore();
 
+  if (e.shield > 0 && e.maxShield > 0) {
+    drawHexShieldOverlay(ctx, ex, ey, er, animTime, e.shieldFlash ?? 0, e.shield / e.maxShield);
+  }
   if (e.freezeTimer > 0) {
     drawFreezeOverlay(ctx, ex, ey, er);
   }
@@ -1216,30 +1349,24 @@ function drawXenosEnemy(
   }
 
   // Boss Phase 2 enrage aura
-  if (e.kind === 'boss' && (e.enrageTimer ?? 0) > 0) {
-    const pulse = 0.55 + 0.45 * Math.sin(animTime * 14);
+  if (isBoss && (e.enrageTimer ?? 0) > 0) {
+    const auraPulse = 0.55 + 0.45 * Math.sin(animTime * 14);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.strokeStyle = `rgba(244, 63, 94, ${(0.55 + 0.35 * pulse).toFixed(2)})`;
+    ctx.strokeStyle =
+      e.kind === 'boss_emp'
+        ? `rgba(56, 189, 248, ${(0.55 + 0.35 * auraPulse).toFixed(2)})`
+        : e.kind === 'boss_matriarch'
+          ? `rgba(236, 72, 153, ${(0.55 + 0.35 * auraPulse).toFixed(2)})`
+          : `rgba(244, 63, 94, ${(0.55 + 0.35 * auraPulse).toFixed(2)})`;
     ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.arc(ex, ey, er + 4 + pulse * 3, 0, Math.PI * 2);
+    ctx.arc(ex, ey, er + 4 + auraPulse * 3, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
 
-  // Crisp overhead HP bar
-  ctx.save();
-  const barW = Math.max(16, er * 2.35);
-  const barH = e.kind === 'boss' ? 4.5 : 3;
-  const bx = ex - barW / 2;
-  const by = ey - er - 8;
-  ctx.fillStyle = 'rgba(5, 7, 10, 0.94)';
-  ctx.fillRect(bx - 0.8, by - 0.8, barW + 1.6, barH + 1.6);
-  const ratio = Math.max(0, Math.min(1, e.hp / e.maxHp));
-  ctx.fillStyle = ratio > 0.5 ? '#22c55e' : ratio > 0.25 ? '#eab308' : '#ef4444';
-  ctx.fillRect(bx, by, barW * ratio, barH);
-  ctx.restore();
+  drawEnemyOverheadBars(ctx, e, ex, ey, er);
 }
 
 let cachedPortalKey = '';
@@ -1974,7 +2101,7 @@ export function renderCanvas(
     if (isStunned) {
       const flick = Math.sin(state.animTime * 28 + i * 3.1) > 0;
       ctx.save();
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.52)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.56)';
       ctx.fillRect(t.c * cell + 2, t.r * cell + 2, cell - 4, cell - 4);
       ctx.strokeStyle = flick ? '#38bdf8' : '#f43f5e';
       ctx.lineWidth = 1.6;
@@ -1987,14 +2114,25 @@ export function renderCanvas(
       ctx.lineTo(cx + sOff, cy + sOff * 0.45);
       ctx.stroke();
 
-      ctx.strokeStyle = flick ? 'rgba(248, 113, 113, 0.9)' : 'rgba(125, 211, 252, 0.85)';
+      ctx.strokeStyle = flick ? 'rgba(248, 113, 113, 0.92)' : 'rgba(125, 211, 252, 0.88)';
       ctx.lineWidth = 1.4;
       ctx.strokeRect(t.c * cell + 2.5, t.r * cell + 2.5, cell - 5, cell - 5);
 
-      ctx.fillStyle = flick ? '#ef4444' : '#f59e0b';
+      const badgeR = Math.max(5.5, cell * 0.17);
+      const bx = cx + cell * 0.26;
+      const by = cy - cell * 0.26;
+      ctx.fillStyle = flick ? '#0c4a6e' : '#7f1d1d';
       ctx.beginPath();
-      ctx.arc(cx - cell * 0.32, cy - cell * 0.32, Math.max(2.6, cell * 0.09), 0, Math.PI * 2);
+      ctx.arc(bx, by, badgeR, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = flick ? '#38bdf8' : '#fca5a5';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold ${Math.round(badgeR * 1.35)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('⚡', bx, by + 0.5);
       ctx.restore();
     }
   }

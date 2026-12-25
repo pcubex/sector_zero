@@ -148,3 +148,33 @@ export function getEnemyExitDistance(
   const bfsDist = distField?.[er]?.[ec];
   return Number.isFinite(bfsDist) ? (bfsDist as number) : euclid + COLS * ROWS;
 }
+
+export function findNearestWalkableMazeCell(
+  x: number,
+  y: number,
+  distField: number[][] | null
+): GridPoint {
+  const startC = Math.max(0, Math.min(COLS - 1, Math.floor(x)));
+  const startR = Math.max(0, Math.min(ROWS - 1, Math.floor(y)));
+  if (distField && Number.isFinite(distField[startR]?.[startC])) {
+    return { c: startC, r: startR };
+  }
+  if (!distField) {
+    return { c: startC, r: startR };
+  }
+  let bestC: number = SPAWN.c;
+  let bestR: number = SPAWN.r;
+  let bestDistSq = Infinity;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (!Number.isFinite(distField[r]?.[c])) continue;
+      const dSq = (c + 0.5 - x) * (c + 0.5 - x) + (r + 0.5 - y) * (r + 0.5 - y);
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestC = c;
+        bestR = r;
+      }
+    }
+  }
+  return { c: bestC, r: bestR };
+}

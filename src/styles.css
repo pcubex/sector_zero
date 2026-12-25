@@ -3447,6 +3447,98 @@ html.tg-fullscreen .menu-emblem svg {
   color: var(--text-primary);
 }
 
+/* First-encounter Threat Banner (absolute overlay inside #canvas-wrap: 0 px canvas resize) */
+.threat-banner {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 22;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(244, 63, 94, 0.65);
+  background: rgba(13, 18, 26, 0.94);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(251, 113, 133, 0.28);
+  pointer-events: auto;
+  max-width: 460px;
+  margin: 0 auto;
+}
+
+.threat-sprite {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 5px;
+  border: 1px solid rgba(244, 63, 94, 0.45);
+  background-color: #0b1017;
+  background-repeat: no-repeat;
+  background-position: 0 0;
+}
+
+.threat-meta {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.threat-title {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #fecdd3;
+  line-height: 1.2;
+}
+
+.threat-desc {
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  line-height: 1.28;
+  margin-top: 2px;
+}
+
+.threat-dismiss-btn {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: #111822;
+  color: var(--text-secondary);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.threat-dismiss-btn:hover {
+  border-color: rgba(244, 63, 94, 0.7);
+  color: #ffffff;
+}
+
+.codex-pill.is-shell { color: #e2e8f0; border-color: rgba(203, 213, 225, 0.55); background: rgba(71, 85, 105, 0.45); }
+.codex-pill.is-shield { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.55); background: rgba(12, 74, 110, 0.38); }
+.codex-pill.is-drop { color: #fde68a; border-color: rgba(245, 158, 11, 0.5); background: rgba(120, 53, 15, 0.32); }
+.codex-pill.is-band { color: #c4b5fd; border-color: rgba(139, 92, 246, 0.42); background: rgba(76, 29, 149, 0.25); }
+.codex-boss-zone {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #fde68a;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(120, 53, 15, 0.35);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  white-space: nowrap;
+}
+
 /* Contract unlocked toast */
 .contract-toast {
   position: absolute;
