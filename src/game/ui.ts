@@ -562,7 +562,8 @@ export function applyHeroBanner(dom: GameDOM): void {
   const hasBanner = typeof __HAS_HERO_BANNER__ !== 'undefined' && __HAS_HERO_BANNER__ === true;
   dom.menuHero.classList.toggle('has-hero-banner', hasBanner);
   if (hasBanner) {
-    dom.menuHero.style.setProperty('--hero-banner-url', "url('./assets/images/hero_banner.webp')");
+    const bannerUrl = new URL('./assets/images/hero_banner.webp', document.baseURI).href;
+    dom.menuHero.style.setProperty('--hero-banner-url', `url("${bannerUrl}")`);
   } else {
     dom.menuHero.style.removeProperty('--hero-banner-url');
   }
