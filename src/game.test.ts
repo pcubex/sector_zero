@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   ABILITY_LOADOUT_KEY,
   AUTO_WAVE_KEY,
@@ -30,6 +33,23 @@ import {
   type SavedMission,
   type Tower,
 } from './game/types.ts';
+import {
+  CODEX_TABS,
+  buildCodexAbilityEntries,
+  buildCodexDirectiveEntries,
+  buildCodexEnemyEntries,
+  buildCodexTowerEntries,
+  getCodexBossIntel,
+  getCodexDirectiveSchedule,
+  getCodexMechanicsData,
+  isCodexTab,
+} from './game/codex.ts';
+import {
+  ENEMY_SPRITE_FRAMES,
+  TOWER_SPRITE_FRAMES,
+  getEnemySpriteFilename,
+  getTowerSpriteFilename,
+} from './game/sprites.ts';
 import {
   CLASSIC_MAPS,
   createClassicSplitChildParams,
@@ -73,6 +93,8 @@ import {
   type AdsWindowLike,
 } from './game/ads.ts';
 import {
+  ABILITY_DEFS,
+  ABILITY_IDS,
   AEGIS_DURATION_SEC,
   AEGIS_SHIELD_CHARGES,
   DEFAULT_ABILITY_LOADOUT,
@@ -135,10 +157,18 @@ import {
   mergeContracts,
 } from './game/contracts.ts';
 import {
+  ALL_ENEMY_KINDS,
+  BOSS_PHASE2_HP_RATIO,
+  BOSS_PHASE2_STUN_COUNT,
   BOSS_PHASE2_STUN_SEC,
   BOSS_PHASE2_SURGE_SEC,
+  BOSS_PHASE2_ESCORT_COUNT,
   CLASSIC_EVOLUTION_BASE_COST,
   CLASSIC_T2_SELL_BASE,
+  EMP_BASE_DMG,
+  EMP_FREEZE_SEC,
+  EMP_WAVE_DMG_STEP,
+  ENEMY_BASE_STATS,
   FUSION_RECIPES,
   applyFreezeToEnemy,
   applyFusion,
@@ -181,7 +211,11 @@ import {
   isAirWave,
 } from './game/config.ts';
 import {
+  CAMPAIGN_DIRECTIVE_WAVES,
+  DAILY_DIRECTIVE_WAVES,
   DIRECTIVE_IDS,
+  ENDLESS_DIRECTIVE_INTERVAL,
+  FIELD_REPAIR_IMMEDIATE_LIVES,
   computeDirectiveModifiers,
   getEffectiveTowerRange,
   getFortifiedWallDamageMul,
@@ -189,6 +223,7 @@ import {
   shouldOfferDirective,
 } from './game/directives.ts';
 import {
+  LAB_PERK_IDS,
   computeLabBonuses,
   getAvailableStars,
   getContractBonusStars,
@@ -201,7 +236,7 @@ import {
   sanitizeLabAllocations,
   upgradeLabPerk,
 } from './game/meta.ts';
-import { createGridForSector, getSectorConfig } from './game/levels.ts';
+import { SECTORS, createGridForSector, getSectorConfig } from './game/levels.ts';
 import {
   getLang,
   getRawTranslation,
@@ -3051,6 +3086,105 @@ test('Sprint 7: Classic C1–C10 helpers, active portal previews, progression lo
     JSON.stringify(fullCamp).length <= CLOUD_VALUE_LIMIT,
     `Full 75-star campaign exceeded ${CLOUD_VALUE_LIMIT}: ${JSON.stringify(fullCamp).length}`
   );
+});
+
+test('Sprint 7.5: Codex Single Source of Truth matches live configs and all WebP sprites exist', () => {
+  assert.deepEqual(CODEX_TABS, ['towers', 'enemies', 'abilities', 'directives', 'mechanics']);
+  assert.equal(isCodexTab('towers'), true);
+  assert.equal(isCodexTab('fusions'), false);
+  assert.equal(isCodexTab(null), false);
+
+  const imgDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'assets', 'images');
+
+  const { base, fusions } = buildCodexTowerEntries();
+  assert.equal(base.length, BASE_ELEMENTS.length);
+  assert.equal(fusions.length, FUSION_RECIPES.length);
+
+  for (const tw of base) {
+    const def = TOWER_DEFS[tw.id];
+    assert.equal(tw.damage, def.damage);
+    assert.equal(tw.fireRate, def.fireRate);
+    assert.equal(tw.range, def.range);
+    assert.equal(tw.targets, def.targets);
+    assert.equal(tw.classicCost, getClassicTowerCost(tw.id));
+    assert.deepEqual(tw.upgradeCosts, def.upgradeCosts);
+    assert.equal(tw.spriteFrames, TOWER_SPRITE_FRAMES);
+    assert.ok(tw.damageTraits.length >= 1, `Base tower ${tw.id} should have damage traits`);
+    assert.ok(tw.evolutions.length >= 1, `Base tower ${tw.id} should list T2 evolutions`);
+    assert.ok(
+      existsSync(join(imgDir, getTowerSpriteFilename(tw.id))),
+      `Missing tower sprite for ${tw.id}`
+    );
+  }
+
+  for (const f of fusions) {
+    const def = TOWER_DEFS[f.id];
+    assert.equal(f.damage, def.damage);
+    assert.equal(f.fireRate, def.fireRate);
+    assert.equal(f.range, def.range);
+    assert.equal(f.classicEvolutionCost, CLASSIC_EVOLUTION_BASE_COST);
+    assert.deepEqual(f.recipe, def.recipe);
+    assert.equal(f.spriteFrames, TOWER_SPRITE_FRAMES);
+    assert.ok(f.damageTraits.length >= 1, `Fusion ${f.id} should have damage traits`);
+    assert.ok(
+      existsSync(join(imgDir, getTowerSpriteFilename(f.id))),
+      `Missing fusion sprite for ${f.id}`
+    );
+  }
+
+  const enemies = buildCodexEnemyEntries();
+  assert.equal(enemies.length, ALL_ENEMY_KINDS.length - 1);
+  for (const en of enemies) {
+    const baseStats = ENEMY_BASE_STATS[en.kind];
+    assert.equal(en.hp, baseStats.hp);
+    assert.equal(en.speed, baseStats.speed);
+    assert.equal(en.reward, baseStats.reward);
+    assert.equal(en.lifeCost, baseStats.lifeCost);
+    assert.equal(en.flying, Boolean(baseStats.flying));
+    assert.equal(en.spriteFrames, ENEMY_SPRITE_FRAMES);
+    assert.ok(
+      existsSync(join(imgDir, getEnemySpriteFilename(en.kind))),
+      `Missing enemy sprite for ${en.kind}`
+    );
+  }
+
+  const boss = getCodexBossIntel();
+  assert.equal(boss.hp, ENEMY_BASE_STATS.boss.hp);
+  assert.equal(boss.phase2HpPct, Math.round(BOSS_PHASE2_HP_RATIO * 100));
+  assert.equal(boss.phase2StunCount, BOSS_PHASE2_STUN_COUNT);
+  assert.equal(boss.phase2StunSec, BOSS_PHASE2_STUN_SEC);
+  assert.equal(boss.phase2SurgeSec, BOSS_PHASE2_SURGE_SEC);
+  assert.equal(boss.phase2EscortCount, BOSS_PHASE2_ESCORT_COUNT);
+  assert.ok(existsSync(join(imgDir, getEnemySpriteFilename('boss'))), 'Missing boss sprite');
+
+  const abilities = buildCodexAbilityEntries();
+  assert.equal(abilities.length, ABILITY_IDS.length);
+  for (const ab of abilities) {
+    assert.equal(ab.cooldownSec, ABILITY_DEFS[ab.id].cooldownSec);
+    assert.equal(ab.empBaseDmg, EMP_BASE_DMG);
+    assert.equal(ab.empWaveDmgStep, EMP_WAVE_DMG_STEP);
+    assert.equal(ab.empFreezeSec, EMP_FREEZE_SEC);
+  }
+
+  const schedule = getCodexDirectiveSchedule();
+  assert.deepEqual(schedule.campaignWaves, CAMPAIGN_DIRECTIVE_WAVES);
+  assert.deepEqual(schedule.dailyWaves, DAILY_DIRECTIVE_WAVES);
+  assert.equal(schedule.endlessInterval, ENDLESS_DIRECTIVE_INTERVAL);
+
+  const directives = buildCodexDirectiveEntries();
+  assert.equal(directives.length, DIRECTIVE_IDS.length);
+  const repair = directives.find((d) => d.id === 'field_repair');
+  assert.ok(repair);
+  assert.equal(repair.fieldRepairImmediateLives, FIELD_REPAIR_IMMEDIATE_LIVES);
+
+  const mech = getCodexMechanicsData();
+  assert.equal(mech.classicMapCount, CLASSIC_MAPS.length);
+  assert.equal(mech.mazeSectorCount, SECTORS.length);
+  assert.equal(mech.totalMaxStars, CLASSIC_MAPS.length * 3 + SECTORS.length * 3);
+  assert.equal(mech.labPerkCount, LAB_PERK_IDS.length);
+  assert.equal(mech.dailyTotalWaves, DAILY_TOTAL_WAVES);
+  assert.equal(mech.hardUnlockStars, DIFFICULTY_UNLOCK_STARS.hard);
+  assert.equal(mech.insaneUnlockStars, DIFFICULTY_UNLOCK_STARS.insane);
 });
 
 

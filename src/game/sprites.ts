@@ -52,6 +52,37 @@ const OBSTACLE_FILES: Record<ObstacleStyle, string> = {
   hive: 'obstacle_hive.webp',
 };
 
+export const TOWER_SPRITE_FRAMES = 16;
+export const ENEMY_SPRITE_FRAMES = 16;
+
+function resolveImageUrl(filename: string): string {
+  const rel = `${IMAGE_BASE}${filename}`;
+  try {
+    if (typeof document !== 'undefined' && document.baseURI) {
+      return new URL(rel, document.baseURI).href;
+    }
+  } catch {
+    // Fallback to relative path in non-browser contexts
+  }
+  return rel;
+}
+
+export function getTowerSpriteFilename(id: TowerId): string {
+  return TOWER_FILES[id];
+}
+
+export function getEnemySpriteFilename(kind: EnemyKind): string {
+  return ENEMY_FILES[kind];
+}
+
+export function getTowerSpriteUrl(id: TowerId): string {
+  return resolveImageUrl(TOWER_FILES[id]);
+}
+
+export function getEnemySpriteUrl(kind: EnemyKind): string {
+  return resolveImageUrl(ENEMY_FILES[kind]);
+}
+
 function loadAsset(filename: string, frames: number): SpriteAsset {
   const img = new Image();
   const asset: SpriteAsset = {
@@ -87,13 +118,13 @@ export function getSprites(): SpriteLibrary | null {
   const towers: Partial<Record<TowerId, SpriteAsset>> = {};
   (Object.keys(TOWER_FILES) as TowerId[]).forEach((k) => {
     const file = TOWER_FILES[k];
-    if (file) towers[k] = loadAsset(file, 16);
+    if (file) towers[k] = loadAsset(file, TOWER_SPRITE_FRAMES);
   });
 
   const enemies: Partial<Record<EnemyKind, SpriteAsset>> = {};
   (Object.keys(ENEMY_FILES) as EnemyKind[]).forEach((k) => {
     const file = ENEMY_FILES[k];
-    if (file) enemies[k] = loadAsset(file, 16);
+    if (file) enemies[k] = loadAsset(file, ENEMY_SPRITE_FRAMES);
   });
 
   const obstacles = {} as Record<ObstacleStyle, SpriteAsset>;

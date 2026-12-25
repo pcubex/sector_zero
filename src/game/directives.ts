@@ -3,6 +3,7 @@ import { CELL_WALL, COLS, DAILY_SECTOR_ID, ROWS, type CellValue, type DirectiveI
 export const CAMPAIGN_DIRECTIVE_WAVES = [4, 9, 14, 19] as const;
 export const DAILY_DIRECTIVE_WAVES = [4, 8] as const;
 export const ENDLESS_DIRECTIVE_INTERVAL = 4;
+export const FIELD_REPAIR_IMMEDIATE_LIVES = 3;
 
 export const DIRECTIVE_IDS: readonly DirectiveId[] = [
   'cryo_shatter',

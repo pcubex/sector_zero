@@ -6,9 +6,6 @@ import {
   getAbilityCooldown,
 } from './abilities.ts';
 import {
-  ALL_ENEMY_KINDS,
-  ELITE_SCHEDULE,
-  ENEMY_BASE_STATS,
   FUSION_RECIPES,
   TOWER_DEFS,
   canCallWaveEarly,
@@ -29,6 +26,17 @@ import {
   isMixedAirWave,
   isPowerNode,
 } from './config.ts';
+import {
+  buildCodexAbilityEntries,
+  buildCodexDirectiveEntries,
+  buildCodexEnemyEntries,
+  buildCodexTowerEntries,
+  getCodexBossIntel,
+  getCodexDirectiveSchedule,
+  getCodexMechanicsData,
+  type CodexDamageTrait,
+  type CodexTab,
+} from './codex.ts';
 import {
   CLASSIC_MAPS,
   getClassicBuildPad,
@@ -95,7 +103,6 @@ import {
 import { getTowerSvg } from './renderer.ts';
 import type { CloudSyncState } from './storage.ts';
 import {
-  BASE_ELEMENTS,
   CELL_EMPTY,
   CELL_OBSTACLE,
   CELL_WALL,
@@ -108,7 +115,6 @@ import {
   type ContractId,
   type DifficultyId,
   type DirectiveId,
-  type EnemyKind,
   type GameMode,
   type GameScreen,
   type GameState,
@@ -122,7 +128,7 @@ import {
 
 declare const __HAS_HERO_BANNER__: boolean | undefined;
 
-export type CodexTab = 'towers' | 'fusions' | 'enemies';
+export type { CodexTab };
 
 export interface GameDOM {
   appShell: HTMLElement;
@@ -884,73 +890,365 @@ export function renderSectorScreen(
   }
 }
 
-const ENEMY_COLORS: Record<EnemyKind, string> = {
-  normal: '#b91c1c',
-  swarm: '#ef4444',
-  fast: '#f59e0b',
-  tank: '#be123c',
-  armored: '#64748b',
-  regen: '#16a34a',
-  splitter: '#a855f7',
-  medic: '#22d3ee',
-  burrower: '#ea580c',
-  juggernaut: '#475569',
-  wasp: '#38bdf8',
-  drake: '#0284c7',
-  boss: '#9f1239',
-};
+function escapeAttr(val: string): string {
+  return val
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function codexSpriteHtml(url: string, frames: number, label: string, sizeClass = ''): string {
+  const cls = sizeClass ? ` ${sizeClass}` : '';
+  const safeUrl = escapeAttr(url);
+  const safeLabel = escapeAttr(label);
+  return `<div class="codex-sprite-frame${cls}" role="img" aria-label="${safeLabel}"><div class="codex-sprite-img" style="background-image:url(&quot;${safeUrl}&quot;);background-size:${frames * 100}% 100%;"></div></div>`;
+}
+
+function formatDamageTraitPill(trait: CodexDamageTrait): string {
+  switch (trait.kind) {
+    case 'beam':
+      return `<span class="codex-pill is-beam">${t('codex.dmg.beam')}</span>`;
+    case 'kinetic':
+      return `<span class="codex-pill is-kinetic">${t('codex.dmg.kinetic')}</span>`;
+    case 'aoe':
+      return `<span class="codex-pill is-aoe">${t('codex.dmg.aoe', { r: trait.splash })}</span>`;
+    case 'slow':
+      return `<span class="codex-pill is-slow">${t('codex.dmg.slow', { pct: trait.pct, dur: trait.dur })}</span>`;
+    case 'burn':
+      return `<span class="codex-pill is-burn">${t('codex.dmg.burn', { dps: trait.dps })}</span>`;
+    case 'chain':
+      return `<span class="codex-pill is-chain">${t('codex.dmg.chain', { n: trait.count })}</span>`;
+    case 'stun':
+      return `<span class="codex-pill is-stun">${t('codex.dmg.stun', { pct: trait.pct })}</span>`;
+    case 'multi':
+      return `<span class="codex-pill is-multi">${t('codex.dmg.multi', { n: trait.count })}</span>`;
+  }
+}
 
 export function renderCodexModal(dom: GameDOM, tab: CodexTab): void {
+  dom.codexBody.setAttribute('aria-labelledby', `codex-tab-${tab}`);
+  dom.codexBody.scrollTop = 0;
+  const g = t('unit.gold');
+  const secUnit = t('unit.sec');
   let html = '';
+
   if (tab === 'towers') {
-    for (const id of BASE_ELEMENTS) {
-      const def = TOWER_DEFS[id];
+    const { base, fusions } = buildCodexTowerEntries();
+    html += `<div class="codex-section-head"><span>${t('codex.sec.baseTowers')}</span><span class="codex-section-count">${base.length}</span></div>`;
+    for (const tw of base) {
+      const name = towerName(tw.id);
+      const traitPills = tw.damageTraits.map(formatDamageTraitPill).join('');
+      const evoChips = tw.evolutions
+        .map(
+          (evo) => `
+          <button type="button" class="codex-evo-chip" data-codex-jump="${evo.id}" style="--evo-accent:${evo.color};">
+            ${codexSpriteHtml(evo.spriteUrl, evo.spriteFrames, towerName(evo.id), 'is-mini')}
+            <span class="codex-evo-chip-text">
+              <span class="codex-evo-partner">+${towerShort(evo.partnerId)}</span>
+              <span class="codex-evo-name">${towerName(evo.id)}</span>
+            </span>
+          </button>`
+        )
+        .join('');
       html += `
-        <div class="codex-item">
-          ${getTowerSvg(id, 32)}
-          <div class="codex-item-meta">
-            <div class="codex-item-title">${towerName(id)} ${targetBadgeHtml(def.targets)}</div>
-            <div class="codex-item-sub">${def.damage} ${t('unit.dmg')} · ${def.fireRate}/${t('unit.sec')} · ${t('unit.rng')} ${def.range}</div>
-            <div class="codex-item-desc">${towerRole(id)}</div>
+        <article class="codex-card codex-tower-card" style="--card-accent:${tw.color};">
+          <div class="codex-card-top">
+            ${codexSpriteHtml(tw.spriteUrl, tw.spriteFrames, name)}
+            <div class="codex-item-meta">
+              <div class="codex-item-title">${name} ${targetBadgeHtml(tw.targets)}</div>
+              <div class="codex-stats-row">
+                <span class="codex-stat">${tw.damage} ${t('unit.dmg')}</span>
+                <span class="codex-stat">${tw.fireRate}/${secUnit}</span>
+                <span class="codex-stat">${t('unit.rng')} ${tw.range}</span>
+              </div>
+              <div class="codex-costs-row">
+                <span>${t('codex.tower.classicCost', { n: tw.classicCost, g })}</span>
+                <span>·</span>
+                <span>${t('codex.tower.upgrades', { a: tw.upgradeCosts[0], b: tw.upgradeCosts[1], g })}</span>
+              </div>
+            </div>
           </div>
-        </div>
+          <div class="codex-pill-row">${traitPills}</div>
+          <div class="codex-item-desc">${towerRole(tw.id)}</div>
+          <div class="codex-evo-section">
+            <div class="codex-evo-label">${t('codex.evoBranches')}</div>
+            <div class="codex-evo-row">${evoChips}</div>
+          </div>
+        </article>
       `;
     }
-  } else if (tab === 'fusions') {
-    for (const id of FUSION_RECIPES) {
-      const def = TOWER_DEFS[id];
-      const [a, b] = def.recipe!;
+
+    html += `<div class="codex-section-head"><span>${t('codex.sec.fusions')}</span><span class="codex-section-count">${fusions.length}</span></div>`;
+    const sampleEvoCost = fusions[0]?.classicEvolutionCost ?? 0;
+    html += `<div class="codex-intro-banner">${t('codex.fusions.note', { cost: sampleEvoCost, g })}</div>`;
+    for (const f of fusions) {
+      const name = towerName(f.id);
+      const [a, b] = f.recipe;
+      const traitPills = f.damageTraits.map(formatDamageTraitPill).join('');
       html += `
-        <div class="codex-item">
-          ${getTowerSvg(id, 32)}
+        <article id="codex-tower-${f.id}" class="codex-card codex-fusion-card" style="--card-accent:${f.color};">
+          <div class="codex-card-top">
+            ${codexSpriteHtml(f.spriteUrl, f.spriteFrames, name)}
+            <div class="codex-item-meta">
+              <div class="codex-item-title">${name} ${targetBadgeHtml(f.targets)}</div>
+              <div class="codex-recipe-line">${towerShort(a)} + ${towerShort(b)}</div>
+              <div class="codex-stats-row">
+                <span class="codex-stat">${f.damage} ${t('unit.dmg')}</span>
+                <span class="codex-stat">${f.fireRate}/${secUnit}</span>
+                <span class="codex-stat">${t('unit.rng')} ${f.range}</span>
+              </div>
+              <div class="codex-costs-row">
+                <span>${t('codex.tower.evolveCost', { n: f.classicEvolutionCost, g })}</span>
+                <span>·</span>
+                <span>${t('codex.tower.upgrades', { a: f.upgradeCosts[0], b: f.upgradeCosts[1], g })}</span>
+              </div>
+            </div>
+          </div>
+          <div class="codex-pill-row">${traitPills}</div>
+          <div class="codex-item-desc">${towerRole(f.id)}</div>
+        </article>
+      `;
+    }
+  } else if (tab === 'enemies') {
+    const enemies = buildCodexEnemyEntries();
+    html += `<div class="codex-section-head"><span>${t('codex.sec.xenosUnits')}</span><span class="codex-section-count">${enemies.length}</span></div>`;
+    for (const en of enemies) {
+      const name = enemyName(en.kind);
+      const modeBadge = `<span class="target-badge ${en.flying ? 'air' : 'ground'}">${en.flying ? t('codex.flying') : t('codex.ground')}</span>`;
+      const unlockBadge = en.unlockWave
+        ? `<span class="codex-pill is-wave">${t('codex.unlock', { n: en.unlockWave })}</span>`
+        : '';
+      const traitPills: string[] = [];
+      if (en.traits.armorPct > 0) {
+        traitPills.push(`<span class="codex-pill is-armor">${t('codex.xeno.armorPct', { pct: en.traits.armorPct })}</span>`);
+      }
+      if (en.traits.flatArmorBase > 0) {
+        traitPills.push(`<span class="codex-pill is-armor">${t('codex.xeno.armorFlat', { n: en.traits.flatArmorBase })}</span>`);
+      }
+      if (en.traits.regenPct > 0) {
+        traitPills.push(`<span class="codex-pill is-regen">${t('codex.xeno.regen', { pct: en.traits.regenPct })}</span>`);
+      }
+      if (en.traits.healPct > 0) {
+        traitPills.push(`<span class="codex-pill is-heal">${t('codex.xeno.heal', { pct: en.traits.healPct })}</span>`);
+      }
+      if (en.traits.splits > 0) {
+        traitPills.push(`<span class="codex-pill is-split">${t('codex.xeno.split', { n: en.traits.splits })}</span>`);
+      }
+      if (unlockBadge) traitPills.push(unlockBadge);
+
+      html += `
+        <article class="codex-card codex-enemy-card${en.flying ? ' is-flying' : ''}">
+          <div class="codex-card-top">
+            ${codexSpriteHtml(en.spriteUrl, en.spriteFrames, name)}
+            <div class="codex-item-meta">
+              <div class="codex-item-title">${name} ${modeBadge}</div>
+              <div class="codex-stats-row">
+                <span class="codex-stat">HP ${en.hp}</span>
+                <span class="codex-stat">${t('unit.spd')} ${en.speed}</span>
+                <span class="codex-stat">+${en.reward}${g}</span>
+                <span class="codex-stat is-danger">${t('codex.xeno.lifeCost', { n: en.lifeCost })}</span>
+              </div>
+            </div>
+          </div>
+          ${traitPills.length ? `<div class="codex-pill-row">${traitPills.join('')}</div>` : ''}
+          <div class="codex-item-desc">${enemyDesc(en.kind)}</div>
+        </article>
+      `;
+    }
+
+    const boss = getCodexBossIntel();
+    const bossName = enemyName(boss.kind);
+    html += `<div class="codex-section-head"><span>${t('codex.sec.bossIntel')}</span></div>`;
+    html += `
+      <article class="codex-card codex-boss-card">
+        <div class="codex-card-top">
+          ${codexSpriteHtml(boss.spriteUrl, boss.spriteFrames, bossName, 'is-boss')}
           <div class="codex-item-meta">
-            <div class="codex-item-title">${towerName(id)} ${targetBadgeHtml(def.targets)}</div>
-            <div class="codex-item-sub">${towerShort(a)} + ${towerShort(b)} · ${def.damage} ${t('unit.dmg')} · ${def.fireRate}/${t('unit.sec')}</div>
-            <div class="codex-item-desc">${towerRole(id)}</div>
+            <div class="codex-item-title">${bossName} <span class="target-badge boss">${t('codex.boss.badge')}</span></div>
+            <div class="codex-stats-row">
+              <span class="codex-stat">HP ${boss.hp}</span>
+              <span class="codex-stat">${t('unit.spd')} ${boss.speed}</span>
+              <span class="codex-stat">+${boss.reward}${g}</span>
+              <span class="codex-stat is-danger">${t('codex.xeno.lifeCost', { n: boss.lifeCost })}</span>
+            </div>
           </div>
         </div>
+        <div class="codex-item-desc">${enemyDesc(boss.kind)}</div>
+        <div class="codex-boss-section">
+          <div class="codex-boss-subhead">${t('codex.boss.resistTitle')}</div>
+          <div class="codex-item-desc">${t('codex.boss.resistBody', { slow: boss.slowResistPct, fSlow: boss.freezeSlowPct, fDur: boss.freezeDurPct })}</div>
+        </div>
+        <div class="codex-boss-section is-phase2">
+          <div class="codex-boss-subhead">${t('codex.boss.phase2Title', { hp: boss.phase2HpPct })}</div>
+          <ul class="codex-boss-list">
+            <li>${t('codex.boss.phase2Stun', { count: boss.phase2StunCount, sec: boss.phase2StunSec })}</li>
+            <li>${t('codex.boss.phase2Surge', { pct: boss.phase2SurgePct, sec: boss.phase2SurgeSec })}</li>
+            <li>${t('codex.boss.phase2Escort', { count: boss.phase2EscortCount })}</li>
+          </ul>
+        </div>
+        <div class="codex-boss-dual">${t('codex.boss.dualNote')}</div>
+      </article>
+    `;
+  } else if (tab === 'abilities') {
+    const abilities = buildCodexAbilityEntries();
+    html += `<div class="codex-intro-banner">${t('codex.abilities.intro')}</div>`;
+    for (const ab of abilities) {
+      const phaseLabel = ab.usableInBuild
+        ? t('codex.abilities.anyPhase')
+        : t('codex.abilities.combatOnly');
+      let detail = '';
+      if (ab.id === 'emp') {
+        detail = t('codex.ability.emp.detail', {
+          dur: ab.empFreezeSec,
+          dmg: ab.empBaseDmg,
+          step: ab.empWaveDmgStep,
+        });
+      } else if (ab.id === 'overclock') {
+        detail = t('codex.ability.overclock.detail', {
+          pct: ab.overclockPct,
+          dur: ab.overclockDurSec,
+        });
+      } else if (ab.id === 'supply_drop') {
+        detail = t('codex.ability.supply_drop.detail', {
+          build: ab.supplyBuildGold,
+          combat: ab.supplyCombatGold,
+          g,
+        });
+      } else {
+        detail = t('codex.ability.aegis_pulse.detail', {
+          dur: ab.aegisDurSec,
+          charges: ab.aegisCharges,
+        });
+      }
+      html += `
+        <article class="codex-card codex-ability-card" style="--card-accent:${ab.accent};">
+          <div class="codex-card-top">
+            <div class="codex-icon-frame" style="color:${ab.accent};border-color:${ab.accent};" aria-hidden="true">${ab.icon}</div>
+            <div class="codex-item-meta">
+              <div class="codex-item-title">${t(`ability.${ab.id}.name` as TKey)}</div>
+              <div class="codex-pill-row">
+                <span class="codex-pill is-cd">${t('codex.abilities.cd', { n: ab.cooldownSec })}</span>
+                <span class="codex-pill ${ab.usableInBuild ? 'is-phase-any' : 'is-phase-combat'}">${phaseLabel}</span>
+              </div>
+            </div>
+          </div>
+          <div class="codex-item-desc">${detail}</div>
+        </article>
+      `;
+    }
+  } else if (tab === 'directives') {
+    const schedule = getCodexDirectiveSchedule();
+    const directives = buildCodexDirectiveEntries();
+    html += `<div class="codex-intro-banner">${t('codex.directives.intro', {
+      campaign: schedule.campaignWaves.join('/'),
+      daily: schedule.dailyWaves.join('/'),
+      endless: schedule.endlessInterval,
+    })}</div>`;
+    for (const d of directives) {
+      let detail = '';
+      switch (d.id) {
+        case 'cryo_shatter':
+          detail = t('codex.dir.cryo_shatter.detail', { pct: d.cryoShatterPct });
+          break;
+        case 'fortified_fire':
+          detail = t('codex.dir.fortified_fire.detail', { per: d.fortifiedPerWallPct, max: d.fortifiedMaxPct });
+          break;
+        case 'kinetic_overdrive':
+          detail = t('codex.dir.kinetic_overdrive.detail', { pct: d.fireRatePct });
+          break;
+        case 'sky_watch':
+          detail = t('codex.dir.sky_watch.detail', { rng: d.airRangePct, dmg: d.airDamagePct });
+          break;
+        case 'fusion_rebate':
+          detail = t('codex.dir.fusion_rebate.detail', { gold: d.fusionBonusGold, g });
+          break;
+        case 'bounty_hunter':
+          detail = t('codex.dir.bounty_hunter.detail', { gold: d.bountyKillGold, every: d.bountyKillInterval, g });
+          break;
+        case 'thermal_burn':
+          detail = t('codex.dir.thermal_burn.detail', { dur: d.burnDurPct, dps: d.burnDpsPct });
+          break;
+        case 'emp_surge':
+          detail = t('codex.dir.emp_surge.detail', { sec: d.empFreezeBonusSec });
+          break;
+        case 'field_repair':
+          detail = t('codex.dir.field_repair.detail', { now: d.fieldRepairImmediateLives, boss: d.bossHealLives });
+          break;
+        case 'range_optics':
+          detail = t('codex.dir.range_optics.detail', { pct: d.rangePct });
+          break;
+      }
+      html += `
+        <article class="codex-card codex-directive-card" style="--card-accent:${d.accent};">
+          <div class="codex-card-top">
+            <div class="codex-icon-frame is-compact" style="color:${d.accent};border-color:${d.accent};" aria-hidden="true">${d.icon}</div>
+            <div class="codex-item-meta">
+              <div class="codex-item-title">
+                <span>${t(`dir.${d.id}.name` as TKey)}</span>
+                <span class="codex-pill is-cat-${d.category}">${t(`codex.dir.cat.${d.category}` as TKey)}</span>
+              </div>
+              <div class="codex-item-desc">${detail}</div>
+            </div>
+          </div>
+        </article>
       `;
     }
   } else {
-    for (const kind of ALL_ENEMY_KINDS) {
-      const st = ENEMY_BASE_STATS[kind];
-      const isFly = !!st.flying;
-      const eliteInfo = ELITE_SCHEDULE.find((e) => e.kind === kind);
-      const unlockWave = kind === 'wasp' ? 6 : kind === 'drake' ? 12 : eliteInfo?.unlockWave;
-      const unlockTag = unlockWave ? ` · ${t('codex.unlock', { n: unlockWave })}` : '';
-      const modeBadge = `<span class="target-badge ${isFly ? 'air' : 'ground'}">${isFly ? t('codex.flying') : t('codex.ground')}</span>`;
-      html += `
-        <div class="codex-item">
-          <div class="codex-swatch" style="background:${ENEMY_COLORS[kind]};">${isFly ? '▲' : '●'}</div>
-          <div class="codex-item-meta">
-            <div class="codex-item-title">${enemyName(kind)} ${modeBadge}</div>
-            <div class="codex-item-sub">HP ${st.hp} · ${t('unit.spd')} ${st.speed} · +${st.reward}${t('unit.gold')}${unlockTag}</div>
-            <div class="codex-item-desc">${enemyDesc(kind)}</div>
-          </div>
-        </div>
-      `;
-    }
+    const mech = getCodexMechanicsData();
+    html += `
+      <article class="codex-card codex-mech-card" style="--card-accent:#f59e0b;">
+        <div class="codex-mech-title">${t('codex.mech.modes.title')}</div>
+        <div class="codex-item-desc">${t('codex.mech.modes.classic', {
+          maps: mech.classicMapCount,
+          stars: mech.classicMaxStars,
+          evo: mech.classicEvolutionCost,
+          g,
+        })}</div>
+        <div class="codex-item-desc codex-mech-sep">${t('codex.mech.modes.maze', {
+          sectors: mech.mazeSectorCount,
+          stars: mech.mazeMaxStars,
+          pods: mech.podsPerDraft,
+        })}</div>
+      </article>
+      <article class="codex-card codex-mech-card" style="--card-accent:#22c55e;">
+        <div class="codex-mech-title">${t('codex.mech.early.title')}</div>
+        <div class="codex-item-desc">${t('codex.mech.early.body', {
+          base: mech.earlyBaseGold,
+          per: mech.earlyPerEnemyGold,
+          min: mech.earlyMinGold,
+          max: mech.earlyMaxGold,
+          g,
+        })}</div>
+      </article>
+      <article class="codex-card codex-mech-card" style="--card-accent:#a855f7;">
+        <div class="codex-mech-title">${t('codex.mech.lab.title')}</div>
+        <div class="codex-item-desc">${t('codex.mech.lab.body', {
+          total: mech.totalMaxStars,
+          bonus: mech.maxContractBonusStars,
+          per: mech.contractsPerBonusStar,
+          perks: mech.labPerkCount,
+          levels: mech.labMaxLevel,
+          costs: `${mech.labLevelCosts.join('/')}★`,
+          hard: mech.hardUnlockStars,
+          insane: mech.insaneUnlockStars,
+          node: mech.powerNodePct,
+        })}</div>
+      </article>
+      <article class="codex-card codex-mech-card" style="--card-accent:#38bdf8;">
+        <div class="codex-mech-title">${t('codex.mech.daily.title')}</div>
+        <div class="codex-item-desc">${t('codex.mech.daily.body', { waves: mech.dailyTotalWaves })}</div>
+      </article>
+      <article class="codex-card codex-mech-card" style="--card-accent:#f43f5e;">
+        <div class="codex-mech-title">${t('codex.mech.endless.title')}</div>
+        <div class="codex-item-desc">${t('codex.mech.endless.body', {
+          boss: mech.endlessBossInterval,
+          dir: mech.endlessDirectiveInterval,
+        })}</div>
+      </article>
+    `;
   }
+
   dom.codexBody.innerHTML = html;
 }
 

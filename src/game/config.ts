@@ -624,8 +624,22 @@ export function evolveClassicTower(
   };
 }
 
+export const EARLY_WAVE_BONUS_BASE = 4;
+export const EARLY_WAVE_BONUS_PER_ENEMY = 2;
+export const EARLY_WAVE_BONUS_MIN = 6;
+export const EARLY_WAVE_BONUS_MAX = 24;
+export const WASP_UNLOCK_WAVE = 6;
+export const DRAKE_UNLOCK_WAVE = 12;
+export const ENDLESS_BOSS_INTERVAL = 5;
+
 export function computeEarlyWaveBonus(aliveEnemies: number): number {
-  return Math.max(6, Math.min(24, 4 + Math.max(0, Math.floor(aliveEnemies)) * 2));
+  return Math.max(
+    EARLY_WAVE_BONUS_MIN,
+    Math.min(
+      EARLY_WAVE_BONUS_MAX,
+      EARLY_WAVE_BONUS_BASE + Math.max(0, Math.floor(aliveEnemies)) * EARLY_WAVE_BONUS_PER_ENEMY
+    )
+  );
 }
 
 export function canCallWaveEarly(input: {
@@ -652,6 +666,7 @@ export function canCallWaveEarly(input: {
 export const EMP_COOLDOWN_SEC = 35;
 export const EMP_FREEZE_SEC = 2.2;
 export const EMP_BASE_DMG = 28;
+export const EMP_WAVE_DMG_STEP = 2;
 
 export const TARGET_PRIORITIES: readonly ('first' | 'strong' | 'close' | 'last')[] = [
   'first',

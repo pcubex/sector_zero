@@ -413,7 +413,7 @@
           <div id="hub-panel-codex" class="hub-panel hub-panel-sub" role="tabpanel" aria-labelledby="hub-tab-codex" hidden>
             <div class="hub-sub-head">
               <h2 class="modal-title" data-i18n="codex.title">TACTICAL CODEX</h2>
-              <p class="modal-subtitle left" data-i18n="codex.sub">Turret targeting, Tier 2 tech fusions, and Xenos intel</p>
+              <p class="modal-subtitle left" data-i18n="codex.sub">Turrets, Xenos intel, orbital modules, directives &amp; rules</p>
             </div>
             <div id="codex-hub-slot" class="hub-inline-slot"></div>
           </div>
@@ -508,18 +508,20 @@
           <div class="modal-head-row">
             <div>
               <h2 id="codex-heading" class="modal-title" data-i18n="codex.title">TACTICAL CODEX</h2>
-              <p class="modal-subtitle left" data-i18n="codex.sub">Turret targeting, Tier 2 tech fusions, and Xenos intel</p>
+              <p class="modal-subtitle left" data-i18n="codex.sub">Turrets, Xenos intel, orbital modules, directives &amp; rules</p>
             </div>
             <button id="btn-close-codex" type="button" class="drawer-close-btn" aria-label="Close Codex" data-i18n-aria="codex.close">✕</button>
           </div>
           <div id="codex-modal-slot" class="modal-host-slot">
             <div id="codex-content" class="hub-reusable-content">
-              <div class="codex-tabs" role="tablist">
-                <button type="button" class="codex-tab active" data-codex-tab="towers" data-i18n="codex.tab.towers">TURRETS</button>
-                <button type="button" class="codex-tab" data-codex-tab="fusions" data-i18n="codex.tab.fusions">FUSIONS</button>
-                <button type="button" class="codex-tab" data-codex-tab="enemies" data-i18n="codex.tab.enemies">XENOS</button>
+              <div class="codex-tabs" role="tablist" aria-label="Codex Sections" data-i18n-aria="codex.tabs.aria">
+                <button id="codex-tab-towers" type="button" class="codex-tab active" role="tab" aria-selected="true" tabindex="0" data-codex-tab="towers" data-i18n="codex.tab.towers">TURRETS</button>
+                <button id="codex-tab-enemies" type="button" class="codex-tab" role="tab" aria-selected="false" tabindex="-1" data-codex-tab="enemies" data-i18n="codex.tab.enemies">XENOS</button>
+                <button id="codex-tab-abilities" type="button" class="codex-tab" role="tab" aria-selected="false" tabindex="-1" data-codex-tab="abilities" data-i18n="codex.tab.abilities">MODULES</button>
+                <button id="codex-tab-directives" type="button" class="codex-tab" role="tab" aria-selected="false" tabindex="-1" data-codex-tab="directives" data-i18n="codex.tab.directives">DIRECTIVES</button>
+                <button id="codex-tab-mechanics" type="button" class="codex-tab" role="tab" aria-selected="false" tabindex="-1" data-codex-tab="mechanics" data-i18n="codex.tab.mechanics">MECHANICS</button>
               </div>
-              <div id="codex-body" class="codex-body"></div>
+              <div id="codex-body" class="codex-body" role="tabpanel" aria-labelledby="codex-tab-towers" tabindex="0"></div>
             </div>
           </div>
         </div>

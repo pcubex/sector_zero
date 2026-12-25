@@ -1,0 +1,482 @@
+import {
+  ABILITY_DEFS,
+  ABILITY_IDS,
+  AEGIS_DURATION_SEC,
+  AEGIS_SHIELD_CHARGES,
+  OVERCLOCK_DURATION_SEC,
+  OVERCLOCK_RATE_MUL,
+  SUPPLY_DROP_BUILD_GOLD,
+  SUPPLY_DROP_COMBAT_GOLD,
+} from './abilities.ts';
+import { CLASSIC_MAPS } from './classic.ts';
+import {
+  ALL_ENEMY_KINDS,
+  BOSS_FREEZE_CONVERT_SLOW,
+  BOSS_FREEZE_DUR_MUL,
+  BOSS_PHASE2_ESCORT_COUNT,
+  BOSS_PHASE2_HP_RATIO,
+  BOSS_PHASE2_STUN_COUNT,
+  BOSS_PHASE2_STUN_SEC,
+  BOSS_PHASE2_SURGE_MUL,
+  BOSS_PHASE2_SURGE_SEC,
+  BOSS_SLOW_RESIST,
+  CLASSIC_EVOLUTION_BASE_COST,
+  DRAKE_UNLOCK_WAVE,
+  EARLY_WAVE_BONUS_BASE,
+  EARLY_WAVE_BONUS_MAX,
+  EARLY_WAVE_BONUS_MIN,
+  EARLY_WAVE_BONUS_PER_ENEMY,
+  ELITE_SCHEDULE,
+  EMP_BASE_DMG,
+  EMP_FREEZE_SEC,
+  EMP_WAVE_DMG_STEP,
+  ENDLESS_BOSS_INTERVAL,
+  ENEMY_BASE_STATS,
+  FUSION_RECIPES,
+  POWER_NODE_RATE_MUL,
+  TOWER_DEFS,
+  WASP_UNLOCK_WAVE,
+  getClassicEvolutions,
+  getClassicTowerCost,
+  makeEnemySpec,
+} from './config.ts';
+import { DAILY_TOTAL_WAVES } from './daily.ts';
+import {
+  CAMPAIGN_DIRECTIVE_WAVES,
+  DAILY_DIRECTIVE_WAVES,
+  DIRECTIVE_DEFS,
+  DIRECTIVE_IDS,
+  ENDLESS_DIRECTIVE_INTERVAL,
+  FIELD_REPAIR_IMMEDIATE_LIVES,
+  computeDirectiveModifiers,
+  type DirectiveCategory,
+} from './directives.ts';
+import { SECTORS } from './levels.ts';
+import {
+  CONTRACTS_PER_BONUS_STAR,
+  LAB_LEVEL_COSTS,
+  LAB_MAX_LEVEL,
+  LAB_PERK_IDS,
+  MAX_CONTRACT_BONUS_STARS,
+} from './meta.ts';
+import { DIFFICULTY_UNLOCK_STARS } from './progression.ts';
+import {
+  ENEMY_SPRITE_FRAMES,
+  TOWER_SPRITE_FRAMES,
+  getEnemySpriteUrl,
+  getTowerSpriteUrl,
+} from './sprites.ts';
+import {
+  BASE_ELEMENTS,
+  PODS_PER_DRAFT,
+  type AbilityId,
+  type BaseElement,
+  type DirectiveId,
+  type EnemyKind,
+  type FusionId,
+  type TargetMode,
+  type TowerDef,
+  type TowerId,
+} from './types.ts';
+
+export type CodexTab = 'towers' | 'enemies' | 'abilities' | 'directives' | 'mechanics';
+
+export const CODEX_TABS: readonly CodexTab[] = [
+  'towers',
+  'enemies',
+  'abilities',
+  'directives',
+  'mechanics',
+];
+
+export function isCodexTab(val: unknown): val is CodexTab {
+  return typeof val === 'string' && (CODEX_TABS as readonly string[]).includes(val);
+}
+
+export type CodexDamageTrait =
+  | { kind: 'beam' }
+  | { kind: 'kinetic' }
+  | { kind: 'aoe'; splash: number }
+  | { kind: 'slow'; pct: number; dur: number }
+  | { kind: 'burn'; dps: number }
+  | { kind: 'chain'; count: number }
+  | { kind: 'stun'; pct: number }
+  | { kind: 'multi'; count: number };
+
+export interface CodexEvoBranch {
+  id: FusionId;
+  partnerId: BaseElement;
+  spriteUrl: string;
+  spriteFrames: number;
+  color: string;
+}
+
+export interface CodexBaseTowerEntry {
+  id: BaseElement;
+  spriteUrl: string;
+  spriteFrames: number;
+  color: string;
+  targets: TargetMode;
+  damage: number;
+  fireRate: number;
+  range: number;
+  classicCost: number;
+  upgradeCosts: readonly [number, number];
+  damageTraits: CodexDamageTrait[];
+  evolutions: CodexEvoBranch[];
+}
+
+export interface CodexFusionTowerEntry {
+  id: FusionId;
+  recipe: readonly [BaseElement, BaseElement];
+  spriteUrl: string;
+  spriteFrames: number;
+  color: string;
+  targets: TargetMode;
+  damage: number;
+  fireRate: number;
+  range: number;
+  classicEvolutionCost: number;
+  upgradeCosts: readonly [number, number];
+  damageTraits: CodexDamageTrait[];
+}
+
+export interface CodexEnemyTraits {
+  armorPct: number;
+  flatArmorBase: number;
+  regenPct: number;
+  healPct: number;
+  splits: number;
+}
+
+export interface CodexEnemyEntry {
+  kind: Exclude<EnemyKind, 'boss'>;
+  spriteUrl: string;
+  spriteFrames: number;
+  flying: boolean;
+  hp: number;
+  speed: number;
+  reward: number;
+  lifeCost: number;
+  unlockWave: number | null;
+  traits: CodexEnemyTraits;
+}
+
+export interface CodexBossIntel {
+  kind: 'boss';
+  spriteUrl: string;
+  spriteFrames: number;
+  hp: number;
+  speed: number;
+  reward: number;
+  lifeCost: number;
+  slowResistPct: number;
+  freezeSlowPct: number;
+  freezeDurPct: number;
+  phase2HpPct: number;
+  phase2StunCount: number;
+  phase2StunSec: number;
+  phase2SurgePct: number;
+  phase2SurgeSec: number;
+  phase2EscortCount: number;
+}
+
+export interface CodexAbilityEntry {
+  id: AbilityId;
+  icon: string;
+  accent: string;
+  cooldownSec: number;
+  usableInBuild: boolean;
+  usableInCombat: boolean;
+  empFreezeSec: number;
+  empBaseDmg: number;
+  empWaveDmgStep: number;
+  overclockPct: number;
+  overclockDurSec: number;
+  supplyBuildGold: number;
+  supplyCombatGold: number;
+  aegisCharges: number;
+  aegisDurSec: number;
+}
+
+export interface CodexDirectiveSchedule {
+  campaignWaves: readonly number[];
+  dailyWaves: readonly number[];
+  endlessInterval: number;
+}
+
+export interface CodexDirectiveEntry {
+  id: DirectiveId;
+  icon: string;
+  accent: string;
+  category: DirectiveCategory;
+  cryoShatterPct: number;
+  fortifiedPerWallPct: number;
+  fortifiedMaxPct: number;
+  fireRatePct: number;
+  airRangePct: number;
+  airDamagePct: number;
+  fusionBonusGold: number;
+  bountyKillInterval: number;
+  bountyKillGold: number;
+  burnDurPct: number;
+  burnDpsPct: number;
+  empFreezeBonusSec: number;
+  fieldRepairImmediateLives: number;
+  bossHealLives: number;
+  rangePct: number;
+}
+
+export interface CodexMechanicsData {
+  classicMapCount: number;
+  classicMaxStars: number;
+  mazeSectorCount: number;
+  mazeMaxStars: number;
+  totalMaxStars: number;
+  podsPerDraft: number;
+  classicEvolutionCost: number;
+  powerNodePct: number;
+  earlyMinGold: number;
+  earlyMaxGold: number;
+  earlyBaseGold: number;
+  earlyPerEnemyGold: number;
+  labPerkCount: number;
+  labMaxLevel: number;
+  labLevelCosts: readonly [number, number, number];
+  contractsPerBonusStar: number;
+  maxContractBonusStars: number;
+  dailyTotalWaves: number;
+  endlessBossInterval: number;
+  endlessDirectiveInterval: number;
+  hardUnlockStars: number;
+  insaneUnlockStars: number;
+}
+
+function deriveDamageTraits(def: TowerDef): CodexDamageTrait[] {
+  const traits: CodexDamageTrait[] = [];
+  if (def.projSpeed === 0 && def.chains === 0 && def.splash === 0 && def.multiTarget <= 1) {
+    traits.push({ kind: 'beam' });
+  }
+  if (def.splash > 0) {
+    traits.push({ kind: 'aoe', splash: def.splash });
+  }
+  if (def.chains > 0) {
+    traits.push({ kind: 'chain', count: def.chains });
+  }
+  if (def.multiTarget > 1) {
+    traits.push({ kind: 'multi', count: def.multiTarget });
+  }
+  if (def.slow > 0) {
+    traits.push({ kind: 'slow', pct: Math.round(def.slow * 100), dur: def.slowDur });
+  }
+  if (def.burn > 0) {
+    traits.push({ kind: 'burn', dps: def.burn });
+  }
+  if (def.freezeChance > 0) {
+    traits.push({ kind: 'stun', pct: Math.round(def.freezeChance * 100) });
+  }
+  if (traits.length === 0) {
+    traits.push({ kind: 'kinetic' });
+  }
+  return traits;
+}
+
+export function buildCodexTowerEntries(): {
+  base: CodexBaseTowerEntry[];
+  fusions: CodexFusionTowerEntry[];
+} {
+  const base: CodexBaseTowerEntry[] = BASE_ELEMENTS.map((id) => {
+    const def = TOWER_DEFS[id];
+    const evolutions: CodexEvoBranch[] = getClassicEvolutions(id).map((evoId) => {
+      const recipe = TOWER_DEFS[evoId].recipe!;
+      const partnerId: BaseElement = recipe[0] === id ? recipe[1] : recipe[0];
+      return {
+        id: evoId,
+        partnerId,
+        spriteUrl: getTowerSpriteUrl(evoId),
+        spriteFrames: TOWER_SPRITE_FRAMES,
+        color: TOWER_DEFS[evoId].color,
+      };
+    });
+    return {
+      id,
+      spriteUrl: getTowerSpriteUrl(id),
+      spriteFrames: TOWER_SPRITE_FRAMES,
+      color: def.color,
+      targets: def.targets,
+      damage: def.damage,
+      fireRate: def.fireRate,
+      range: def.range,
+      classicCost: getClassicTowerCost(id),
+      upgradeCosts: def.upgradeCosts,
+      damageTraits: deriveDamageTraits(def),
+      evolutions,
+    };
+  });
+
+  const fusions: CodexFusionTowerEntry[] = FUSION_RECIPES.map((id: TowerId) => {
+    const fId = id as FusionId;
+    const def = TOWER_DEFS[fId];
+    return {
+      id: fId,
+      recipe: def.recipe!,
+      spriteUrl: getTowerSpriteUrl(fId),
+      spriteFrames: TOWER_SPRITE_FRAMES,
+      color: def.color,
+      targets: def.targets,
+      damage: def.damage,
+      fireRate: def.fireRate,
+      range: def.range,
+      classicEvolutionCost: CLASSIC_EVOLUTION_BASE_COST,
+      upgradeCosts: def.upgradeCosts,
+      damageTraits: deriveDamageTraits(def),
+    };
+  });
+
+  return { base, fusions };
+}
+
+export function buildCodexEnemyEntries(): CodexEnemyEntry[] {
+  const out: CodexEnemyEntry[] = [];
+  for (const kind of ALL_ENEMY_KINDS) {
+    if (kind === 'boss') continue;
+    const base = ENEMY_BASE_STATS[kind];
+    const eliteInfo = ELITE_SCHEDULE.find((e) => e.kind === kind);
+    const unlockWave =
+      kind === 'wasp'
+        ? WASP_UNLOCK_WAVE
+        : kind === 'drake'
+          ? DRAKE_UNLOCK_WAVE
+          : eliteInfo?.unlockWave ?? null;
+    const sample = makeEnemySpec(kind, unlockWave ?? 1, 1, 1);
+    out.push({
+      kind,
+      spriteUrl: getEnemySpriteUrl(kind),
+      spriteFrames: ENEMY_SPRITE_FRAMES,
+      flying: Boolean(base.flying),
+      hp: base.hp,
+      speed: base.speed,
+      reward: base.reward,
+      lifeCost: base.lifeCost,
+      unlockWave,
+      traits: {
+        armorPct: Math.round((sample.armorPct ?? 0) * 100),
+        flatArmorBase: sample.armor ?? 0,
+        regenPct: Math.round((sample.regen ?? 0) * 100),
+        healPct: Math.round((sample.heal ?? 0) * 100),
+        splits: sample.splits ?? 0,
+      },
+    });
+  }
+  return out;
+}
+
+export function getCodexBossIntel(): CodexBossIntel {
+  const base = ENEMY_BASE_STATS.boss;
+  return {
+    kind: 'boss',
+    spriteUrl: getEnemySpriteUrl('boss'),
+    spriteFrames: ENEMY_SPRITE_FRAMES,
+    hp: base.hp,
+    speed: base.speed,
+    reward: base.reward,
+    lifeCost: base.lifeCost,
+    slowResistPct: Math.round(BOSS_SLOW_RESIST * 100),
+    freezeSlowPct: Math.round(BOSS_FREEZE_CONVERT_SLOW * 100),
+    freezeDurPct: Math.round(BOSS_FREEZE_DUR_MUL * 100),
+    phase2HpPct: Math.round(BOSS_PHASE2_HP_RATIO * 100),
+    phase2StunCount: BOSS_PHASE2_STUN_COUNT,
+    phase2StunSec: BOSS_PHASE2_STUN_SEC,
+    phase2SurgePct: Math.round((BOSS_PHASE2_SURGE_MUL - 1) * 100),
+    phase2SurgeSec: BOSS_PHASE2_SURGE_SEC,
+    phase2EscortCount: BOSS_PHASE2_ESCORT_COUNT,
+  };
+}
+
+export function buildCodexAbilityEntries(): CodexAbilityEntry[] {
+  return ABILITY_IDS.map((id) => {
+    const def = ABILITY_DEFS[id];
+    return {
+      id,
+      icon: def.icon,
+      accent: def.accent,
+      cooldownSec: def.cooldownSec,
+      usableInBuild: def.usableInBuild,
+      usableInCombat: def.usableInCombat,
+      empFreezeSec: EMP_FREEZE_SEC,
+      empBaseDmg: EMP_BASE_DMG,
+      empWaveDmgStep: EMP_WAVE_DMG_STEP,
+      overclockPct: Math.round((OVERCLOCK_RATE_MUL - 1) * 100),
+      overclockDurSec: OVERCLOCK_DURATION_SEC,
+      supplyBuildGold: SUPPLY_DROP_BUILD_GOLD,
+      supplyCombatGold: SUPPLY_DROP_COMBAT_GOLD,
+      aegisCharges: AEGIS_SHIELD_CHARGES,
+      aegisDurSec: AEGIS_DURATION_SEC,
+    };
+  });
+}
+
+export function getCodexDirectiveSchedule(): CodexDirectiveSchedule {
+  return {
+    campaignWaves: CAMPAIGN_DIRECTIVE_WAVES,
+    dailyWaves: DAILY_DIRECTIVE_WAVES,
+    endlessInterval: ENDLESS_DIRECTIVE_INTERVAL,
+  };
+}
+
+export function buildCodexDirectiveEntries(): CodexDirectiveEntry[] {
+  return DIRECTIVE_IDS.map((id) => {
+    const def = DIRECTIVE_DEFS[id];
+    const mods = computeDirectiveModifiers([id]);
+    return {
+      id,
+      icon: def.icon,
+      accent: def.accent,
+      category: def.category,
+      cryoShatterPct: Math.round((mods.cryoShatterMul - 1) * 100),
+      fortifiedPerWallPct: Math.round(mods.fortifiedWallDmgPerWall * 100),
+      fortifiedMaxPct: Math.round(mods.fortifiedWallMaxBonus * 100),
+      fireRatePct: Math.round((mods.fireRateMul - 1) * 100),
+      airRangePct: Math.round((mods.airRangeMul - 1) * 100),
+      airDamagePct: Math.round((mods.airDamageMul - 1) * 100),
+      fusionBonusGold: mods.fusionBonusGold,
+      bountyKillInterval: mods.bountyKillInterval,
+      bountyKillGold: mods.bountyKillGold,
+      burnDurPct: Math.round((mods.burnDurMul - 1) * 100),
+      burnDpsPct: Math.round((mods.burnDpsMul - 1) * 100),
+      empFreezeBonusSec: mods.empFreezeBonusSec,
+      fieldRepairImmediateLives: id === 'field_repair' ? FIELD_REPAIR_IMMEDIATE_LIVES : 0,
+      bossHealLives: mods.bossHealLives,
+      rangePct: Math.round((mods.rangeMul - 1) * 100),
+    };
+  });
+}
+
+export function getCodexMechanicsData(): CodexMechanicsData {
+  const classicMaxStars = CLASSIC_MAPS.length * 3;
+  const mazeMaxStars = SECTORS.length * 3;
+  return {
+    classicMapCount: CLASSIC_MAPS.length,
+    classicMaxStars,
+    mazeSectorCount: SECTORS.length,
+    mazeMaxStars,
+    totalMaxStars: classicMaxStars + mazeMaxStars,
+    podsPerDraft: PODS_PER_DRAFT,
+    classicEvolutionCost: CLASSIC_EVOLUTION_BASE_COST,
+    powerNodePct: Math.round((POWER_NODE_RATE_MUL - 1) * 100),
+    earlyMinGold: EARLY_WAVE_BONUS_MIN,
+    earlyMaxGold: EARLY_WAVE_BONUS_MAX,
+    earlyBaseGold: EARLY_WAVE_BONUS_BASE,
+    earlyPerEnemyGold: EARLY_WAVE_BONUS_PER_ENEMY,
+    labPerkCount: LAB_PERK_IDS.length,
+    labMaxLevel: LAB_MAX_LEVEL,
+    labLevelCosts: LAB_LEVEL_COSTS,
+    contractsPerBonusStar: CONTRACTS_PER_BONUS_STAR,
+    maxContractBonusStars: MAX_CONTRACT_BONUS_STARS,
+    dailyTotalWaves: DAILY_TOTAL_WAVES,
+    endlessBossInterval: ENDLESS_BOSS_INTERVAL,
+    endlessDirectiveInterval: ENDLESS_DIRECTIVE_INTERVAL,
+    hardUnlockStars: DIFFICULTY_UNLOCK_STARS.hard,
+    insaneUnlockStars: DIFFICULTY_UNLOCK_STARS.insane,
+  };
+}

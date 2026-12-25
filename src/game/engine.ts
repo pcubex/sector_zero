@@ -38,6 +38,7 @@ import {
   computeWaveClearGold,
   EMP_BASE_DMG,
   EMP_FREEZE_SEC,
+  EMP_WAVE_DMG_STEP,
   evolveClassicTower,
   POWER_NODE_RATE_MUL,
   TARGET_PRIORITIES,
@@ -74,6 +75,7 @@ import {
   spawnClassicEnemyInit,
   stepClassicEnemyMovement,
 } from './classic.ts';
+import { CODEX_TABS, isCodexTab } from './codex.ts';
 import { CONTRACT_DEFS, evaluateContracts, sanitizeContracts } from './contracts.ts';
 import {
   getDailyDirectiveRng,
@@ -82,6 +84,7 @@ import {
   rollDailyDraftQueue,
 } from './daily.ts';
 import {
+  FIELD_REPAIR_IMMEDIATE_LIVES,
   computeDirectiveModifiers,
   getEffectiveTowerRange,
   getFortifiedWallDamageMul,
@@ -1439,7 +1442,7 @@ export function bootGame(): void {
         if (!froze && e.kind === 'boss') {
           spawnFloatingText(e.x, e.y - 0.52, tr('float.resist'), '#7dd3fc');
         }
-        damageEnemy(e, EMP_BASE_DMG + state.wave * 2, '#38bdf8');
+        damageEnemy(e, EMP_BASE_DMG + state.wave * EMP_WAVE_DMG_STEP, '#38bdf8');
         spawnParticles(e.x, e.y, '#38bdf8', 5, 2.2);
       }
       spawnFloatingText(COLS / 2, ROWS / 2, tr('emp.pulse'), '#38bdf8');
@@ -1551,8 +1554,8 @@ export function bootGame(): void {
       state.abilityCooldowns.emp = 0;
       spawnFloatingText(COLS / 2, ROWS / 2, tr('emp.ready'), '#7dd3fc');
     } else if (id === 'field_repair') {
-      const healed = Math.min(state.maxLives - state.lives, 3);
-      state.lives = Math.min(state.maxLives, state.lives + 3);
+      const healed = Math.min(state.maxLives - state.lives, FIELD_REPAIR_IMMEDIATE_LIVES);
+      state.lives = Math.min(state.maxLives, state.lives + FIELD_REPAIR_IMMEDIATE_LIVES);
       if (healed > 0) {
         const primaryExit = getPrimaryExitPoint();
         spawnFloatingText(primaryExit.c + 0.5, primaryExit.r - 0.1, `+${healed} ❤`, '#4ade80');
@@ -2997,11 +3000,16 @@ export function bootGame(): void {
   let resetConfirmPending = false;
   const HUB_TAB_ORDER: readonly HubTab[] = ['play', 'lab', 'contracts', 'codex'];
 
-  const syncCodexTabButtons = (tab: CodexTab): void => {
-    dom.codexContent.querySelectorAll<HTMLElement>('[data-codex-tab]').forEach((el) => {
+  const syncCodexTabButtons = (tab: CodexTab, focusTab = false): void => {
+    dom.codexContent.querySelectorAll<HTMLButtonElement>('[data-codex-tab]').forEach((el) => {
       const isActive = el.dataset.codexTab === tab;
       el.classList.toggle('active', isActive);
       el.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      el.tabIndex = isActive ? 0 : -1;
+      if (isActive) {
+        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        if (focusTab) el.focus();
+      }
     });
     renderCodexModal(dom, tab);
   };
@@ -3171,17 +3179,84 @@ export function bootGame(): void {
   dom.codexModal.addEventListener('click', (e) => {
     if (e.target === dom.codexModal) closeCodex();
   });
+  let codexJumpTimer = 0;
   dom.codexContent.addEventListener('click', (e) => {
-    const tabBtn = e.target instanceof Element ? e.target.closest('[data-codex-tab]') : null;
+    const target = e.target instanceof Element ? e.target : null;
+    if (!target) return;
+    const tabBtn = target.closest('[data-codex-tab]');
     if (tabBtn) {
-      const tab = tabBtn.getAttribute('data-codex-tab') as CodexTab | null;
-      if (tab) {
+      const tab = tabBtn.getAttribute('data-codex-tab');
+      if (isCodexTab(tab)) {
         activeCodexTab = tab;
         syncCodexTabButtons(tab);
         haptic('light');
       }
+      return;
+    }
+    const jumpBtn = target.closest<HTMLElement>('[data-codex-jump]');
+    if (jumpBtn) {
+      const jumpId = jumpBtn.dataset.codexJump;
+      if (!jumpId) return;
+      const card = dom.codexBody.querySelector<HTMLElement>(`#codex-tower-${jumpId}`);
+      if (card) {
+        const reduced =
+          typeof window !== 'undefined' &&
+          window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        card.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+        dom.codexBody
+          .querySelectorAll('.codex-jump-highlight')
+          .forEach((el) => el.classList.remove('codex-jump-highlight'));
+        card.classList.add('codex-jump-highlight');
+        window.clearTimeout(codexJumpTimer);
+        codexJumpTimer = window.setTimeout(() => {
+          card.classList.remove('codex-jump-highlight');
+        }, 1200);
+        haptic('light');
+      }
     }
   });
+
+  const codexTabsEl = dom.codexContent.querySelector<HTMLElement>('.codex-tabs');
+  if (codexTabsEl) {
+    codexTabsEl.addEventListener('keydown', (e) => {
+      const currentIdx = CODEX_TABS.indexOf(activeCodexTab);
+      if (currentIdx === -1) return;
+      let nextIdx = -1;
+      if (e.key === 'ArrowRight') nextIdx = (currentIdx + 1) % CODEX_TABS.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (currentIdx - 1 + CODEX_TABS.length) % CODEX_TABS.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = CODEX_TABS.length - 1;
+      if (nextIdx === -1) return;
+      e.preventDefault();
+      activeCodexTab = CODEX_TABS[nextIdx];
+      syncCodexTabButtons(activeCodexTab, true);
+      haptic('light');
+    });
+
+    const supportsScrollTimeline =
+      typeof CSS !== 'undefined' && CSS.supports?.('animation-timeline', 'scroll()');
+    if (!supportsScrollTimeline && typeof IntersectionObserver !== 'undefined') {
+      const tabEls = Array.from(codexTabsEl.querySelectorAll<HTMLElement>('[data-codex-tab]'));
+      const firstTab = tabEls[0];
+      const lastTab = tabEls[tabEls.length - 1];
+      if (firstTab && lastTab) {
+        const edgeObs = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (entry.target === firstTab) {
+                codexTabsEl.classList.toggle('more-start', !entry.isIntersecting);
+              } else if (entry.target === lastTab) {
+                codexTabsEl.classList.toggle('more-end', !entry.isIntersecting);
+              }
+            }
+          },
+          { root: codexTabsEl, threshold: 0.99 }
+        );
+        edgeObs.observe(firstTab);
+        edgeObs.observe(lastTab);
+      }
+    }
+  }
 
   dom.btnCloseSettings.addEventListener('click', closeSettings);
   dom.settingsModal.addEventListener('click', (e) => {
