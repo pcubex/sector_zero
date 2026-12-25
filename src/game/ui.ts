@@ -21,7 +21,6 @@ import {
   getClassicTowerCost,
   getMissionSectorConfig,
   getMvpTower,
-  getNextUnclearedLevel,
   getNextWavePreview,
   getTowerSellValue,
   getTowerStats,
@@ -34,6 +33,7 @@ import {
   CLASSIC_MAPS,
   getClassicBuildPad,
   getClassicMapConfig,
+  getNextClassicMap,
   getUniqueClassicPortals,
 } from './classic.ts';
 import { REVIVE_LIVES_RESTORED } from './ads.ts';
@@ -43,7 +43,7 @@ import {
   CONTRACT_IDS,
   sanitizeContracts,
 } from './contracts.ts';
-import { generateDailySector, getUtcDateString } from './daily.ts';
+import { getUtcDateString } from './daily.ts';
 import {
   DIRECTIVE_DEFS,
   computeDirectiveModifiers,
@@ -62,7 +62,6 @@ import {
   getAvailableStars,
   getClassicStarsTotal,
   getContractBonusStars,
-  getEarnedStarsTotal,
   getEffectiveWallRemoveCost,
   getMazeStarsTotal,
   getPerkLevel,
@@ -70,6 +69,12 @@ import {
   getSpentStars,
   type LabBonuses,
 } from './meta.ts';
+import {
+  getClassicMapLockStatus,
+  getDifficultyLockStatus,
+  getMazeSectorLockStatus,
+  type LevelLockStatus,
+} from './progression.ts';
 import {
   classicMapName,
   classicMapSub,
@@ -95,7 +100,6 @@ import {
   CELL_OBSTACLE,
   CELL_WALL,
   CLASSIC_BUILD_ORDER,
-  CLASSIC_SECTOR_COUNT,
   DAILY_SECTOR_ID,
   PODS_PER_DRAFT,
   type AbilityLoadout,
@@ -207,7 +211,6 @@ export interface GameDOM {
   btnMenuContinue: HTMLButtonElement;
   menuContinueLabel: HTMLElement;
   btnMenuPlay: HTMLButtonElement;
-  btnMenuSectors: HTMLButtonElement;
   btnMenuDaily: HTMLButtonElement;
   menuDailyStatus: HTMLElement;
   btnMenuEndless: HTMLButtonElement;
@@ -219,19 +222,19 @@ export interface GameDOM {
 
   sectorScreen: HTMLElement;
   btnSectorsBack: HTMLButtonElement;
+  sectorModeTitle: HTMLElement;
+  sectorModeSub: HTMLElement;
+  sectorDevPill: HTMLElement;
   totalStarsLabel: HTMLElement;
-  modeTabs: HTMLElement;
   difficultySelector: HTMLElement;
   difficultyDesc: HTMLElement;
+  difficultyLockHint: HTMLElement;
   abilitySelector: HTMLElement;
   sectorResumeWrap: HTMLElement;
   btnResumeMission: HTMLButtonElement;
   resumeLabel: HTMLElement;
+  sectorLockHint: HTMLElement;
   sectorList: HTMLElement;
-  btnSectorsLab: HTMLButtonElement;
-  sectorsLabBadge: HTMLElement;
-  btnEndlessMode: HTMLButtonElement;
-  endlessBestLabel: HTMLElement;
 
   codexModal: HTMLElement;
   btnCloseCodex: HTMLButtonElement;
@@ -423,7 +426,6 @@ export function queryGameDOM(): GameDOM {
     btnMenuContinue: byId<HTMLButtonElement>('btn-menu-continue'),
     menuContinueLabel: byId('menu-continue-label'),
     btnMenuPlay: byId<HTMLButtonElement>('btn-menu-play'),
-    btnMenuSectors: byId<HTMLButtonElement>('btn-menu-sectors'),
     btnMenuDaily: byId<HTMLButtonElement>('btn-menu-daily'),
     menuDailyStatus: byId('menu-daily-status'),
     btnMenuEndless: byId<HTMLButtonElement>('btn-menu-endless'),
@@ -435,19 +437,19 @@ export function queryGameDOM(): GameDOM {
 
     sectorScreen: byId('sector-screen'),
     btnSectorsBack: byId<HTMLButtonElement>('btn-sectors-back'),
+    sectorModeTitle: byId('sector-mode-title'),
+    sectorModeSub: byId('sector-mode-sub'),
+    sectorDevPill: byId('sector-dev-pill'),
     totalStarsLabel: byId('total-stars-label'),
-    modeTabs: byId('mode-tabs'),
     difficultySelector: byId('difficulty-selector'),
     difficultyDesc: byId('difficulty-desc'),
+    difficultyLockHint: byId('difficulty-lock-hint'),
     abilitySelector: byId('ability-selector'),
     sectorResumeWrap: byId('sector-resume-wrap'),
     btnResumeMission: byId<HTMLButtonElement>('btn-resume-mission'),
     resumeLabel: byId('resume-label'),
+    sectorLockHint: byId('sector-lock-hint'),
     sectorList: byId('sector-list'),
-    btnSectorsLab: byId<HTMLButtonElement>('btn-sectors-lab'),
-    sectorsLabBadge: byId('sectors-lab-badge'),
-    btnEndlessMode: byId<HTMLButtonElement>('btn-endless-mode'),
-    endlessBestLabel: byId('endless-best-label'),
 
     codexModal: byId('codex-modal'),
     btnCloseCodex: byId<HTMLButtonElement>('btn-close-codex'),
@@ -604,8 +606,19 @@ function updateLabBadges(dom: GameDOM, campaign: CampaignData): void {
   const show = free > 0;
   dom.hubLabBadge.style.display = show ? 'inline-flex' : 'none';
   dom.hubLabBadge.textContent = String(free);
-  dom.sectorsLabBadge.style.display = show ? 'inline-flex' : 'none';
-  dom.sectorsLabBadge.textContent = String(free);
+}
+
+const LOCK_ICON_SVG =
+  '<svg class="lock-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+
+export function formatLevelLockCondition(status: LevelLockStatus): string {
+  if (status.prevCode && status.requiredModeStars !== null && status.requiredModeStars > 0) {
+    return t('lock.clearOrStars', { prev: status.prevCode, stars: status.requiredModeStars });
+  }
+  if (status.prevCode) {
+    return t('lock.clearPrev', { prev: status.prevCode });
+  }
+  return '';
 }
 
 function updateContractsBadge(
@@ -649,13 +662,7 @@ export function renderMenuScreen(
   dom.btnModeMaze.setAttribute('aria-checked', !isClassic ? 'true' : 'false');
   dom.btnModeMaze.setAttribute('tabindex', !isClassic ? '0' : '-1');
 
-  const nextLevel = getNextUnclearedLevel(activeMode, campaign);
-  dom.btnMenuPlay.textContent = t(isClassic ? 'hub.play.classic' : 'hub.play.maze', {
-    code: nextLevel.code,
-  });
-  dom.btnMenuSectors.textContent = t(isClassic ? 'hub.select.classic' : 'hub.select.maze', {
-    n: isClassic ? CLASSIC_MAPS.length : SECTORS.length,
-  });
+  dom.btnMenuPlay.textContent = t(isClassic ? 'hub.play.classic' : 'hub.play.maze');
 
   const today = getUtcDateString();
   const todayBest =
@@ -692,30 +699,45 @@ export function renderSectorScreen(
   dom: GameDOM,
   campaign: CampaignData,
   saved: SavedMission | null,
-  highlightDaily = false,
   selectedDifficulty: DifficultyId = 'normal',
   selectedAbilities: AbilityLoadout = DEFAULT_ABILITY_LOADOUT,
-  activeModeTab: GameMode = 'maze'
+  activeMode: GameMode = 'classic',
+  unlockAll = false,
+  difficultyLockHintText = '',
+  sectorLockHintText = ''
 ): void {
-  const maxStars = SECTORS.length * 3 + CLASSIC_MAPS.length * 3;
-  const earnedTotal = getEarnedStarsTotal(campaign.stars, campaign.classicStars);
+  const isClassic = activeMode === 'classic';
+  const modeEarned = isClassic
+    ? getClassicStarsTotal(campaign.classicStars)
+    : getMazeStarsTotal(campaign.stars);
+  const modeMax = (isClassic ? CLASSIC_MAPS.length : SECTORS.length) * 3;
 
-  dom.modeTabs.querySelectorAll<HTMLButtonElement>('[data-mode-tab]').forEach((tab) => {
-    const isSelected = tab.dataset.modeTab === activeModeTab;
-    tab.setAttribute('aria-selected', isSelected ? 'true' : 'false');
-    tab.setAttribute('tabindex', isSelected ? '0' : '-1');
-  });
-  dom.sectorList.setAttribute(
-    'aria-labelledby',
-    activeModeTab === 'classic' ? 'tab-mode-classic' : 'tab-mode-maze'
-  );
+  dom.sectorModeTitle.textContent = t(isClassic ? 'prep.classic.title' : 'prep.maze.title');
+  dom.sectorModeSub.textContent = t(isClassic ? 'prep.classic.sub' : 'prep.maze.sub');
+  dom.sectorDevPill.style.display = unlockAll ? 'inline-flex' : 'none';
+  dom.totalStarsLabel.textContent = `★ ${modeEarned}/${modeMax}`;
 
   dom.difficultySelector.querySelectorAll<HTMLButtonElement>('[data-diff]').forEach((btn) => {
-    const active = btn.dataset.diff === selectedDifficulty;
+    const diff = btn.dataset.diff as DifficultyId | undefined;
+    if (!diff) return;
+    const lock = getDifficultyLockStatus(diff, campaign, unlockAll);
+    const active = lock.unlocked && diff === selectedDifficulty;
     btn.classList.toggle('active', active);
+    btn.classList.toggle('locked', !lock.unlocked);
     btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    if (!lock.unlocked) {
+      btn.setAttribute('aria-disabled', 'true');
+      btn.innerHTML = `${LOCK_ICON_SVG}<span>${t(`diff.${diff}` as TKey)}</span><span class="diff-req-stars tabular-nums">★${lock.requiredStars}</span>`;
+    } else {
+      btn.removeAttribute('aria-disabled');
+      btn.textContent = t(`diff.${diff}` as TKey);
+    }
   });
   dom.difficultyDesc.textContent = t(`diff.${selectedDifficulty}.desc` as TKey);
+  dom.difficultyLockHint.textContent = difficultyLockHintText;
+  dom.difficultyLockHint.classList.toggle('visible', difficultyLockHintText.length > 0);
+  dom.sectorLockHint.textContent = sectorLockHintText;
+  dom.sectorLockHint.classList.toggle('visible', sectorLockHintText.length > 0);
 
   const labBonuses = computeLabBonuses(campaign.lab);
   let abilityHtml = '';
@@ -745,10 +767,13 @@ export function renderSectorScreen(
   dom.abilitySelector.innerHTML = abilityHtml;
 
   let html = '';
-  if (activeModeTab === 'classic') {
+  if (isClassic) {
     for (let i = 0; i < CLASSIC_MAPS.length; i++) {
       const m = CLASSIC_MAPS[i];
       const st = campaign.classicStars?.[m.id] || 0;
+      const lock = getClassicMapLockStatus(m.id, campaign, unlockAll);
+      const locked = !lock.unlocked;
+      const lockCond = locked ? formatLevelLockCondition(lock) : '';
       const diffClear = campaign.classicHardClears?.[m.id];
       const diffBadge =
         diffClear === 'insane' || diffClear === 'hard'
@@ -761,14 +786,23 @@ export function renderSectorScreen(
         starHtml += `<span class="${k <= st ? 'earned' : ''}">★</span>`;
       }
       const isActive =
-        saved && saved.mode === 'classic' && (saved.classicSectorId ?? saved.sectorId) === m.id
+        !locked &&
+        saved &&
+        saved.mode === 'classic' &&
+        (saved.classicSectorId ?? saved.sectorId) === m.id
           ? ' active-mission'
           : '';
       html += `
-        <button type="button" class="sector-card classic-map-card${isActive}" data-classic-map="${m.id}">
+        <button
+          type="button"
+          role="listitem"
+          class="sector-card classic-map-card${isActive}${locked ? ' is-locked' : ''}"
+          data-classic-map="${m.id}"
+          ${locked ? 'aria-disabled="true" data-locked="true"' : ''}
+        >
           <div class="sector-left">
             <div class="sector-swatch" style="background-color: ${m.bgColor}; color: ${m.accent}; border-color: ${m.accent}88;">
-              ${m.code}
+              ${locked ? LOCK_ICON_SVG : m.code}
             </div>
             <div class="sector-meta">
               <div class="sector-name-row">
@@ -776,71 +810,22 @@ export function renderSectorScreen(
                 ${portalTag}
                 ${diffBadge}
               </div>
-              <div class="sector-detail">${tn('sector.waves', m.wavesBeforeBoss)} + ${m.doubleBoss ? t('sector.dualBoss') : t('sector.boss')} · ${classicMapSub(m.id)}</div>
+              <div class="sector-detail">${locked ? `<span class="sector-lock-cond">${lockCond}</span>` : `${tn('sector.waves', m.wavesBeforeBoss)} + ${m.doubleBoss ? t('sector.dualBoss') : t('sector.boss')} · ${classicMapSub(m.id)}`}</div>
             </div>
           </div>
           <div class="sector-right">
-            <div class="sector-stars" aria-label="${t('sector.stars.aria', { n: st })}">${starHtml}</div>
-            <span class="sector-deploy-tag">${t('deploy.tag')}</span>
+            ${locked ? `<span class="sector-deploy-tag locked-tag">${t('lock.tag')}</span>` : `<div class="sector-stars" aria-label="${t('sector.stars.aria', { n: st })}">${starHtml}</div><span class="sector-deploy-tag">${t('deploy.tag')}</span>`}
           </div>
         </button>
       `;
     }
   } else {
-    const today = getUtcDateString();
-    const daily = generateDailySector(today);
-    const dailyCfg = daily.config;
-    const biomeLabel = t(`daily.biome.${daily.biomeKey}` as TKey);
-    const todayBest =
-      campaign.dailyBest && campaign.dailyBest.date === today ? campaign.dailyBest : null;
-    let dailyRecordText = t('daily.notPlayed');
-    if (todayBest) {
-      if (todayBest.stars > 0) {
-        dailyRecordText = t('daily.best', {
-          stars: '★'.repeat(todayBest.stars) + '☆'.repeat(3 - todayBest.stars),
-          w: todayBest.wave,
-          p: todayBest.pathLen,
-        });
-      } else {
-        dailyRecordText = t('daily.bestWave', {
-          w: todayBest.wave,
-          p: todayBest.pathLen,
-        });
-      }
-    }
-    const dailyActive =
-      saved && saved.mode !== 'classic' && saved.sectorId === DAILY_SECTOR_ID ? ' active-mission' : '';
-    const dailyHl = highlightDaily ? ' daily-highlight' : '';
-    const unlockedContracts = sanitizeContracts(campaign.contracts).length;
-
-    html = `
-      <button id="daily-sector-card" type="button" class="sector-card daily-sector-card${dailyActive}${dailyHl}" data-sector="${DAILY_SECTOR_ID}">
-        <div class="sector-left">
-          <div class="sector-swatch" style="background-color: ${dailyCfg.bgColor}; color: ${dailyCfg.accent}; border-color: ${dailyCfg.accent}88;">
-            ${dailyCfg.code}
-          </div>
-          <div class="sector-meta">
-            <div class="daily-title-row">
-              <div class="sector-name">${t('daily.title')}</div>
-              <span class="daily-pill">${t('daily.badge')}</span>
-            </div>
-            <div class="sector-detail">${t('daily.meta', { biome: biomeLabel, date: today })}</div>
-            <div class="daily-record tabular-nums">${dailyRecordText}</div>
-          </div>
-        </div>
-        <div class="sector-right">
-          <span class="sector-deploy-tag">${t('deploy.tag')}</span>
-        </div>
-      </button>
-      <button type="button" class="sector-contracts-bar" data-open-contracts="true">
-        <span>★ ${t('menu.contracts')}</span>
-        <span class="contracts-badge tabular-nums">${unlockedContracts}/${CONTRACT_IDS.length}</span>
-      </button>
-    `;
-
     for (let i = 0; i < SECTORS.length; i++) {
       const s = SECTORS[i];
       const st = campaign.stars[s.id] || 0;
+      const lock = getMazeSectorLockStatus(s.id, campaign, unlockAll);
+      const locked = !lock.unlocked;
+      const lockCond = locked ? formatLevelLockCondition(lock) : '';
       const diffClear = campaign.difficultyClears?.[s.id];
       const diffBadge =
         diffClear === 'insane' || diffClear === 'hard'
@@ -851,24 +836,31 @@ export function renderSectorScreen(
         starHtml += `<span class="${k <= st ? 'earned' : ''}">★</span>`;
       }
       const isActive =
-        saved && saved.mode !== 'classic' && saved.sectorId === s.id ? ' active-mission' : '';
+        !locked && saved && saved.mode !== 'classic' && saved.sectorId === s.id
+          ? ' active-mission'
+          : '';
       html += `
-        <button type="button" class="sector-card${isActive}" data-sector="${s.id}">
+        <button
+          type="button"
+          role="listitem"
+          class="sector-card${isActive}${locked ? ' is-locked' : ''}"
+          data-sector="${s.id}"
+          ${locked ? 'aria-disabled="true" data-locked="true"' : ''}
+        >
           <div class="sector-left">
-            <div class="sector-swatch" style="background-color: ${s.bgColor}; color: ${s.accent};">
-              ${s.code}
+            <div class="sector-swatch" style="background-color: ${s.bgColor}; color: ${s.accent}; border-color: ${s.accent}66;">
+              ${locked ? LOCK_ICON_SVG : s.code}
             </div>
             <div class="sector-meta">
               <div class="sector-name-row">
                 <div class="sector-name">${sectorName(s.id)}</div>
                 ${diffBadge}
               </div>
-              <div class="sector-detail">${tn('sector.waves', s.wavesBeforeBoss)} + ${s.doubleBoss ? t('sector.dualBoss') : t('sector.boss')} · ${sectorSub(s.id)}</div>
+              <div class="sector-detail">${locked ? `<span class="sector-lock-cond">${lockCond}</span>` : `${tn('sector.waves', s.wavesBeforeBoss)} + ${s.doubleBoss ? t('sector.dualBoss') : t('sector.boss')} · ${sectorSub(s.id)}`}</div>
             </div>
           </div>
           <div class="sector-right">
-            <div class="sector-stars" aria-label="${t('sector.stars.aria', { n: st })}">${starHtml}</div>
-            <span class="sector-deploy-tag">${t('deploy.tag')}</span>
+            ${locked ? `<span class="sector-deploy-tag locked-tag">${t('lock.tag')}</span>` : `<div class="sector-stars" aria-label="${t('sector.stars.aria', { n: st })}">${starHtml}</div><span class="sector-deploy-tag">${t('deploy.tag')}</span>`}
           </div>
         </button>
       `;
@@ -876,12 +868,15 @@ export function renderSectorScreen(
   }
 
   dom.sectorList.innerHTML = html;
-  dom.totalStarsLabel.textContent = `★ ${earnedTotal}/${maxStars}`;
-  dom.endlessBestLabel.textContent = t('endless.best', { n: campaign.endlessBest });
   updateLabBadges(dom, campaign);
   updateContractsBadge(dom, campaign);
 
-  if (saved) {
+  const savedMatchesMode =
+    saved &&
+    (isClassic
+      ? saved.mode === 'classic'
+      : saved.mode !== 'classic' && saved.sectorId >= 1 && saved.sectorId <= SECTORS.length);
+  if (saved && savedMatchesMode) {
     dom.sectorResumeWrap.classList.add('visible');
     dom.resumeLabel.textContent = formatContinueLabel(saved);
   } else {
@@ -1468,8 +1463,8 @@ export function updateVictoryModalUI(
   );
 
   if (state.mode === 'classic') {
-    if (sec.id > 0 && sec.id < CLASSIC_SECTOR_COUNT) {
-      const nextMap = getClassicMapConfig(sec.id + 1);
+    const nextMap = getNextClassicMap(sec.id);
+    if (nextMap) {
       dom.btnVictoryNext.textContent = t('victory.nextClassic', { code: nextMap.code });
     } else {
       dom.btnVictoryNext.textContent = t('btn.sectors');

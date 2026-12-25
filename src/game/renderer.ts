@@ -2,10 +2,15 @@ import {
   getClassicBuildPad,
   getClassicMapConfig,
   getUniqueClassicExits,
-  getUniqueClassicPortals,
 } from './classic.ts';
 import { t } from './i18n.ts';
-import { TOWER_DEFS, getPowerNodes, getTowerStats } from './config.ts';
+import {
+  TOWER_DEFS,
+  getClassicWavePortalPreviews,
+  getPowerNodes,
+  getTowerStats,
+  type ClassicPortalPreview,
+} from './config.ts';
 import { computeDirectiveModifiers, getEffectiveTowerRange } from './directives.ts';
 import { getSectorConfig } from './levels.ts';
 import { getSprites } from './sprites.ts';
@@ -1237,12 +1242,43 @@ function drawXenosEnemy(
   ctx.restore();
 }
 
+let cachedPortalKey = '';
+let cachedPortalList: ClassicPortalPreview[] = [];
+
+function getCachedClassicPortalPreviews(
+  map: ClassicMapConfig,
+  wave: number,
+  difficulty: GameState['difficulty']
+): ClassicPortalPreview[] {
+  const key = `${map.id}:${wave}:${difficulty}`;
+  if (key !== cachedPortalKey) {
+    cachedPortalKey = key;
+    cachedPortalList = getClassicWavePortalPreviews(map, wave, difficulty);
+  }
+  return cachedPortalList;
+}
+
+function isReducedMotion(): boolean {
+  try {
+    return (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+  } catch {
+    return false;
+  }
+}
+
 function drawClassicRoads(
   ctx: CanvasRenderingContext2D,
   map: ClassicMapConfig,
   cell: number,
-  animTime: number
+  animTime: number,
+  activePathSet?: Set<number>,
+  isPrepPhase = false
 ): void {
+  const reduced = isReducedMotion();
   const strokeAllPaths = (strokeStyle: string, lineWidth: number): void => {
     ctx.strokeStyle = strokeStyle;
     ctx.lineWidth = lineWidth;
@@ -1271,16 +1307,18 @@ function drawClassicRoads(
   strokeAllPaths('#17202b', Math.max(8, cell * 0.62));
 
   // Animated directional guide line
-  ctx.strokeStyle = map.accent;
-  ctx.globalAlpha = 0.36;
   ctx.lineWidth = Math.max(1.8, cell * 0.065);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.setLineDash([cell * 0.2, cell * 0.24]);
-  ctx.lineDashOffset = -animTime * cell * 0.95;
+  const dashOffset = reduced ? 0 : -animTime * cell * 0.95;
   for (let pi = 0; pi < map.paths.length; pi++) {
     const path = map.paths[pi];
     if (path.length < 2) continue;
+    const active = !activePathSet || activePathSet.has(pi);
+    ctx.strokeStyle = active && isPrepPhase ? '#fbbf24' : map.accent;
+    ctx.globalAlpha = isPrepPhase ? (active ? 0.54 : 0.14) : active ? 0.4 : 0.18;
+    ctx.lineDashOffset = active ? dashOffset : 0;
     ctx.beginPath();
     for (let i = 0; i < path.length; i++) {
       const px = (path[i].c + 0.5) * cell;
@@ -1293,34 +1331,47 @@ function drawClassicRoads(
   ctx.setLineDash([]);
 
   // Spaced directional chevrons from portal toward exit
-  const drawn = new Set<string>();
-  ctx.fillStyle = map.accent;
+  const drawn = new Map<string, boolean>();
   for (let pi = 0; pi < map.paths.length; pi++) {
     const path = map.paths[pi];
+    const active = !activePathSet || activePathSet.has(pi);
     for (let i = 1; i < path.length - 1; i += 2) {
       const cur = path[i];
       const next = path[i + 1];
       const key = `${cur.c},${cur.r}:${next.c},${next.r}`;
-      if (drawn.has(key)) continue;
-      drawn.add(key);
-      const cx = (cur.c + 0.5) * cell;
-      const cy = (cur.r + 0.5) * cell;
-      const ang = Math.atan2(next.r - cur.r, next.c - cur.c);
-      const pulse = 0.42 + 0.28 * Math.sin(animTime * 4 - i * 0.7);
-      ctx.save();
-      ctx.globalAlpha = pulse;
-      ctx.translate(cx, cy);
-      ctx.rotate(ang);
-      const sz = cell * 0.14;
-      ctx.beginPath();
-      ctx.moveTo(sz, 0);
-      ctx.lineTo(-sz * 0.7, -sz * 0.72);
-      ctx.lineTo(-sz * 0.25, 0);
-      ctx.lineTo(-sz * 0.7, sz * 0.72);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
+      const prevActive = drawn.get(key);
+      if (prevActive === true || (prevActive === false && !active)) continue;
+      drawn.set(key, active);
     }
+  }
+  for (const [key, active] of drawn.entries()) {
+    const [a, b] = key.split(':');
+    const [ac, ar] = a.split(',').map(Number);
+    const [bc, br] = b.split(',').map(Number);
+    const cx = (ac + 0.5) * cell;
+    const cy = (ar + 0.5) * cell;
+    const ang = Math.atan2(br - ar, bc - ac);
+    const pulse = reduced
+      ? active
+        ? 0.65
+        : 0.2
+      : active
+        ? (isPrepPhase ? 0.58 : 0.42) + 0.26 * Math.sin(animTime * 4 - (ac + ar) * 0.5)
+        : 0.14;
+    ctx.save();
+    ctx.fillStyle = active && isPrepPhase ? '#fbbf24' : map.accent;
+    ctx.globalAlpha = pulse;
+    ctx.translate(cx, cy);
+    ctx.rotate(ang);
+    const sz = cell * 0.14;
+    ctx.beginPath();
+    ctx.moveTo(sz, 0);
+    ctx.lineTo(-sz * 0.7, -sz * 0.72);
+    ctx.lineTo(-sz * 0.25, 0);
+    ctx.lineTo(-sz * 0.7, sz * 0.72);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
   }
   ctx.restore();
 }
@@ -1409,26 +1460,29 @@ function drawSpawnPortal(
   cell: number,
   animTime: number,
   fontSans: string,
-  highlightMulti: boolean
+  highlightMulti: boolean,
+  alpha = 1
 ): void {
+  const reduced = isReducedMotion();
   const spX = (pt.c + 0.5) * cell;
   const spY = (pt.r + 0.5) * cell;
-  const spPulse = 0.65 + Math.sin(animTime * 4) * 0.25;
+  const spPulse = reduced ? 0.8 : 0.62 + Math.sin(animTime * 4) * 0.25;
+  ctx.save();
+  ctx.globalAlpha = alpha;
   if (highlightMulti) {
-    ctx.save();
-    const ringGlow = ctx.createRadialGradient(spX, spY, cell * 0.1, spX, spY, cell * 0.72);
-    ringGlow.addColorStop(0, `rgba(239, 68, 68, ${(0.36 * spPulse).toFixed(2)})`);
+    const ringGlow = ctx.createRadialGradient(spX, spY, cell * 0.1, spX, spY, cell * 0.78);
+    ringGlow.addColorStop(0, `rgba(245, 158, 11, ${(0.34 * spPulse).toFixed(2)})`);
+    ringGlow.addColorStop(0.55, `rgba(239, 68, 68, ${(0.28 * spPulse).toFixed(2)})`);
     ringGlow.addColorStop(1, 'rgba(239, 68, 68, 0)');
     ctx.fillStyle = ringGlow;
     ctx.beginPath();
-    ctx.arc(spX, spY, cell * 0.72, 0, Math.PI * 2);
+    ctx.arc(spX, spY, cell * 0.78, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = `rgba(248, 113, 113, ${(0.55 + 0.35 * spPulse).toFixed(2)})`;
-    ctx.lineWidth = Math.max(1.5, cell * 0.05);
+    ctx.strokeStyle = `rgba(251, 191, 36, ${(0.58 + 0.34 * spPulse).toFixed(2)})`;
+    ctx.lineWidth = Math.max(1.8, cell * 0.06);
     ctx.beginPath();
-    ctx.arc(spX, spY, cell * 0.56, 0, Math.PI * 2);
+    ctx.arc(spX, spY, cell * (reduced ? 0.58 : 0.54 + Math.sin(animTime * 4) * 0.05), 0, Math.PI * 2);
     ctx.stroke();
-    ctx.restore();
   }
 
   const hiveSp = getSprites()?.hiveSpawner;
@@ -1447,7 +1501,6 @@ function drawSpawnPortal(
       sz
     );
   } else {
-    ctx.save();
     const spGlow = ctx.createRadialGradient(spX, spY, 2, spX, spY, cell * 0.85);
     spGlow.addColorStop(0, `rgba(220, 38, 38, ${(0.55 * spPulse).toFixed(2)})`);
     spGlow.addColorStop(1, 'rgba(220, 38, 38, 0)');
@@ -1467,8 +1520,124 @@ function drawSpawnPortal(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(t('map.spawn'), spX, spY);
+  }
+  ctx.restore();
+}
+
+function drawClassicPortalOverlay(
+  ctx: CanvasRenderingContext2D,
+  preview: ClassicPortalPreview,
+  cell: number,
+  w: number,
+  h: number,
+  animTime: number,
+  fontSans: string
+): void {
+  if (!preview.active) return;
+  const reduced = isReducedMotion();
+  const spX = (preview.point.c + 0.5) * cell;
+  const spY = (preview.point.r + 0.5) * cell;
+  const slide = reduced ? 0.74 : 0.68 + ((animTime * 0.9) % 1) * 0.24;
+  const pulse = reduced ? 0.92 : 0.72 + Math.sin(animTime * 4) * 0.25;
+
+  // Animated directional arrow along each active starting road segment
+  for (let i = 0; i < preview.startDirs.length; i++) {
+    const dir = preview.startDirs[i];
+    const ax = spX + dir.dc * cell * slide;
+    const ay = spY + dir.dr * cell * slide;
+    const ang = Math.atan2(dir.dr, dir.dc);
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(ang);
+    ctx.globalAlpha = pulse;
+    const sz = Math.max(5.5, cell * 0.2);
+    ctx.fillStyle = '#090d12';
+    ctx.beginPath();
+    ctx.moveTo(sz * 1.15, 0);
+    ctx.lineTo(-sz * 0.85, -sz * 0.92);
+    ctx.lineTo(-sz * 0.35, 0);
+    ctx.lineTo(-sz * 0.85, sz * 0.92);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = preview.hasBoss ? '#fb7185' : '#fbbf24';
+    ctx.beginPath();
+    ctx.moveTo(sz * 0.92, 0);
+    ctx.lineTo(-sz * 0.68, -sz * 0.68);
+    ctx.lineTo(-sz * 0.26, 0);
+    ctx.lineTo(-sz * 0.68, sz * 0.68);
+    ctx.closePath();
+    ctx.fill();
     ctx.restore();
   }
+
+  // Subtle warning beacon dot on portal top-right corner
+  const bx = Math.min(w - 9, spX + cell * 0.36);
+  const by = Math.max(9, spY - cell * 0.34);
+  ctx.save();
+  ctx.fillStyle = preview.hasBoss ? '#e11d48' : '#f59e0b';
+  ctx.strokeStyle = '#090d12';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(bx, by, Math.max(5.5, cell * 0.16), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#0b1117';
+  ctx.font = `900 ${Math.max(8, Math.round(cell * 0.22))}px ${fontSans}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('!', bx, by + 0.5);
+  ctx.restore();
+
+  // Compact clamped badge pill(s): BOSS / ▲ AIR
+  const badges: Array<{ label: string; bg: string; fg: string; border: string }> = [];
+  if (preview.hasBoss) {
+    badges.push({
+      label: t('preview.boss'),
+      bg: 'rgba(136, 19, 55, 0.94)',
+      fg: '#ffe4e6',
+      border: '#fb7185',
+    });
+  }
+  if (preview.hasAir) {
+    badges.push({
+      label: `▲ ${t('preview.air')}`,
+      bg: 'rgba(12, 74, 110, 0.94)',
+      fg: '#e0f2fe',
+      border: '#38bdf8',
+    });
+  }
+  if (badges.length === 0) return;
+
+  const fontSize = Math.max(8, Math.round(cell * 0.2));
+  const pillH = fontSize + 6;
+  const gap = 3;
+  ctx.save();
+  ctx.font = `800 ${fontSize}px ${fontSans}`;
+  const measured = badges.map((b) => Math.max(24, ctx.measureText(b.label).width + 10));
+  const totalW = measured.reduce((sum, v) => sum + v, 0) + gap * (badges.length - 1);
+  let px = Math.max(4, Math.min(w - totalW - 4, spX - totalW / 2));
+  const py =
+    preview.point.r === 0
+      ? Math.min(h - pillH - 4, spY + cell * 0.54)
+      : Math.max(4, spY - cell * 0.54 - pillH);
+
+  for (let i = 0; i < badges.length; i++) {
+    const b = badges[i];
+    const pw = measured[i];
+    ctx.fillStyle = b.bg;
+    ctx.strokeStyle = b.border;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(px, py, pw, pillH, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = b.fg;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(b.label, px + pw / 2, py + pillH / 2 + 0.5);
+    px += pw + gap;
+  }
+  ctx.restore();
 }
 
 function drawExitGate(
@@ -1585,17 +1754,34 @@ export function renderCanvas(
   ctx.drawImage(floor, 0, 0, w, h);
 
   if (isClassic && classicMap) {
+    const isPrepPhase = state.phase === 'BUILD_READY';
+    const portalPreviews = getCachedClassicPortalPreviews(
+      classicMap,
+      state.wave,
+      state.difficulty
+    );
+    const activePathSet = new Set<number>();
+    for (let i = 0; i < portalPreviews.length; i++) {
+      if (portalPreviews[i].active) {
+        for (const pIdx of portalPreviews[i].pathIndices) activePathSet.add(pIdx);
+      }
+    }
+
     // 2c. Classic solid roads & directional chevrons
-    drawClassicRoads(ctx, classicMap, cell, state.animTime);
+    drawClassicRoads(ctx, classicMap, cell, state.animTime, activePathSet, isPrepPhase);
 
     // 3c. Tactical build pads (+ markers & Power Node glow)
     drawClassicBuildPads(ctx, classicMap, state, cell);
 
-    // 4c. Spawn portals (1-3)
-    const portals = getUniqueClassicPortals(classicMap);
-    const multiPortal = portals.length >= 2;
-    for (let i = 0; i < portals.length; i++) {
-      drawSpawnPortal(ctx, portals[i], cell, state.animTime, fontSans, multiPortal);
+    // 4c. Spawn portals (1-4) with active wave preview & dimmed inactive state
+    for (let i = 0; i < portalPreviews.length; i++) {
+      const preview = portalPreviews[i];
+      const alpha = preview.active ? 1 : isPrepPhase ? 0.34 : 0.48;
+      const highlight = preview.active && (isPrepPhase || portalPreviews.length >= 2);
+      drawSpawnPortal(ctx, preview.point, cell, state.animTime, fontSans, highlight, alpha);
+      if (isPrepPhase) {
+        drawClassicPortalOverlay(ctx, preview, cell, w, h, state.animTime, fontSans);
+      }
     }
 
     // 5c. Exit gate(s) & Aegis shield domes

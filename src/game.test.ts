@@ -35,12 +35,25 @@ import {
   createClassicSplitChildParams,
   createGridForClassicMap,
   getClassicEnemyExitDistance,
+  getClassicMapByParam,
   getClassicMapConfig,
+  getClassicMapOrderIndex,
+  getClassicWaveActivePathIndices,
+  getNextClassicMap,
+  getPrevClassicMap,
   getUniqueClassicPortals,
   spawnClassicEnemyInit,
   stepClassicEnemyMovement,
   validateClassicMap,
 } from './game/classic.ts';
+import {
+  DIFFICULTY_UNLOCK_STARS,
+  getClassicMapLockStatus,
+  getDifficultyLockStatus,
+  getMazeSectorLockStatus,
+  isUnlockAllEnabled,
+  resolveUnlockedDifficulty,
+} from './game/progression.ts';
 import {
   FALLBACK_BGM_URL,
   MUSIC_BASE_VOLUME,
@@ -145,6 +158,7 @@ import {
   getClassicEvolutionCost,
   getClassicEvolutions,
   getClassicTowerCost,
+  getClassicWavePortalPreviews,
   getDifficultyConfig,
   getFeaturedElite,
   getMvpTower,
@@ -2305,32 +2319,48 @@ test('ads.ts detects platforms, gates debugAds, manages pause/mute lifecycle, re
   }
 });
 
-test('All 5 Classic TD maps validate orthogonally with zero overlap and expected portal counts', () => {
+test('All 10 Classic TD maps validate orthogonally with zero overlap and expected portal counts', () => {
   assert.equal(CLASSIC_MAPS.length, CLASSIC_SECTOR_COUNT);
-  assert.equal(CLASSIC_MAPS.length, 5);
-  const expectedPortals = [1, 1, 2, 2, 3];
+  assert.equal(CLASSIC_MAPS.length, 10);
+  const expectedPortals = [1, 1, 1, 2, 2, 2, 3, 3, 3, 4];
+  const seenIds = new Set<number>();
   for (let i = 0; i < CLASSIC_MAPS.length; i++) {
     const map = CLASSIC_MAPS[i];
-    assert.equal(map.id, i + 1);
+    assert.equal(map.code, `C${i + 1}`);
+    assert.ok(!seenIds.has(map.id), `Duplicate Classic map id ${map.id}`);
+    seenIds.add(map.id);
     const errors = validateClassicMap(map);
-    assert.deepEqual(errors, [], `Classic map ${map.id} validation errors: ${errors.join('; ')}`);
+    assert.deepEqual(errors, [], `Classic map ${map.code} validation errors: ${errors.join('; ')}`);
     assert.equal(
       getUniqueClassicPortals(map).length,
       expectedPortals[i],
-      `Classic map ${map.id} portal count`
+      `Classic map ${map.code} portal count`
     );
-    assert.ok(map.startGold >= 95 && map.startGold <= 145, `Map ${map.id} startGold=${map.startGold}`);
-    assert.ok(map.buildPads.length >= 12, `Map ${map.id} pads=${map.buildPads.length}`);
+    assert.ok(map.startGold >= 95 && map.startGold <= 170, `Map ${map.code} startGold=${map.startGold}`);
+    assert.ok(map.buildPads.length >= 12, `Map ${map.code} pads=${map.buildPads.length}`);
     assert.ok(
       map.buildPads.some((p) => p.powerNode),
-      `Map ${map.id} should include at least one powerNode pad`
+      `Map ${map.code} should include at least one powerNode pad`
     );
+    if (i > 0) {
+      const prev = CLASSIC_MAPS[i - 1];
+      assert.ok(map.totalWaves >= prev.totalWaves, `${map.code} waves must be >= ${prev.code}`);
+      assert.ok(map.hpMult >= prev.hpMult, `${map.code} hpMult must be >= ${prev.code}`);
+      assert.ok(
+        getUniqueClassicPortals(map).length >= getUniqueClassicPortals(prev).length,
+        `${map.code} portals must be >= ${prev.code}`
+      );
+    }
   }
+  assert.deepEqual([...seenIds].sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   assert.ok(
     CLASSIC_MAPS[0].buildPads.length >= 12 && CLASSIC_MAPS[0].buildPads.length <= 14,
-    'Map 1 should have 12..14 build pads'
+    'Map C1 should have 12..14 build pads'
   );
-  assert.equal(CLASSIC_MAPS[4].doubleBoss, true, 'Map 5 Omega Trident must have doubleBoss=true');
+  assert.equal(getClassicMapConfig(5).code, 'C8');
+  assert.equal(getClassicMapConfig(5).doubleBoss, true, 'C8 Omega Trident must have doubleBoss=true');
+  assert.equal(CLASSIC_MAPS[9].code, 'C10');
+  assert.equal(CLASSIC_MAPS[9].doubleBoss, true, 'C10 Quad Citadel must have doubleBoss=true');
 });
 
 test('getClassicEvolutions covers all 10 FusionId recipes and Classic buy/evolve/sell prevents gold exploits', () => {
@@ -2479,7 +2509,7 @@ test('Classic stars join 60★ Command Lab budget, merge in CloudStorage <= 4096
   }
   const classicStars: Record<number, number> = {};
   const classicHardClears: Record<number, 'hard' | 'insane'> = {};
-  for (let i = 1; i <= 5; i++) {
+  for (let i = 1; i <= CLASSIC_SECTOR_COUNT; i++) {
     classicStars[i] = 3;
     classicHardClears[i] = 'insane';
   }
@@ -2506,9 +2536,9 @@ test('Classic stars join 60★ Command Lab budget, merge in CloudStorage <= 4096
   const campaignJson = JSON.stringify(fullCampaign);
   assert.ok(
     campaignJson.length <= CLOUD_VALUE_LIMIT,
-    `Full 15 Maze + 5 Classic campaign exceeded ${CLOUD_VALUE_LIMIT}: ${campaignJson.length}`
+    `Full 15 Maze + 10 Classic campaign exceeded ${CLOUD_VALUE_LIMIT}: ${campaignJson.length}`
   );
-  assert.equal(getEarnedStarsTotal(mazeStars, classicStars), 60);
+  assert.equal(getEarnedStarsTotal(mazeStars, classicStars), 75);
   assert.equal(getAvailableStars({ stars: {}, classicStars: { 1: 3, 2: 2 }, endlessBest: 1 }), 5);
 
   // upgradeLabPerk and respecLab preserve classicStars and classicHardClears
@@ -2660,7 +2690,18 @@ test('Sprint 6: 20 contracts categories, 10 new unlock rules, and Command Lab co
   }
   assert.deepEqual(counts, { campaign: 5, classic: 3, tactics: 6, challenge: 6 });
 
-  const allClassicStars: Record<number, number> = { 1: 3, 2: 3, 3: 3, 4: 3, 5: 3 };
+  const allClassicStars: Record<number, number> = {
+    1: 3,
+    2: 3,
+    3: 3,
+    4: 3,
+    5: 3,
+    6: 3,
+    7: 3,
+    8: 3,
+    9: 3,
+    10: 3,
+  };
   const classicUnlocked = evaluateContracts({
     event: 'victory',
     mode: 'classic',
@@ -2772,7 +2813,7 @@ test('Sprint 6: CloudStorage limits, au/ce mission codec, preferred mode, and ge
   }
   const classicStars: Record<number, number> = {};
   const classicHardClears: Record<number, 'hard' | 'insane'> = {};
-  for (let i = 1; i <= 5; i++) {
+  for (let i = 1; i <= CLASSIC_SECTOR_COUNT; i++) {
     classicStars[i] = 3;
     classicHardClears[i] = 'insane';
   }
@@ -2861,12 +2902,12 @@ test('Sprint 6: CloudStorage limits, au/ce mission codec, preferred mode, and ge
     code: 'C1',
   });
   assert.deepEqual(
-    getNextUnclearedLevel('classic', { stars: {}, classicStars: { 1: 3, 2: 2 }, endlessBest: 1 }),
-    { id: 3, code: 'C3' }
+    getNextUnclearedLevel('classic', { stars: {}, classicStars: { 1: 3, 6: 2 }, endlessBest: 1 }),
+    { id: 2, code: 'C3' }
   );
   assert.deepEqual(
     getNextUnclearedLevel('classic', { stars: {}, classicStars: classicStars, endlessBest: 1 }),
-    { id: 5, code: 'C5' }
+    { id: 10, code: 'C10' }
   );
   assert.deepEqual(getNextUnclearedLevel('maze', { stars: {}, endlessBest: 1 }), {
     id: 1,
@@ -2879,6 +2920,136 @@ test('Sprint 6: CloudStorage limits, au/ce mission codec, preferred mode, and ge
   assert.deepEqual(
     getNextUnclearedLevel('maze', { stars: mazeStars, endlessBest: 1 }),
     { id: 15, code: '15' }
+  );
+});
+
+test('Sprint 7: Classic C1–C10 helpers, active portal previews, progression locks, ?unlockAll=1, and 75-star CloudStorage', () => {
+  // Navigation & param parsing
+  assert.equal(getClassicMapOrderIndex(1), 0);
+  assert.equal(getClassicMapOrderIndex(6), 1);
+  assert.equal(getClassicMapOrderIndex(2), 2);
+  assert.equal(getClassicMapOrderIndex(5), 7);
+  assert.equal(getClassicMapOrderIndex(10), 9);
+  assert.equal(getNextClassicMap(1)?.code, 'C2');
+  assert.equal(getNextClassicMap(1)?.id, 6);
+  assert.equal(getNextClassicMap(10), null);
+  assert.equal(getPrevClassicMap(1), null);
+  assert.equal(getPrevClassicMap(6)?.code, 'C1');
+  assert.equal(getClassicMapByParam('C10')?.id, 10);
+  assert.equal(getClassicMapByParam('c8')?.id, 5);
+  assert.equal(getClassicMapByParam('10')?.code, 'C10');
+  assert.equal(getClassicMapByParam('99'), null);
+
+  // Active portal rotation & preview consistency on C10 (4 portals)
+  const c10 = getClassicMapConfig(10);
+  assert.equal(getUniqueClassicPortals(c10).length, 4);
+  const w1Active = getClassicWaveActivePathIndices(c10, 1);
+  const w2Active = getClassicWaveActivePathIndices(c10, 2);
+  assert.deepEqual(w1Active, [0, 1]);
+  assert.deepEqual(w2Active, [2, 3]);
+  const w1Previews = getClassicWavePortalPreviews(c10, 1, 'normal');
+  assert.equal(w1Previews.length, 4);
+  assert.equal(w1Previews.filter((p) => p.active).length, 2);
+  assert.equal(w1Previews.filter((p) => !p.active).length, 2);
+  for (const spec of buildWaveQueue(1, c10.id, 'normal', 'classic')) {
+    assert.ok(
+      typeof spec.classicPathIndex === 'number' && w1Active.includes(spec.classicPathIndex),
+      `Wave 1 enemy classicPathIndex=${spec.classicPathIndex} must belong to active portals`
+    );
+  }
+
+  // Boss wave 20 activates all 4 portals and flags both BOSS and AIR
+  const w20Active = getClassicWaveActivePathIndices(c10, 20);
+  assert.deepEqual(w20Active, [0, 1, 2, 3]);
+  const w20Previews = getClassicWavePortalPreviews(c10, 20, 'normal');
+  assert.equal(w20Previews.filter((p) => p.active).length, 4);
+  assert.ok(w20Previews.some((p) => p.hasBoss), 'Boss wave must mark portal with hasBoss');
+  assert.ok(w20Previews.some((p) => p.hasAir), 'Boss wave must mark portal with hasAir');
+
+  // Progression lock thresholds (difficulty)
+  assert.deepEqual(DIFFICULTY_UNLOCK_STARS, { normal: 0, hard: 9, insane: 21 });
+  const emptyCamp: CampaignData = { stars: {}, classicStars: {}, endlessBest: 1 };
+  assert.equal(getDifficultyLockStatus('normal', emptyCamp).unlocked, true);
+  const hardLocked = getDifficultyLockStatus('hard', emptyCamp);
+  assert.equal(hardLocked.unlocked, false);
+  assert.equal(hardLocked.requiredStars, 9);
+  assert.equal(hardLocked.missingStars, 9);
+  assert.equal(resolveUnlockedDifficulty('insane', emptyCamp, false), 'normal');
+
+  const camp8: CampaignData = { stars: { 1: 3, 2: 3 }, classicStars: { 1: 2 }, endlessBest: 1 };
+  assert.equal(getDifficultyLockStatus('hard', camp8).missingStars, 1);
+  const camp9: CampaignData = { stars: { 1: 3, 2: 3 }, classicStars: { 1: 3 }, endlessBest: 1 };
+  assert.equal(getDifficultyLockStatus('hard', camp9).unlocked, true);
+  assert.equal(getDifficultyLockStatus('insane', camp9).unlocked, false);
+  assert.equal(getDifficultyLockStatus('insane', camp9).missingStars, 12);
+  assert.equal(resolveUnlockedDifficulty('hard', camp9, false), 'hard');
+  assert.equal(resolveUnlockedDifficulty('insane', camp9, false), 'normal');
+  assert.equal(resolveUnlockedDifficulty('insane', camp9, true), 'insane');
+
+  // Classic & Maze sequential + star-bypass + legacy preservation locks
+  assert.equal(getClassicMapLockStatus(1, emptyCamp).unlocked, true); // C1
+  assert.equal(getClassicMapLockStatus(6, emptyCamp).unlocked, false); // C2
+  assert.equal(getClassicMapLockStatus(6, emptyCamp).prevCode, 'C1');
+  assert.equal(getClassicMapLockStatus(2, emptyCamp).requiredModeStars, 5); // C3 star bypass
+  // Clearing C1 unlocks C2
+  assert.equal(getClassicMapLockStatus(6, { stars: {}, classicStars: { 1: 1 }, endlessBest: 1 }).unlocked, true);
+  // Legacy already-cleared Omega Trident (id 5 = C8) stays unlocked even with C7 uncleared
+  assert.equal(getClassicMapLockStatus(5, { stars: {}, classicStars: { 5: 3 }, endlessBest: 1 }).unlocked, true);
+  // Star bypass unlocks C3 when Classic stars >= 5 even if C2 skipped
+  assert.equal(getClassicMapLockStatus(2, { stars: {}, classicStars: { 1: 3, 3: 2 }, endlessBest: 1 }).unlocked, true);
+
+  assert.equal(getMazeSectorLockStatus(1, emptyCamp).unlocked, true);
+  assert.equal(getMazeSectorLockStatus(2, emptyCamp).unlocked, false);
+  assert.equal(getMazeSectorLockStatus(2, { stars: { 1: 1 }, endlessBest: 1 }).unlocked, true);
+  assert.equal(getMazeSectorLockStatus(3, { stars: { 1: 3, 4: 2 }, endlessBest: 1 }).unlocked, true); // 5★ bypass
+  assert.equal(getMazeSectorLockStatus(10, { stars: { 10: 2 }, endlessBest: 1 }).unlocked, true); // already cleared
+
+  // ?unlockAll=1 parser & non-mutating behavior
+  assert.equal(isUnlockAllEnabled('?unlockAll=1'), true);
+  assert.equal(isUnlockAllEnabled('?mode=classic&unlockAll=true'), true);
+  assert.equal(isUnlockAllEnabled('?unlockAll=0'), false);
+  assert.equal(isUnlockAllEnabled(''), false);
+  assert.equal(getClassicMapLockStatus(10, emptyCamp, true).unlocked, true);
+  assert.equal(getMazeSectorLockStatus(15, emptyCamp, true).unlocked, true);
+  assert.equal(getDifficultyLockStatus('insane', emptyCamp, true).unlocked, true);
+  assert.deepEqual(emptyCamp.classicStars, {});
+
+  // Full 75-star campaign (15 Maze + 10 Classic + all hard clears + 20 contracts + Lab + Daily) fits CloudStorage
+  const allMazeStars: Record<number, number> = {};
+  const allMazeHard: Record<number, 'hard' | 'insane'> = {};
+  for (let i = 1; i <= 15; i++) {
+    allMazeStars[i] = 3;
+    allMazeHard[i] = 'insane';
+  }
+  const allClassicStars: Record<number, number> = {};
+  const allClassicHard: Record<number, 'hard' | 'insane'> = {};
+  for (let i = 1; i <= CLASSIC_SECTOR_COUNT; i++) {
+    allClassicStars[i] = 3;
+    allClassicHard[i] = 'insane';
+  }
+  assert.equal(getEarnedStarsTotal(allMazeStars, allClassicStars), 75);
+  const fullCamp: CampaignData = {
+    stars: allMazeStars,
+    classicStars: allClassicStars,
+    difficultyClears: allMazeHard,
+    classicHardClears: allClassicHard,
+    endlessBest: 42,
+    lab: {
+      starting_gold: 3,
+      pod_veteran: 3,
+      emp_overclock: 3,
+      salvage_ops: 3,
+      outpost_armor: 3,
+      fusion_yield: 3,
+    },
+    labUpdatedAt: 1700000900000,
+    dailyBest: { date: '2026-12-25', wave: 12, stars: 3, pathLen: 60 },
+    contracts: CONTRACT_IDS.slice(),
+    updatedAt: 1700000900000,
+  };
+  assert.ok(
+    JSON.stringify(fullCamp).length <= CLOUD_VALUE_LIMIT,
+    `Full 75-star campaign exceeded ${CLOUD_VALUE_LIMIT}: ${JSON.stringify(fullCamp).length}`
   );
 });
 

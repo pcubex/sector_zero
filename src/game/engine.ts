@@ -45,7 +45,6 @@ import {
   getHpScale,
   getMissionSectorConfig,
   getMvpTower,
-  getNextUnclearedLevel,
   getNextWavePreview,
   getSectorSpeedScale,
   getStartingMaxLives,
@@ -67,7 +66,9 @@ import {
   createGridForClassicMap,
   getClassicBuildPad,
   getClassicEnemyExitDistance,
+  getClassicMapByParam,
   getClassicMapConfig,
+  getNextClassicMap,
   getUniqueClassicExits,
   getUniqueClassicPortals,
   spawnClassicEnemyInit,
@@ -98,6 +99,13 @@ import {
   type LabBonuses,
 } from './meta.ts';
 import { checkPlacement, computeDistanceField, getEnemyExitDistance, reconstructPath } from './pathfinding.ts';
+import {
+  getClassicMapLockStatus,
+  getDifficultyLockStatus,
+  getMazeSectorLockStatus,
+  isUnlockAllEnabled,
+  resolveUnlockedDifficulty,
+} from './progression.ts';
 import { createCanvasLayout, renderCanvas, resizeCanvas, screenToGrid } from './renderer.ts';
 import { createAudioController, type MusicMode } from './audio.ts';
 import {
@@ -124,7 +132,6 @@ import {
   CELL_TOWER,
   CELL_WALL,
   CLASSIC_BUILD_ORDER,
-  CLASSIC_SECTOR_COUNT,
   COLS,
   DAILY_SECTOR_ID,
   EXIT,
@@ -162,6 +169,7 @@ import {
   applyHeroBanner,
   applyScreenVisibility,
   closeDrawerUI,
+  formatLevelLockCondition,
   getSelectedHostKey,
   getTutorialStep,
   openDrawerUI,
@@ -245,6 +253,7 @@ declare global {
         contractBonusStars: number;
         abilitiesUsed: number;
         classicEvolutionsCount: number;
+        unlockAll: boolean;
       };
       debugTriggerGameOver?: () => void;
       debugOpenDirectiveModal?: () => void;
@@ -355,7 +364,12 @@ export function bootGame(): void {
     f.maxLife = 0.65;
   }
 
-  let selectedDifficulty: DifficultyId = loadDifficultyPref();
+  const unlockAll = isUnlockAllEnabled(window.location.search);
+  let selectedDifficulty: DifficultyId = resolveUnlockedDifficulty(
+    loadDifficultyPref(),
+    progress.loadCampaign(),
+    unlockAll
+  );
   let selectedAbilities: AbilityLoadout = loadAbilityLoadout();
   let activeSectorModeTab: GameMode = loadPreferredMode(
     progress.loadCampaign(),
@@ -363,6 +377,8 @@ export function bootGame(): void {
   );
   let activeHubTab: HubTab = 'play';
   let unseenContractsCount = 0;
+  let difficultyLockHint = '';
+  let sectorLockHint = '';
   let classicSpawnCounter = 0;
 
   const state: GameState = {
@@ -424,9 +440,28 @@ export function bootGame(): void {
   let nextEnemyId = 1;
   let pendingSpawns: Enemy[] | null = null;
   let tutorialSawStep3 = false;
-  let highlightDailyOnce = false;
   const contractToastQueue: ContractId[] = [];
   let contractToastTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function refreshSectorScreen(
+    campaignOverride?: ReturnType<typeof progress.loadCampaign>,
+    savedOverride?: ReturnType<typeof progress.loadMission>
+  ): void {
+    const campaign = campaignOverride ?? progress.loadCampaign();
+    const saved = savedOverride !== undefined ? savedOverride : progress.loadMission();
+    selectedDifficulty = resolveUnlockedDifficulty(selectedDifficulty, campaign, unlockAll);
+    renderSectorScreen(
+      dom,
+      campaign,
+      saved,
+      selectedDifficulty,
+      selectedAbilities,
+      activeSectorModeTab,
+      unlockAll,
+      difficultyLockHint,
+      sectorLockHint
+    );
+  }
 
   function getActiveSectorConfig() {
     const id = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
@@ -557,15 +592,7 @@ export function bootGame(): void {
         activeHubTab,
         unseenContractsCount
       );
-      renderSectorScreen(
-        dom,
-        fresh,
-        saved,
-        false,
-        selectedDifficulty,
-        selectedAbilities,
-        activeSectorModeTab
-      );
+      refreshSectorScreen(fresh, saved);
       renderLabModal(dom, fresh);
       if (viewingContracts) {
         renderContractsModal(dom, fresh);
@@ -742,15 +769,7 @@ export function bootGame(): void {
           activeHubTab,
           unseenContractsCount
         );
-        renderSectorScreen(
-          dom,
-          campaign,
-          saved,
-          false,
-          selectedDifficulty,
-          selectedAbilities,
-          activeSectorModeTab
-        );
+        refreshSectorScreen(campaign, saved);
         if (dom.labModal.classList.contains('visible') || (state.screen === 'title' && activeHubTab === 'lab')) {
           renderLabModal(dom, campaign);
         }
@@ -787,21 +806,9 @@ export function bootGame(): void {
       }
       refreshMenu();
     } else if (nextScreen === 'sectors') {
-      renderSectorScreen(
-        dom,
-        progress.loadCampaign(),
-        progress.loadMission(),
-        highlightDailyOnce,
-        selectedDifficulty,
-        selectedAbilities,
-        activeSectorModeTab
-      );
-      if (highlightDailyOnce) {
-        highlightDailyOnce = false;
-        requestAnimationFrame(() => {
-          document.getElementById('daily-sector-card')?.scrollIntoView({ block: 'nearest' });
-        });
-      }
+      difficultyLockHint = '';
+      sectorLockHint = '';
+      refreshSectorScreen();
     }
   }
 
@@ -1745,7 +1752,8 @@ export function bootGame(): void {
         const init = spawnClassicEnemyInit(
           getClassicMapConfig(state.classicSectorId),
           classicSpawnCounter++,
-          !!spec.flying
+          !!spec.flying,
+          spec.classicPathIndex
         );
         initX = init.x;
         initY = init.y;
@@ -2675,10 +2683,6 @@ export function bootGame(): void {
     if (id) handleSelectDirective(id);
   });
 
-  dom.btnSectorsLab.addEventListener('click', () => {
-    audio.unlock();
-    openLabModal();
-  });
   dom.btnCloseLab.addEventListener('click', closeLabModal);
   dom.labModal.addEventListener('click', (e) => {
     if (e.target === dom.labModal) closeLabModal();
@@ -2693,15 +2697,7 @@ export function bootGame(): void {
     const saved = progress.loadMission();
     renderLabModal(dom, updated);
     refreshMenu();
-    renderSectorScreen(
-      dom,
-      updated,
-      saved,
-      false,
-      selectedDifficulty,
-      selectedAbilities,
-      activeSectorModeTab
-    );
+    refreshSectorScreen(updated, saved);
     haptic('medium');
     audio.sfxUpgrade();
     updateUI();
@@ -2711,15 +2707,7 @@ export function bootGame(): void {
     const saved = progress.loadMission();
     renderLabModal(dom, updated);
     refreshMenu();
-    renderSectorScreen(
-      dom,
-      updated,
-      saved,
-      false,
-      selectedDifficulty,
-      selectedAbilities,
-      activeSectorModeTab
-    );
+    refreshSectorScreen(updated, saved);
     haptic('light');
     audio.sfxClick();
     updateUI();
@@ -2926,18 +2914,26 @@ export function bootGame(): void {
   dom.difficultySelector.addEventListener('click', (e) => {
     const btn = e.target instanceof Element ? e.target.closest('[data-diff]') : null;
     const raw = btn?.getAttribute('data-diff');
-    if (!isDifficultyId(raw) || raw === selectedDifficulty) return;
+    if (!isDifficultyId(raw)) return;
+    const campaign = progress.loadCampaign();
+    const lock = getDifficultyLockStatus(raw, campaign, unlockAll);
+    if (!lock.unlocked) {
+      difficultyLockHint = tr('lock.diffNeed', {
+        diff: tr(`diff.${raw}` as TKey),
+        req: lock.requiredStars,
+        miss: lock.missingStars,
+      });
+      sectorLockHint = '';
+      refreshSectorScreen(campaign);
+      audio.sfxError();
+      haptic('error');
+      return;
+    }
+    if (raw === selectedDifficulty && !difficultyLockHint) return;
+    difficultyLockHint = '';
     selectedDifficulty = raw;
     saveDifficultyPref(selectedDifficulty);
-    renderSectorScreen(
-      dom,
-      progress.loadCampaign(),
-      progress.loadMission(),
-      false,
-      selectedDifficulty,
-      selectedAbilities,
-      activeSectorModeTab
-    );
+    refreshSectorScreen(campaign);
     haptic('light');
     audio.sfxClick();
   });
@@ -2950,15 +2946,7 @@ export function bootGame(): void {
     }
     selectedAbilities = selectAbilityInLoadout(selectedAbilities, raw);
     saveAbilityLoadout(selectedAbilities);
-    renderSectorScreen(
-      dom,
-      progress.loadCampaign(),
-      progress.loadMission(),
-      false,
-      selectedDifficulty,
-      selectedAbilities,
-      activeSectorModeTab
-    );
+    refreshSectorScreen();
     haptic('light');
     audio.sfxClick();
   });
@@ -3062,17 +3050,11 @@ export function bootGame(): void {
   const setPreferredGameMode = (mode: GameMode, focusCard = false): void => {
     const changed = activeSectorModeTab !== mode;
     activeSectorModeTab = mode;
+    difficultyLockHint = '';
+    sectorLockHint = '';
     savePreferredMode(mode);
     refreshMenu();
-    renderSectorScreen(
-      dom,
-      progress.loadCampaign(),
-      progress.loadMission(),
-      false,
-      selectedDifficulty,
-      selectedAbilities,
-      activeSectorModeTab
-    );
+    refreshSectorScreen();
     if (changed) {
       haptic('light');
       audio.sfxClick();
@@ -3080,12 +3062,6 @@ export function bootGame(): void {
     if (focusCard) {
       (mode === 'classic' ? dom.btnModeClassic : dom.btnModeMaze).focus();
     }
-  };
-
-  const launchNextPreferredLevel = (): void => {
-    const next = getNextUnclearedLevel(activeSectorModeTab, progress.loadCampaign());
-    if (activeSectorModeTab === 'classic') startClassicMap(next.id);
-    else startSector(next.id);
   };
 
   const openSettings = (): void => {
@@ -3108,18 +3084,12 @@ export function bootGame(): void {
     haptic('medium');
     const saved = progress.loadMission();
     if (saved) resumeSavedMission(saved);
-    else launchNextPreferredLevel();
+    else setScreen('sectors');
   });
 
   dom.btnMenuPlay.addEventListener('click', () => {
     audio.unlock();
     haptic('medium');
-    launchNextPreferredLevel();
-  });
-
-  dom.btnMenuSectors.addEventListener('click', () => {
-    audio.unlock();
-    haptic('light');
     setScreen('sectors');
   });
 
@@ -3261,6 +3231,8 @@ export function bootGame(): void {
     const cleanCampaign = progress.loadCampaign();
     const cleanSaved = progress.loadMission();
     activeSectorModeTab = loadPreferredMode(cleanCampaign, cleanSaved);
+    difficultyLockHint = '';
+    sectorLockHint = '';
     resetConfirmPending = false;
     dom.btnResetProgress.textContent = tr('settings.reset');
     dom.btnResetProgress.classList.remove('confirm');
@@ -3268,15 +3240,7 @@ export function bootGame(): void {
     renderLabModal(dom, cleanCampaign);
     renderContractsModal(dom, cleanCampaign);
     refreshMenu();
-    renderSectorScreen(
-      dom,
-      cleanCampaign,
-      cleanSaved,
-      false,
-      selectedDifficulty,
-      selectedAbilities,
-      activeSectorModeTab
-    );
+    refreshSectorScreen(cleanCampaign, cleanSaved);
     updateUI();
     haptic('success');
   });
@@ -3288,64 +3252,22 @@ export function bootGame(): void {
   });
 
   // Sector Command Screen Events
-  const switchModeTab = (nextMode: GameMode, focusTab = false): void => {
-    if (activeSectorModeTab !== nextMode) {
-      activeSectorModeTab = nextMode;
-      savePreferredMode(nextMode);
-      refreshMenu();
-      renderSectorScreen(
-        dom,
-        progress.loadCampaign(),
-        progress.loadMission(),
-        false,
-        selectedDifficulty,
-        selectedAbilities,
-        activeSectorModeTab
-      );
-      haptic('light');
-      audio.sfxClick();
-    }
-    if (focusTab) {
-      const targetBtn = dom.modeTabs.querySelector<HTMLButtonElement>(
-        `[data-mode-tab="${nextMode}"]`
-      );
-      targetBtn?.focus();
-    }
-  };
-
-  dom.modeTabs.addEventListener('click', (e) => {
-    const tab = e.target instanceof Element ? e.target.closest('[data-mode-tab]') : null;
-    const raw = tab?.getAttribute('data-mode-tab');
-    if (raw === 'maze' || raw === 'classic') {
-      switchModeTab(raw);
-    }
-  });
-
-  dom.modeTabs.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-      e.preventDefault();
-      switchModeTab(activeSectorModeTab === 'maze' ? 'classic' : 'maze', true);
-    } else if (e.key === 'Home') {
-      e.preventDefault();
-      switchModeTab('maze', true);
-    } else if (e.key === 'End') {
-      e.preventDefault();
-      switchModeTab('classic', true);
-    }
-  });
-
   dom.sectorList.addEventListener('click', (e) => {
-    const openContractsBtn =
-      e.target instanceof Element ? e.target.closest('[data-open-contracts]') : null;
-    if (openContractsBtn) {
-      audio.unlock();
-      openContractsModal();
-      return;
-    }
+    const campaign = progress.loadCampaign();
     const classicCard =
       e.target instanceof Element ? e.target.closest('[data-classic-map]') : null;
     if (classicCard) {
       const mapId = parseInt(classicCard.getAttribute('data-classic-map') || '1', 10);
+      const lock = getClassicMapLockStatus(mapId, campaign, unlockAll);
+      if (!lock.unlocked) {
+        sectorLockHint = tr('lock.cardHint', { cond: formatLevelLockCondition(lock) });
+        difficultyLockHint = '';
+        refreshSectorScreen(campaign);
+        audio.sfxError();
+        haptic('error');
+        return;
+      }
+      sectorLockHint = '';
       audio.unlock();
       haptic('medium');
       startClassicMap(mapId);
@@ -3354,6 +3276,16 @@ export function bootGame(): void {
     const card = e.target instanceof Element ? e.target.closest('[data-sector]') : null;
     if (!card) return;
     const id = parseInt(card.getAttribute('data-sector') || '1', 10);
+    const lock = getMazeSectorLockStatus(id, campaign, unlockAll);
+    if (!lock.unlocked) {
+      sectorLockHint = tr('lock.cardHint', { cond: formatLevelLockCondition(lock) });
+      difficultyLockHint = '';
+      refreshSectorScreen(campaign);
+      audio.sfxError();
+      haptic('error');
+      return;
+    }
+    sectorLockHint = '';
     audio.unlock();
     haptic('medium');
     startSector(id);
@@ -3364,13 +3296,7 @@ export function bootGame(): void {
     haptic('medium');
     const saved = progress.loadMission();
     if (saved) resumeSavedMission(saved);
-    else startSector(1);
-  });
-
-  dom.btnEndlessMode.addEventListener('click', () => {
-    audio.unlock();
-    haptic('medium');
-    startSector(0);
+    else setScreen('sectors');
   });
 
   // Pause / Victory / Defeat Events
@@ -3394,8 +3320,9 @@ export function bootGame(): void {
   dom.btnVictoryNext.addEventListener('click', () => {
     haptic('medium');
     if (state.mode === 'classic') {
-      if (state.classicSectorId > 0 && state.classicSectorId < CLASSIC_SECTOR_COUNT) {
-        startClassicMap(state.classicSectorId + 1);
+      const nextMap = getNextClassicMap(state.classicSectorId);
+      if (nextMap) {
+        startClassicMap(nextMap.id);
       } else {
         activeSectorModeTab = 'classic';
         setScreen('sectors');
@@ -3498,7 +3425,7 @@ export function bootGame(): void {
       audio.unlock();
       const saved = progress.loadMission();
       if (saved) resumeSavedMission(saved);
-      else launchNextPreferredLevel();
+      else setScreen('sectors');
       return;
     }
 
@@ -3696,15 +3623,7 @@ export function bootGame(): void {
   renderContractsModal(dom, initialCampaign);
   syncCodexTabButtons(activeCodexTab);
   refreshMenu();
-  renderSectorScreen(
-    dom,
-    initialCampaign,
-    initialSaved,
-    false,
-    selectedDifficulty,
-    selectedAbilities,
-    activeSectorModeTab
-  );
+  refreshSectorScreen(initialCampaign, initialSaved);
   updateSettingsUI(dom, audio.bgmMuted, audio.sfxMuted, state.autoWave);
   updateCloudSyncUI(dom, progress.status, progress.hasCloud);
   updateUI();
@@ -3723,16 +3642,10 @@ export function bootGame(): void {
     syncLangButton();
     const campaign = progress.loadCampaign();
     const saved = progress.loadMission();
+    difficultyLockHint = '';
+    sectorLockHint = '';
     refreshMenu();
-    renderSectorScreen(
-      dom,
-      campaign,
-      saved,
-      false,
-      selectedDifficulty,
-      selectedAbilities,
-      activeSectorModeTab
-    );
+    refreshSectorScreen(campaign, saved);
     syncCodexTabButtons(activeCodexTab);
     renderLabModal(dom, campaign);
     renderContractsModal(dom, campaign);
@@ -3791,9 +3704,10 @@ export function bootGame(): void {
     params.get('sector') === String(DAILY_SECTOR_ID) ||
     telegram.launchMode === 'daily';
   if (params.get('autostart') === '1') {
-    const secParam = parseInt(params.get('sector') || '0', 10);
+    const rawSector = params.get('sector');
+    const secParam = parseInt(rawSector || '0', 10);
     if (classicRequested) {
-      startClassicMap(secParam >= 1 && secParam <= CLASSIC_SECTOR_COUNT ? secParam : 1);
+      startClassicMap(getClassicMapByParam(rawSector)?.id ?? 1);
     } else if (dailyRequested) {
       startSector(DAILY_SECTOR_ID);
     } else if (secParam >= 1 && secParam <= SECTORS.length) {
@@ -3807,8 +3721,10 @@ export function bootGame(): void {
     activeSectorModeTab = 'classic';
     setScreen('sectors');
   } else if (telegram.launchMode === 'daily') {
-    highlightDailyOnce = true;
-    setScreen('sectors');
+    activeHubTab = 'play';
+    setScreen('title');
+    dom.btnMenuDaily.classList.add('daily-highlight');
+    setTimeout(() => dom.btnMenuDaily.classList.remove('daily-highlight'), 4000);
   } else {
     setScreen('title');
   }
@@ -3884,6 +3800,7 @@ export function bootGame(): void {
         contractBonusStars: getContractBonusStars(campaign.contracts),
         abilitiesUsed: state.abilitiesUsed,
         classicEvolutionsCount: state.classicEvolutionsCount,
+        unlockAll,
       };
     },
     ...(ads.platform === 'debug'

@@ -1,4 +1,11 @@
-import { CLASSIC_MAPS, getClassicMapConfig, getClassicPowerNodes, isClassicPowerNode } from './classic.ts';
+import {
+  CLASSIC_MAPS,
+  getClassicMapConfig,
+  getClassicMapOrderIndex,
+  getClassicPowerNodes,
+  getClassicWaveActivePathIndices,
+  isClassicPowerNode,
+} from './classic.ts';
 import { getDailyPowerNodes } from './daily.ts';
 import { isDirectiveMilestoneWave, shouldOfferDirective } from './directives.ts';
 import { SECTORS, getSectorConfig } from './levels.ts';
@@ -13,6 +20,7 @@ import {
   type BaseElement,
   type CampaignData,
   type CellValue,
+  type ClassicMapConfig,
   type DifficultyId,
   type DirectiveId,
   type Enemy,
@@ -985,7 +993,7 @@ export function computeWaveClearGold(
   return Math.max(1, Math.round((15 + clearedWave * 3) * cfg.clearGoldMul));
 }
 
-const CLASSIC_SPEED_SCALES = [1.0, 1.03, 1.06, 1.1, 1.15] as const;
+const CLASSIC_SPEED_SCALES = [1.0, 1.02, 1.04, 1.07, 1.1, 1.13, 1.16, 1.19, 1.22, 1.26] as const;
 
 export function getSectorSpeedScale(
   sectorId: number,
@@ -994,7 +1002,10 @@ export function getSectorSpeedScale(
 ): number {
   let sectorMul = 1;
   if (mode === 'classic') {
-    const idx = Math.max(0, Math.min(CLASSIC_SPEED_SCALES.length - 1, Math.floor(sectorId) - 1));
+    const idx = Math.max(
+      0,
+      Math.min(CLASSIC_SPEED_SCALES.length - 1, getClassicMapOrderIndex(sectorId))
+    );
     sectorMul = CLASSIC_SPEED_SCALES[idx];
   } else if (sectorId >= 4 && sectorId <= 10) {
     sectorMul = 1 + (sectorId - 3) * 0.03;
@@ -1092,7 +1103,8 @@ export function isAirWave(wave: number, sectorId: number, mode: GameMode = 'maze
   const isBossWave = isFiniteSector ? wave === sector.totalWaves : wave % 5 === 0;
   if (isBossWave) return false;
   if (mode === 'classic') {
-    if (sectorId >= 4) return wave >= 4 && wave % 4 === 0;
+    const classicRank = getClassicMapOrderIndex(sectorId) + 1;
+    if (classicRank >= 5) return wave >= 4 && wave % 4 === 0;
     return wave >= 6 && wave % 4 === 2;
   }
   if (sectorId >= 11) {
@@ -1103,7 +1115,7 @@ export function isAirWave(wave: number, sectorId: number, mode: GameMode = 'maze
 }
 
 export function isMixedAirSector(sectorId: number, mode: GameMode = 'maze'): boolean {
-  if (mode === 'classic') return sectorId >= 3;
+  if (mode === 'classic') return getClassicMapOrderIndex(sectorId) + 1 >= 4;
   return sectorId === DAILY_SECTOR_ID || sectorId >= 4;
 }
 
@@ -1130,7 +1142,17 @@ export function getFeaturedElite(
   sectorId = 1,
   mode: GameMode = 'maze'
 ): { kind: EnemyKind; every: number } | null {
-  const effWave = mode === 'classic' ? (sectorId >= 4 ? wave + 1 : wave) : sectorId >= 11 ? wave + 2 : wave;
+  const classicRank = mode === 'classic' ? getClassicMapOrderIndex(sectorId) + 1 : 0;
+  const effWave =
+    mode === 'classic'
+      ? classicRank >= 7
+        ? wave + 2
+        : classicRank >= 4
+          ? wave + 1
+          : wave
+      : sectorId >= 11
+        ? wave + 2
+        : wave;
   const unlocked = ELITE_SCHEDULE.filter((e) => effWave >= e.unlockWave);
   if (unlocked.length === 0) return null;
   const debut = unlocked.find((e) => e.unlockWave === effWave);
@@ -1167,7 +1189,9 @@ export function getNextWavePreview(
   const doubleBoss = isBoss && sec.id !== 0 && sec.doubleBoss;
   const isPureAir = isAirWave(targetWave, effectiveId, mode);
   const hasMixedAir = !isPureAir && isMixedAirWave(targetWave, effectiveId, mode);
-  const drakeWave = mode === 'classic' ? (effectiveId >= 4 ? 9 : 12) : effectiveId >= 11 ? 8 : 12;
+  const classicRank = mode === 'classic' ? getClassicMapOrderIndex(effectiveId) + 1 : 0;
+  const drakeWave =
+    mode === 'classic' ? (classicRank >= 7 ? 8 : classicRank >= 4 ? 9 : 12) : effectiveId >= 11 ? 8 : 12;
   const hasAir = isPureAir || hasMixedAir || targetWave >= drakeWave;
   const featured = isPureAir ? null : getFeaturedElite(targetWave, effectiveId, mode);
 
@@ -1226,7 +1250,19 @@ export function buildWaveQueue(
   const isCampaign = sector.id !== 0;
   const isBossWave = isCampaign ? wave === sector.totalWaves : wave % 5 === 0;
   const featured = getFeaturedElite(wave, sectorId, mode);
-  const drakeWave = mode === 'classic' ? (sectorId >= 4 ? 9 : 12) : sectorId >= 11 ? 8 : 12;
+  const classicRank = mode === 'classic' ? getClassicMapOrderIndex(sectorId) + 1 : 0;
+  const drakeWave =
+    mode === 'classic' ? (classicRank >= 7 ? 8 : classicRank >= 4 ? 9 : 12) : sectorId >= 11 ? 8 : 12;
+
+  const stampClassicPaths = (): EnemySpec[] => {
+    if (mode !== 'classic') return queue;
+    const activePaths = getClassicWaveActivePathIndices(getClassicMapConfig(sectorId), wave);
+    if (activePaths.length === 0) return queue;
+    for (let i = 0; i < queue.length; i++) {
+      queue[i].classicPathIndex = activePaths[i % activePaths.length];
+    }
+    return queue;
+  };
 
   if (isBossWave) {
     const escorts = 4 + Math.floor(wave * 0.55);
@@ -1279,7 +1315,7 @@ export function buildWaveQueue(
         flying: false,
       });
     }
-    return queue;
+    return stampClassicPaths();
   }
 
   if (isAirWave(wave, sectorId, mode)) {
@@ -1290,7 +1326,7 @@ export function buildWaveQueue(
       else if (i % 5 === 0) kind = 'fast'; // light ground scout mix
       queue.push(makeEnemySpec(kind, wave, hpScale, speedScale));
     }
-    return queue;
+    return stampClassicPaths();
   }
 
   const count = 8 + Math.min(20, wave * 2);
@@ -1319,5 +1355,68 @@ export function buildWaveQueue(
     queue.push({ ...makeEnemySpec(airKind, wave, hpScale, speedScale), interval: 0.45 });
     airAdded += 1;
   }
-  return queue;
+  return stampClassicPaths();
+}
+
+export interface ClassicPortalPreview {
+  point: GridPoint;
+  active: boolean;
+  hasAir: boolean;
+  hasBoss: boolean;
+  pathIndices: number[];
+  startDirs: Array<{ dc: number; dr: number }>;
+}
+
+export function getClassicWavePortalPreviews(
+  map: ClassicMapConfig,
+  wave: number,
+  difficulty: DifficultyId = 'normal'
+): ClassicPortalPreview[] {
+  const activeSet = new Set(getClassicWaveActivePathIndices(map, wave));
+  const queue = buildWaveQueue(wave, map.id, difficulty, 'classic');
+  const airByPath = new Set<number>();
+  const bossByPath = new Set<number>();
+  for (let i = 0; i < queue.length; i++) {
+    const spec = queue[i];
+    const pIdx = spec.classicPathIndex ?? 0;
+    if (spec.flying) airByPath.add(pIdx);
+    if (spec.kind === 'boss') bossByPath.add(pIdx);
+  }
+
+  const out: ClassicPortalPreview[] = [];
+  const keyToIdx = new Map<string, number>();
+  for (let pi = 0; pi < map.paths.length; pi++) {
+    const path = map.paths[pi];
+    if (path.length === 0) continue;
+    const pt = path[0];
+    const key = `${pt.c},${pt.r}`;
+    let entryIdx = keyToIdx.get(key);
+    if (entryIdx === undefined) {
+      entryIdx = out.length;
+      keyToIdx.set(key, entryIdx);
+      out.push({
+        point: pt,
+        active: false,
+        hasAir: false,
+        hasBoss: false,
+        pathIndices: [],
+        startDirs: [],
+      });
+    }
+    const entry = out[entryIdx];
+    entry.pathIndices.push(pi);
+    if (activeSet.has(pi)) {
+      entry.active = true;
+      if (airByPath.has(pi)) entry.hasAir = true;
+      if (bossByPath.has(pi)) entry.hasBoss = true;
+      if (path.length >= 2) {
+        const dc = Math.sign(path[1].c - pt.c);
+        const dr = Math.sign(path[1].r - pt.r);
+        if (!entry.startDirs.some((d) => d.dc === dc && d.dr === dr)) {
+          entry.startDirs.push({ dc, dr });
+        }
+      }
+    }
+  }
+  return out;
 }

@@ -86,14 +86,69 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
     ],
   },
   {
-    id: 2,
+    id: 6,
     code: 'C2',
+    name: 'Spiral Coil',
+    subtitle: 'Center portal · Outward spiral',
+    wavesBeforeBoss: 12,
+    totalWaves: 13,
+    doubleBoss: false,
+    hpMult: 1.12,
+    startGold: 100,
+    bgColor: '#1f1c16',
+    plateColor: '#28241c',
+    gridLine: '#3d3629',
+    accent: '#eab308',
+    obstacleStyle: 'bulkhead',
+    paths: [
+      expandOrthogonalPath([
+        { c: 4, r: 4 },
+        { c: 4, r: 6 },
+        { c: 2, r: 6 },
+        { c: 2, r: 2 },
+        { c: 7, r: 2 },
+        { c: 7, r: 8 },
+        { c: 2, r: 8 },
+        { c: 2, r: 11 },
+        { c: 7, r: 11 },
+        { c: 7, r: 14 },
+        { c: 5, r: 14 },
+      ]),
+    ],
+    buildPads: [
+      { c: 4, r: 1 },
+      { c: 6, r: 1 },
+      { c: 1, r: 5 },
+      { c: 3, r: 4 },
+      { c: 5, r: 4, powerNode: true },
+      { c: 8, r: 5 },
+      { c: 5, r: 6 },
+      { c: 4, r: 7 },
+      { c: 6, r: 7 },
+      { c: 1, r: 9 },
+      { c: 4, r: 9, powerNode: true },
+      { c: 6, r: 10 },
+      { c: 4, r: 12 },
+      { c: 5, r: 13 },
+    ],
+    obstacles: [
+      { c: 0, r: 0 },
+      { c: 9, r: 0 },
+      { c: 0, r: 7 },
+      { c: 9, r: 8 },
+      { c: 0, r: 13 },
+      { c: 9, r: 13 },
+    ],
+  },
+  {
+    id: 2,
+    code: 'C3',
     name: 'Split Junction',
     subtitle: 'Twin branches · Re-converging exit',
     wavesBeforeBoss: 13,
     totalWaves: 14,
     doubleBoss: false,
-    hpMult: 1.18,
+    hpMult: 1.22,
     startGold: 105,
     bgColor: '#1e242b',
     plateColor: '#252c35',
@@ -153,11 +208,11 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
   },
   {
     id: 3,
-    code: 'C3',
+    code: 'C4',
     name: 'Twin Breach',
     subtitle: '2 portals · Central crossfire',
-    wavesBeforeBoss: 15,
-    totalWaves: 16,
+    wavesBeforeBoss: 14,
+    totalWaves: 15,
     doubleBoss: false,
     hpMult: 1.38,
     startGold: 115,
@@ -220,14 +275,78 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
     ],
   },
   {
+    id: 7,
+    code: 'C5',
+    name: 'Crossfire Canyon',
+    subtitle: '2 portals · Crossing kill-box',
+    wavesBeforeBoss: 15,
+    totalWaves: 16,
+    doubleBoss: false,
+    hpMult: 1.5,
+    startGold: 122,
+    bgColor: '#21181c',
+    plateColor: '#2b1f25',
+    gridLine: '#45303b',
+    accent: '#fb923c',
+    obstacleStyle: 'rock',
+    paths: [
+      expandOrthogonalPath([
+        { c: 1, r: 0 },
+        { c: 1, r: 4 },
+        { c: 4, r: 4 },
+        { c: 4, r: 7 },
+        { c: 8, r: 7 },
+        { c: 8, r: 11 },
+        { c: 5, r: 11 },
+        { c: 5, r: 14 },
+      ]),
+      expandOrthogonalPath([
+        { c: 8, r: 0 },
+        { c: 8, r: 4 },
+        { c: 5, r: 4 },
+        { c: 5, r: 7 },
+        { c: 1, r: 7 },
+        { c: 1, r: 11 },
+        { c: 4, r: 11 },
+        { c: 4, r: 13 },
+        { c: 5, r: 13 },
+        { c: 5, r: 14 },
+      ]),
+    ],
+    buildPads: [
+      { c: 3, r: 1 },
+      { c: 6, r: 1 },
+      { c: 2, r: 2 },
+      { c: 7, r: 2 },
+      { c: 2, r: 5 },
+      { c: 7, r: 5 },
+      { c: 3, r: 6, powerNode: true },
+      { c: 6, r: 6 },
+      { c: 3, r: 8 },
+      { c: 6, r: 8 },
+      { c: 4, r: 9, powerNode: true },
+      { c: 5, r: 9 },
+      { c: 2, r: 12 },
+      { c: 7, r: 12 },
+    ],
+    obstacles: [
+      { c: 4, r: 1 },
+      { c: 5, r: 1 },
+      { c: 0, r: 6 },
+      { c: 9, r: 6 },
+      { c: 0, r: 13 },
+      { c: 9, r: 13 },
+    ],
+  },
+  {
     id: 4,
-    code: 'C4',
+    code: 'C6',
     name: 'Dual Fronts',
     subtitle: '2 portals · Split flanking lanes',
     wavesBeforeBoss: 15,
     totalWaves: 16,
     doubleBoss: false,
-    hpMult: 1.55,
+    hpMult: 1.62,
     startGold: 130,
     bgColor: '#162118',
     plateColor: '#1c2b1f',
@@ -284,14 +403,89 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
     ],
   },
   {
+    id: 8,
+    code: 'C7',
+    name: 'Tri-Sector Nexus',
+    subtitle: '3 portals · Converging ring',
+    wavesBeforeBoss: 16,
+    totalWaves: 17,
+    doubleBoss: false,
+    hpMult: 1.78,
+    startGold: 138,
+    bgColor: '#0e1d26',
+    plateColor: '#142733',
+    gridLine: '#214054',
+    accent: '#22d3ee',
+    obstacleStyle: 'ice',
+    paths: [
+      expandOrthogonalPath([
+        { c: 0, r: 3 },
+        { c: 3, r: 3 },
+        { c: 3, r: 6 },
+        { c: 4, r: 6 },
+        { c: 4, r: 9 },
+        { c: 2, r: 9 },
+        { c: 2, r: 12 },
+        { c: 5, r: 12 },
+        { c: 5, r: 14 },
+      ]),
+      expandOrthogonalPath([
+        { c: 5, r: 0 },
+        { c: 5, r: 6 },
+        { c: 4, r: 6 },
+        { c: 4, r: 9 },
+        { c: 7, r: 9 },
+        { c: 7, r: 12 },
+        { c: 5, r: 12 },
+        { c: 5, r: 14 },
+      ]),
+      expandOrthogonalPath([
+        { c: 9, r: 3 },
+        { c: 6, r: 3 },
+        { c: 6, r: 6 },
+        { c: 5, r: 6 },
+        { c: 5, r: 9 },
+        { c: 7, r: 9 },
+        { c: 7, r: 12 },
+        { c: 5, r: 12 },
+        { c: 5, r: 14 },
+      ]),
+    ],
+    buildPads: [
+      { c: 2, r: 1 },
+      { c: 7, r: 1 },
+      { c: 1, r: 4 },
+      { c: 4, r: 4 },
+      { c: 8, r: 4 },
+      { c: 2, r: 5 },
+      { c: 7, r: 5 },
+      { c: 2, r: 7 },
+      { c: 6, r: 7, powerNode: true },
+      { c: 3, r: 8 },
+      { c: 7, r: 8 },
+      { c: 4, r: 10, powerNode: true },
+      { c: 5, r: 10 },
+      { c: 3, r: 13 },
+      { c: 7, r: 13 },
+    ],
+    obstacles: [
+      { c: 0, r: 0 },
+      { c: 9, r: 0 },
+      { c: 0, r: 8 },
+      { c: 9, r: 8 },
+      { c: 0, r: 13 },
+      { c: 9, r: 13 },
+    ],
+  },
+  {
     id: 5,
-    code: 'C5',
+    code: 'C8',
     name: 'Omega Trident',
     subtitle: '3 portals · Dual boss siege',
     wavesBeforeBoss: 17,
     totalWaves: 18,
     doubleBoss: true,
-    hpMult: 1.85,
+    hpMult: 1.95,
     startGold: 145,
     bgColor: '#231214',
     plateColor: '#2c171a',
@@ -363,10 +557,201 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
       { c: 1, r: 13 },
     ],
   },
+  {
+    id: 9,
+    code: 'C9',
+    name: 'Hydra Convergence',
+    subtitle: '3 portals · Split dual exits',
+    wavesBeforeBoss: 18,
+    totalWaves: 19,
+    doubleBoss: true,
+    hpMult: 2.2,
+    startGold: 155,
+    bgColor: '#101f17',
+    plateColor: '#162a1f',
+    gridLine: '#244533',
+    accent: '#10b981',
+    obstacleStyle: 'hive',
+    paths: [
+      expandOrthogonalPath([
+        { c: 0, r: 2 },
+        { c: 2, r: 2 },
+        { c: 2, r: 5 },
+        { c: 0, r: 5 },
+        { c: 0, r: 9 },
+        { c: 3, r: 9 },
+        { c: 3, r: 12 },
+        { c: 2, r: 12 },
+        { c: 2, r: 14 },
+      ]),
+      expandOrthogonalPath([
+        { c: 5, r: 0 },
+        { c: 5, r: 3 },
+        { c: 4, r: 3 },
+        { c: 4, r: 7 },
+        { c: 3, r: 7 },
+        { c: 3, r: 12 },
+        { c: 2, r: 12 },
+        { c: 2, r: 14 },
+      ]),
+      expandOrthogonalPath([
+        { c: 5, r: 0 },
+        { c: 5, r: 3 },
+        { c: 6, r: 3 },
+        { c: 6, r: 7 },
+        { c: 6, r: 12 },
+        { c: 7, r: 12 },
+        { c: 7, r: 14 },
+      ]),
+      expandOrthogonalPath([
+        { c: 9, r: 2 },
+        { c: 7, r: 2 },
+        { c: 7, r: 5 },
+        { c: 9, r: 5 },
+        { c: 9, r: 9 },
+        { c: 6, r: 9 },
+        { c: 6, r: 12 },
+        { c: 7, r: 12 },
+        { c: 7, r: 14 },
+      ]),
+    ],
+    buildPads: [
+      { c: 3, r: 1 },
+      { c: 7, r: 1 },
+      { c: 3, r: 4 },
+      { c: 5, r: 4, powerNode: true },
+      { c: 2, r: 6 },
+      { c: 5, r: 6 },
+      { c: 7, r: 6 },
+      { c: 1, r: 8 },
+      { c: 5, r: 8, powerNode: true },
+      { c: 8, r: 8 },
+      { c: 1, r: 11 },
+      { c: 4, r: 11, powerNode: true },
+      { c: 8, r: 11 },
+      { c: 4, r: 13 },
+      { c: 5, r: 13 },
+    ],
+    obstacles: [
+      { c: 0, r: 0 },
+      { c: 9, r: 0 },
+      { c: 0, r: 13 },
+      { c: 9, r: 13 },
+      { c: 0, r: 14 },
+      { c: 9, r: 14 },
+    ],
+  },
+  {
+    id: 10,
+    code: 'C10',
+    name: 'Quad Citadel',
+    subtitle: '4 portals · Final citadel siege',
+    wavesBeforeBoss: 19,
+    totalWaves: 20,
+    doubleBoss: true,
+    hpMult: 2.5,
+    startGold: 165,
+    bgColor: '#1b1024',
+    plateColor: '#241530',
+    gridLine: '#3d2452',
+    accent: '#e879f9',
+    obstacleStyle: 'crater',
+    paths: [
+      expandOrthogonalPath([
+        { c: 1, r: 0 },
+        { c: 1, r: 3 },
+        { c: 4, r: 3 },
+        { c: 4, r: 12 },
+        { c: 5, r: 12 },
+        { c: 5, r: 14 },
+      ]),
+      expandOrthogonalPath([
+        { c: 8, r: 0 },
+        { c: 8, r: 3 },
+        { c: 5, r: 3 },
+        { c: 5, r: 14 },
+      ]),
+      expandOrthogonalPath([
+        { c: 0, r: 6 },
+        { c: 2, r: 6 },
+        { c: 2, r: 9 },
+        { c: 0, r: 9 },
+        { c: 0, r: 12 },
+        { c: 5, r: 12 },
+        { c: 5, r: 14 },
+      ]),
+      expandOrthogonalPath([
+        { c: 9, r: 6 },
+        { c: 7, r: 6 },
+        { c: 7, r: 9 },
+        { c: 9, r: 9 },
+        { c: 9, r: 12 },
+        { c: 5, r: 12 },
+        { c: 5, r: 14 },
+      ]),
+    ],
+    buildPads: [
+      { c: 3, r: 1 },
+      { c: 6, r: 1 },
+      { c: 2, r: 4 },
+      { c: 7, r: 4 },
+      { c: 3, r: 5 },
+      { c: 6, r: 5 },
+      { c: 3, r: 7, powerNode: true },
+      { c: 6, r: 7, powerNode: true },
+      { c: 1, r: 8 },
+      { c: 8, r: 8 },
+      { c: 2, r: 10 },
+      { c: 7, r: 10 },
+      { c: 3, r: 11 },
+      { c: 6, r: 11 },
+      { c: 4, r: 13, powerNode: true },
+      { c: 6, r: 13 },
+    ],
+    obstacles: [
+      { c: 4, r: 0 },
+      { c: 5, r: 0 },
+      { c: 0, r: 3 },
+      { c: 9, r: 3 },
+      { c: 0, r: 14 },
+      { c: 9, r: 14 },
+    ],
+  },
 ];
 
 export function getClassicMapConfig(mapId: number): ClassicMapConfig {
   return CLASSIC_MAPS.find((m) => m.id === mapId) ?? CLASSIC_MAPS[0];
+}
+
+export function getClassicMapOrderIndex(mapId: number): number {
+  const idx = CLASSIC_MAPS.findIndex((m) => m.id === mapId);
+  return idx >= 0 ? idx : 0;
+}
+
+export function getNextClassicMap(mapId: number): ClassicMapConfig | null {
+  const idx = CLASSIC_MAPS.findIndex((m) => m.id === mapId);
+  if (idx < 0 || idx >= CLASSIC_MAPS.length - 1) return null;
+  return CLASSIC_MAPS[idx + 1];
+}
+
+export function getPrevClassicMap(mapId: number): ClassicMapConfig | null {
+  const idx = CLASSIC_MAPS.findIndex((m) => m.id === mapId);
+  if (idx <= 0) return null;
+  return CLASSIC_MAPS[idx - 1];
+}
+
+export function getClassicMapByParam(param: string | null | undefined): ClassicMapConfig | null {
+  if (!param) return null;
+  const trimmed = param.trim();
+  if (!trimmed) return null;
+  const upper = trimmed.toUpperCase();
+  const byCode = CLASSIC_MAPS.find((m) => m.code.toUpperCase() === upper);
+  if (byCode) return byCode;
+  if (/^\d+$/.test(trimmed)) {
+    const num = parseInt(trimmed, 10);
+    return CLASSIC_MAPS.find((m) => m.id === num) ?? null;
+  }
+  return null;
 }
 
 export function createGridForClassicMap(mapId: number): CellValue[][] {
@@ -433,6 +818,61 @@ export function getUniqueClassicExits(map: ClassicMapConfig): GridPoint[] {
       out.push(p);
     }
   }
+  return out;
+}
+
+export function getClassicWaveActivePathIndices(map: ClassicMapConfig, wave: number): number[] {
+  const groups: number[][] = [];
+  const keyToGroup = new Map<string, number>();
+  for (let i = 0; i < map.paths.length; i++) {
+    const path = map.paths[i];
+    if (path.length === 0) continue;
+    const p = path[0];
+    const key = `${p.c},${p.r}`;
+    let g = keyToGroup.get(key);
+    if (g === undefined) {
+      g = groups.length;
+      keyToGroup.set(key, g);
+      groups.push([]);
+    }
+    groups[g].push(i);
+  }
+  const portalCount = groups.length;
+  if (portalCount <= 1) {
+    return map.paths.map((_, idx) => idx);
+  }
+  const w = Math.max(1, Math.floor(wave));
+  let activePortalIndices: number[];
+  if (w >= map.totalWaves - 2 || w % 4 === 0) {
+    activePortalIndices = groups.map((_, idx) => idx);
+  } else if (portalCount === 2) {
+    const mod = w % 4;
+    activePortalIndices = mod === 1 ? [0] : mod === 2 ? [1] : [0, 1];
+  } else if (portalCount === 3) {
+    if (w === 1) activePortalIndices = [0];
+    else if (w === 2) activePortalIndices = [1, 2];
+    else if (w === 3) activePortalIndices = [0, 2];
+    else {
+      const mod = w % 4;
+      activePortalIndices = mod === 1 ? [0, 1] : mod === 2 ? [1, 2] : [0, 2];
+    }
+  } else {
+    if (w === 1) activePortalIndices = [0, 1];
+    else if (w === 2) activePortalIndices = [2, 3];
+    else if (w === 3) activePortalIndices = [0, 1, 2];
+    else {
+      const mod = w % 4;
+      activePortalIndices = mod === 1 ? [0, 2] : mod === 2 ? [1, 3] : [0, 1, 2, 3];
+    }
+  }
+
+  const out: number[] = [];
+  for (const pIdx of activePortalIndices) {
+    const grp = groups[pIdx];
+    if (!grp) continue;
+    for (const pathIdx of grp) out.push(pathIdx);
+  }
+  out.sort((a, b) => a - b);
   return out;
 }
 
@@ -516,9 +956,16 @@ export function validateClassicMap(map: ClassicMapConfig): string[] {
 export function spawnClassicEnemyInit(
   map: ClassicMapConfig,
   spawnOrdinal: number,
-  flying: boolean
+  flying: boolean,
+  explicitPathIndex?: number
 ): { x: number; y: number; heading: number; pathIndex: number; waypointIndex: number } {
-  const pathIndex = Math.abs(Math.floor(spawnOrdinal)) % map.paths.length;
+  const pathIndex =
+    typeof explicitPathIndex === 'number' &&
+    Number.isInteger(explicitPathIndex) &&
+    explicitPathIndex >= 0 &&
+    explicitPathIndex < map.paths.length
+      ? explicitPathIndex
+      : Math.abs(Math.floor(spawnOrdinal)) % map.paths.length;
   const path = map.paths[pathIndex];
   const start = path[0];
   const target = flying ? path[path.length - 1] : path[Math.min(1, path.length - 1)];

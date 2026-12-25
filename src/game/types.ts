@@ -7,7 +7,7 @@ export const WALL_REMOVE_COST = 3;
 export const PODS_PER_DRAFT = 5;
 export const DAILY_SECTOR_ID = -1;
 export const CAMPAIGN_SECTOR_COUNT = 15;
-export const CLASSIC_SECTOR_COUNT = 5;
+export const CLASSIC_SECTOR_COUNT = 10;
 
 export type GameMode = 'maze' | 'classic';
 
@@ -258,6 +258,8 @@ export interface EnemySpec {
   splits?: number;
   /** HP of each released swarmling. */
   splitHp?: number;
+  /** Pre-assigned Classic TD path index matching pre-wave portal preview. */
+  classicPathIndex?: number;
 }
 
 export interface Enemy {

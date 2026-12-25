@@ -307,7 +307,7 @@
       <!-- Full Main Menu Hub Screen -->
       <section id="menu-screen" class="visible" aria-label="Main Menu" data-i18n-aria="menu.aria">
         <div class="menu-top-bar">
-          <div id="menu-stars-label" class="sector-star-total tabular-nums">★ 0/60</div>
+          <div id="menu-stars-label" class="sector-star-total tabular-nums">★ 0/75</div>
           <div class="menu-top-actions">
             <button id="btn-menu-lang" type="button" class="lang-btn" data-i18n-title="lang.tip" aria-label="Language">EN</button>
             <button
@@ -330,7 +330,7 @@
         <div id="hub-viewport" class="hub-viewport">
           <div id="hub-panel-play" class="hub-panel hub-panel-play" role="tabpanel" aria-labelledby="hub-tab-play">
             <div id="menu-hero" class="menu-hero">
-              <div class="menu-badge" data-i18n="menu.badge">TACTICAL DEFENSE · v2.12</div>
+              <div class="menu-badge" data-i18n="menu.badge">TACTICAL DEFENSE · v2.13</div>
               <div class="menu-hero-text">
                 <h1 class="menu-title">SECTOR ZERO</h1>
                 <p class="menu-tagline" data-i18n="menu.tagline">Fortify 15 colonial sectors against ground &amp; aerial Xenos swarms.</p>
@@ -351,7 +351,7 @@
                   <span class="hub-mode-check" aria-hidden="true">✓</span>
                 </span>
                 <span class="hub-mode-sub" data-i18n="hub.mode.classic.sub">Fixed lanes · Direct buy</span>
-                <span id="mode-classic-stars" class="hub-mode-stars tabular-nums">★ 0/15</span>
+                <span id="mode-classic-stars" class="hub-mode-stars tabular-nums">★ 0/30</span>
               </button>
 
               <button
@@ -377,10 +377,7 @@
                 <span data-i18n="deploy.tag">DEPLOY ›</span>
               </button>
               <button id="btn-menu-play" type="button" class="menu-btn menu-btn-primary">
-                PLAY: CLASSIC · C1
-              </button>
-              <button id="btn-menu-sectors" type="button" class="menu-btn menu-btn-sub hub-btn-select">
-                MAPS (5)
+                PLAY: CLASSIC
               </button>
               <div class="hub-special-row">
                 <button id="btn-menu-daily" type="button" class="menu-btn hub-special-btn hub-btn-daily">
@@ -461,19 +458,15 @@
           <div class="brand-lockup">
             <button id="btn-sectors-back" type="button" class="lang-btn" data-i18n="btn.back">‹ BACK</button>
             <div>
-              <h2 class="brand-title">SECTOR ZERO</h2>
-              <div class="brand-sub" data-i18n="brand.sub">Colonial Outpost Defense vs. Xenos Swarms</div>
+              <h2 id="sector-mode-title" class="brand-title">CLASSIC TD</h2>
+              <div id="sector-mode-sub" class="brand-sub">Fixed lanes · Direct turret buy</div>
             </div>
           </div>
           <div class="sector-header-right">
+            <span id="sector-dev-pill" class="dev-unlock-pill" style="display: none;" data-i18n="lock.devAll">UNLOCK ALL</span>
             <button id="btn-lang" type="button" class="lang-btn" data-i18n-title="lang.tip" aria-label="Language">EN</button>
-            <div id="total-stars-label" class="sector-star-total tabular-nums">★ 0/60</div>
+            <div id="total-stars-label" class="sector-star-total tabular-nums">★ 0/30</div>
           </div>
-        </div>
-
-        <div id="mode-tabs" class="mode-tabs" role="tablist" aria-label="Game Mode" data-i18n-aria="mode.aria">
-          <button type="button" id="tab-mode-maze" class="mode-tab" role="tab" data-mode-tab="maze" aria-selected="true" tabindex="0" data-i18n="mode.maze">MAZE DRAFT (15)</button>
-          <button type="button" id="tab-mode-classic" class="mode-tab" role="tab" data-mode-tab="classic" aria-selected="false" tabindex="-1" data-i18n="mode.classic">CLASSIC TD (5)</button>
         </div>
 
         <div id="sector-loadout-bar" class="sector-loadout-bar">
@@ -487,6 +480,7 @@
               <button type="button" class="diff-btn" data-diff="hard" aria-pressed="false" data-i18n="diff.hard">HARD</button>
               <button type="button" class="diff-btn" data-diff="insane" aria-pressed="false" data-i18n="diff.insane">INSANE</button>
             </div>
+            <div id="difficulty-lock-hint" class="lock-hint" role="status" aria-live="polite"></div>
           </div>
           <div class="loadout-group">
             <div class="loadout-head">
@@ -504,18 +498,8 @@
           </button>
         </div>
 
-        <div id="sector-list" role="tabpanel" aria-labelledby="tab-mode-maze"></div>
-
-        <div class="sector-footer">
-          <button id="btn-sectors-lab" type="button" class="btn-sectors-lab">
-            <span data-i18n="menu.lab">COMMAND LAB</span>
-            <span id="sectors-lab-badge" class="star-badge tabular-nums" style="display: none;">0</span>
-          </button>
-          <button id="btn-endless-mode" type="button" class="btn-endless" data-start="true">
-            <span data-i18n="endless.title">ENDLESS BREACH</span>
-            <span id="endless-best-label" class="tabular-nums">BEST WAVE 1</span>
-          </button>
-        </div>
+        <div id="sector-lock-hint" class="lock-hint" role="status" aria-live="polite"></div>
+        <div id="sector-list" role="list" aria-labelledby="sector-mode-title"></div>
       </section>
 
       <!-- Codex Modal -->
