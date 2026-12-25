@@ -1,15 +1,19 @@
 import { EMP_COOLDOWN_SEC } from './config.ts';
+import { sanitizeContracts } from './contracts.ts';
 import {
   CAMPAIGN_SECTOR_COUNT,
   CLASSIC_SECTOR_COUNT,
   WALL_REMOVE_COST,
   type CampaignData,
+  type ContractId,
   type LabAllocations,
   type LabPerkId,
 } from './types.ts';
 
 export const LAB_MAX_LEVEL = 3;
 export const LAB_LEVEL_COSTS = [1, 2, 3] as const;
+export const CONTRACTS_PER_BONUS_STAR = 4;
+export const MAX_CONTRACT_BONUS_STARS = 5;
 
 export const LAB_PERK_IDS: readonly LabPerkId[] = [
   'starting_gold',
@@ -82,10 +86,7 @@ export function isLabPerkId(val: unknown): val is LabPerkId {
   return typeof val === 'string' && LAB_PERK_IDS.includes(val as LabPerkId);
 }
 
-export function getEarnedStarsTotal(
-  stars: Record<number, number> | undefined,
-  classicStars?: Record<number, number> | undefined
-): number {
+export function getMazeStarsTotal(stars: Record<number, number> | undefined): number {
   let total = 0;
   if (stars && typeof stars === 'object') {
     for (let id = 1; id <= CAMPAIGN_SECTOR_COUNT; id++) {
@@ -95,6 +96,11 @@ export function getEarnedStarsTotal(
       }
     }
   }
+  return total;
+}
+
+export function getClassicStarsTotal(classicStars: Record<number, number> | undefined): number {
+  let total = 0;
   if (classicStars && typeof classicStars === 'object') {
     for (let id = 1; id <= CLASSIC_SECTOR_COUNT; id++) {
       const raw = classicStars[id];
@@ -104,6 +110,27 @@ export function getEarnedStarsTotal(
     }
   }
   return total;
+}
+
+export function getEarnedStarsTotal(
+  stars: Record<number, number> | undefined,
+  classicStars?: Record<number, number> | undefined
+): number {
+  return getMazeStarsTotal(stars) + getClassicStarsTotal(classicStars);
+}
+
+export function getContractBonusStars(contracts?: readonly ContractId[]): number {
+  const count = sanitizeContracts(contracts).length;
+  return Math.min(MAX_CONTRACT_BONUS_STARS, Math.floor(count / CONTRACTS_PER_BONUS_STAR));
+}
+
+export function getTotalLabStarBudget(
+  campaign: Pick<CampaignData, 'stars' | 'classicStars' | 'contracts'>
+): number {
+  return (
+    getEarnedStarsTotal(campaign.stars, campaign.classicStars) +
+    getContractBonusStars(campaign.contracts)
+  );
 }
 
 export function getPerkLevel(lab: LabAllocations | undefined, perkId: LabPerkId): number {
@@ -135,10 +162,7 @@ export function getSpentStars(lab: LabAllocations | undefined): number {
 }
 
 export function getAvailableStars(campaign: CampaignData): number {
-  return Math.max(
-    0,
-    getEarnedStarsTotal(campaign.stars, campaign.classicStars) - getSpentStars(campaign.lab)
-  );
+  return Math.max(0, getTotalLabStarBudget(campaign) - getSpentStars(campaign.lab));
 }
 
 export function sanitizeLabAllocations(
@@ -180,8 +204,8 @@ export function upgradeLabPerk(
   nowMs = Date.now()
 ): CampaignData | null {
   if (!canUpgradeLabPerk(campaign, perkId)) return null;
-  const earned = getEarnedStarsTotal(campaign.stars, campaign.classicStars);
-  const nextLab = sanitizeLabAllocations(campaign.lab, earned);
+  const totalBudget = getTotalLabStarBudget(campaign);
+  const nextLab = sanitizeLabAllocations(campaign.lab, totalBudget);
   const nextLv = getPerkLevel(nextLab, perkId) + 1;
   nextLab[perkId] = nextLv;
   const result: CampaignData = {

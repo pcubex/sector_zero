@@ -4,10 +4,18 @@ import { defineConfig } from 'vite';
 
 function getAvailableAudioFiles(): string[] {
   try {
-    const dir = path.resolve(import.meta.dirname, 'public/assets/audio');
-    return fs.readdirSync(dir).filter((f) => !f.startsWith('.'));
+    const audioDir = path.resolve(import.meta.dirname, 'public/assets/audio');
+    return fs.readdirSync(audioDir).filter((f) => !f.startsWith('.'));
   } catch (_err) {
     return [];
+  }
+}
+
+function hasHeroBanner(): boolean {
+  try {
+    return fs.existsSync(path.resolve(import.meta.dirname, 'public/assets/images/hero_banner.webp'));
+  } catch (_err) {
+    return false;
   }
 }
 
@@ -17,6 +25,7 @@ export default defineConfig(() => {
     base: './',
     define: {
       __AVAILABLE_AUDIO_FILES__: JSON.stringify(getAvailableAudioFiles()),
+      __HAS_HERO_BANNER__: JSON.stringify(hasHeroBanner()),
     },
     resolve: {
       alias: {

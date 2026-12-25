@@ -21,6 +21,7 @@ import {
   getClassicTowerCost,
   getMissionSectorConfig,
   getMvpTower,
+  getNextUnclearedLevel,
   getNextWavePreview,
   getTowerSellValue,
   getTowerStats,
@@ -36,7 +37,12 @@ import {
   getUniqueClassicPortals,
 } from './classic.ts';
 import { REVIVE_LIVES_RESTORED } from './ads.ts';
-import { CONTRACT_DEFS, CONTRACT_IDS, sanitizeContracts } from './contracts.ts';
+import {
+  CONTRACT_CATEGORIES,
+  CONTRACT_DEFS,
+  CONTRACT_IDS,
+  sanitizeContracts,
+} from './contracts.ts';
 import { generateDailySector, getUtcDateString } from './daily.ts';
 import {
   DIRECTIVE_DEFS,
@@ -46,14 +52,19 @@ import {
 } from './directives.ts';
 import { SECTORS, getSectorConfig } from './levels.ts';
 import {
+  CONTRACTS_PER_BONUS_STAR,
   LAB_MAX_LEVEL,
   LAB_PERKS,
   LAB_PERK_IDS,
+  MAX_CONTRACT_BONUS_STARS,
   canUpgradeLabPerk,
   computeLabBonuses,
   getAvailableStars,
+  getClassicStarsTotal,
+  getContractBonusStars,
   getEarnedStarsTotal,
   getEffectiveWallRemoveCost,
+  getMazeStarsTotal,
   getPerkLevel,
   getPerkNextCost,
   getSpentStars,
@@ -97,12 +108,15 @@ import {
   type GameMode,
   type GameScreen,
   type GameState,
+  type HubTab,
   type LabPerkId,
   type SavedMission,
   type SectorConfig,
   type TargetMode,
   type Tower,
 } from './types.ts';
+
+declare const __HAS_HERO_BANNER__: boolean | undefined;
 
 export type CodexTab = 'towers' | 'fusions' | 'enemies';
 
@@ -175,19 +189,33 @@ export interface GameDOM {
   menuScreen: HTMLElement;
   menuStarsLabel: HTMLElement;
   btnMenuLang: HTMLButtonElement;
+  btnMenuSettings: HTMLButtonElement;
+  hubViewport: HTMLElement;
+  hubPanelPlay: HTMLElement;
+  hubPanelLab: HTMLElement;
+  hubPanelContracts: HTMLElement;
+  hubPanelCodex: HTMLElement;
+  labHubSlot: HTMLElement;
+  contractsHubSlot: HTMLElement;
+  codexHubSlot: HTMLElement;
+  menuHero: HTMLElement;
+  hubModeGrid: HTMLElement;
+  btnModeClassic: HTMLButtonElement;
+  btnModeMaze: HTMLButtonElement;
+  modeClassicStars: HTMLElement;
+  modeMazeStars: HTMLElement;
   btnMenuContinue: HTMLButtonElement;
   menuContinueLabel: HTMLElement;
   btnMenuPlay: HTMLButtonElement;
   btnMenuSectors: HTMLButtonElement;
-  btnMenuLab: HTMLButtonElement;
-  menuLabBadge: HTMLElement;
-  btnMenuContracts: HTMLButtonElement;
-  menuContractsBadge: HTMLElement;
-  btnMenuCodex: HTMLButtonElement;
-  btnMenuSettings: HTMLButtonElement;
+  btnMenuDaily: HTMLButtonElement;
+  menuDailyStatus: HTMLElement;
   btnMenuEndless: HTMLButtonElement;
   menuEndlessBest: HTMLElement;
   menuFooter: HTMLElement;
+  hubNav: HTMLElement;
+  hubLabBadge: HTMLElement;
+  hubContractsBadge: HTMLElement;
 
   sectorScreen: HTMLElement;
   btnSectorsBack: HTMLButtonElement;
@@ -207,6 +235,8 @@ export interface GameDOM {
 
   codexModal: HTMLElement;
   btnCloseCodex: HTMLButtonElement;
+  codexModalSlot: HTMLElement;
+  codexContent: HTMLElement;
   codexBody: HTMLElement;
 
   settingsModal: HTMLElement;
@@ -261,8 +291,11 @@ export interface GameDOM {
 
   labModal: HTMLElement;
   btnCloseLab: HTMLButtonElement;
+  labModalSlot: HTMLElement;
+  labContent: HTMLElement;
   labStarsFree: HTMLElement;
   labStarsSpent: HTMLElement;
+  labStarsBonus: HTMLElement;
   btnLabRespec: HTMLButtonElement;
   labPerksList: HTMLElement;
 
@@ -276,7 +309,10 @@ export interface GameDOM {
 
   contractsModal: HTMLElement;
   btnCloseContracts: HTMLButtonElement;
+  contractsModalSlot: HTMLElement;
+  contractsContent: HTMLElement;
   contractsProgressLabel: HTMLElement;
+  contractsBonusNote: HTMLElement;
   contractsProgressFill: HTMLElement;
   contractsList: HTMLElement;
 
@@ -369,19 +405,33 @@ export function queryGameDOM(): GameDOM {
     menuScreen: byId('menu-screen'),
     menuStarsLabel: byId('menu-stars-label'),
     btnMenuLang: byId<HTMLButtonElement>('btn-menu-lang'),
+    btnMenuSettings: byId<HTMLButtonElement>('btn-menu-settings'),
+    hubViewport: byId('hub-viewport'),
+    hubPanelPlay: byId('hub-panel-play'),
+    hubPanelLab: byId('hub-panel-lab'),
+    hubPanelContracts: byId('hub-panel-contracts'),
+    hubPanelCodex: byId('hub-panel-codex'),
+    labHubSlot: byId('lab-hub-slot'),
+    contractsHubSlot: byId('contracts-hub-slot'),
+    codexHubSlot: byId('codex-hub-slot'),
+    menuHero: byId('menu-hero'),
+    hubModeGrid: byId('hub-mode-grid'),
+    btnModeClassic: byId<HTMLButtonElement>('btn-mode-classic'),
+    btnModeMaze: byId<HTMLButtonElement>('btn-mode-maze'),
+    modeClassicStars: byId('mode-classic-stars'),
+    modeMazeStars: byId('mode-maze-stars'),
     btnMenuContinue: byId<HTMLButtonElement>('btn-menu-continue'),
     menuContinueLabel: byId('menu-continue-label'),
     btnMenuPlay: byId<HTMLButtonElement>('btn-menu-play'),
     btnMenuSectors: byId<HTMLButtonElement>('btn-menu-sectors'),
-    btnMenuLab: byId<HTMLButtonElement>('btn-menu-lab'),
-    menuLabBadge: byId('menu-lab-badge'),
-    btnMenuContracts: byId<HTMLButtonElement>('btn-menu-contracts'),
-    menuContractsBadge: byId('menu-contracts-badge'),
-    btnMenuCodex: byId<HTMLButtonElement>('btn-menu-codex'),
-    btnMenuSettings: byId<HTMLButtonElement>('btn-menu-settings'),
+    btnMenuDaily: byId<HTMLButtonElement>('btn-menu-daily'),
+    menuDailyStatus: byId('menu-daily-status'),
     btnMenuEndless: byId<HTMLButtonElement>('btn-menu-endless'),
     menuEndlessBest: byId('menu-endless-best'),
     menuFooter: byId('menu-footer'),
+    hubNav: byId('hub-nav'),
+    hubLabBadge: byId('hub-lab-badge'),
+    hubContractsBadge: byId('hub-contracts-badge'),
 
     sectorScreen: byId('sector-screen'),
     btnSectorsBack: byId<HTMLButtonElement>('btn-sectors-back'),
@@ -401,6 +451,8 @@ export function queryGameDOM(): GameDOM {
 
     codexModal: byId('codex-modal'),
     btnCloseCodex: byId<HTMLButtonElement>('btn-close-codex'),
+    codexModalSlot: byId('codex-modal-slot'),
+    codexContent: byId('codex-content'),
     codexBody: byId('codex-body'),
 
     settingsModal: byId('settings-modal'),
@@ -455,8 +507,11 @@ export function queryGameDOM(): GameDOM {
 
     labModal: byId('lab-modal'),
     btnCloseLab: byId<HTMLButtonElement>('btn-close-lab'),
+    labModalSlot: byId('lab-modal-slot'),
+    labContent: byId('lab-content'),
     labStarsFree: byId('lab-stars-free'),
     labStarsSpent: byId('lab-stars-spent'),
+    labStarsBonus: byId('lab-stars-bonus'),
     btnLabRespec: byId<HTMLButtonElement>('btn-lab-respec'),
     labPerksList: byId('lab-perks-list'),
 
@@ -470,7 +525,10 @@ export function queryGameDOM(): GameDOM {
 
     contractsModal: byId('contracts-modal'),
     btnCloseContracts: byId<HTMLButtonElement>('btn-close-contracts'),
+    contractsModalSlot: byId('contracts-modal-slot'),
+    contractsContent: byId('contracts-content'),
     contractsProgressLabel: byId('contracts-progress-label'),
+    contractsBonusNote: byId('contracts-bonus-note'),
     contractsProgressFill: byId('contracts-progress-fill'),
     contractsList: byId('contracts-list'),
 
@@ -500,43 +558,130 @@ function targetBadgeHtml(mode: TargetMode): string {
   return `<span class="target-badge ${mode}">${targetModeLabel(mode)}</span>`;
 }
 
+export function applyHeroBanner(dom: GameDOM): void {
+  const hasBanner = typeof __HAS_HERO_BANNER__ !== 'undefined' && __HAS_HERO_BANNER__ === true;
+  dom.menuHero.classList.toggle('has-hero-banner', hasBanner);
+  if (hasBanner) {
+    dom.menuHero.style.setProperty('--hero-banner-url', "url('./assets/images/hero_banner.webp')");
+  } else {
+    dom.menuHero.style.removeProperty('--hero-banner-url');
+  }
+}
+
+export function syncHubContentHosts(dom: GameDOM, host: 'hub' | 'modal'): void {
+  const labTarget = host === 'hub' ? dom.labHubSlot : dom.labModalSlot;
+  if (dom.labContent.parentElement !== labTarget) {
+    labTarget.appendChild(dom.labContent);
+  }
+  const contractsTarget = host === 'hub' ? dom.contractsHubSlot : dom.contractsModalSlot;
+  if (dom.contractsContent.parentElement !== contractsTarget) {
+    contractsTarget.appendChild(dom.contractsContent);
+  }
+  const codexTarget = host === 'hub' ? dom.codexHubSlot : dom.codexModalSlot;
+  if (dom.codexContent.parentElement !== codexTarget) {
+    codexTarget.appendChild(dom.codexContent);
+  }
+}
+
+export function formatContinueLabel(saved: SavedMission): string {
+  if (saved.mode === 'classic') {
+    const cfg = getClassicMapConfig(saved.classicSectorId ?? saved.sectorId);
+    return t('hub.continue.classic', { code: cfg.code, n: saved.wave });
+  }
+  if (saved.sectorId === DAILY_SECTOR_ID) {
+    return t('hub.continue.daily', { n: saved.wave });
+  }
+  if (saved.sectorId === 0) {
+    return t('hub.continue.endless', { n: saved.wave });
+  }
+  const cfg = getSectorConfig(saved.sectorId, saved.dailyDate);
+  return t('hub.continue.maze', { code: cfg.code, n: saved.wave });
+}
+
 function updateLabBadges(dom: GameDOM, campaign: CampaignData): void {
   const free = getAvailableStars(campaign);
   const show = free > 0;
-  dom.menuLabBadge.style.display = show ? 'inline-flex' : 'none';
-  dom.menuLabBadge.textContent = String(free);
+  dom.hubLabBadge.style.display = show ? 'inline-flex' : 'none';
+  dom.hubLabBadge.textContent = String(free);
   dom.sectorsLabBadge.style.display = show ? 'inline-flex' : 'none';
   dom.sectorsLabBadge.textContent = String(free);
 }
 
-function updateContractsBadge(dom: GameDOM, campaign: CampaignData): void {
+function updateContractsBadge(
+  dom: GameDOM,
+  campaign: CampaignData,
+  unseenContractsCount?: number
+): void {
   const unlockedCount = sanitizeContracts(campaign.contracts).length;
-  dom.menuContractsBadge.textContent = `${unlockedCount}/${CONTRACT_IDS.length}`;
+  dom.hubContractsBadge.textContent = `${unlockedCount}/${CONTRACT_IDS.length}`;
+  if (typeof unseenContractsCount === 'number') {
+    dom.hubContractsBadge.classList.toggle('has-new', unseenContractsCount > 0);
+  }
 }
 
 export function renderMenuScreen(
   dom: GameDOM,
   campaign: CampaignData,
-  saved: SavedMission | null
+  saved: SavedMission | null,
+  activeMode: GameMode = 'classic',
+  activeHubTab: HubTab = 'play',
+  unseenContractsCount = 0
 ): void {
-  const earnedTotal = getEarnedStarsTotal(campaign.stars, campaign.classicStars);
-  const maxStars = SECTORS.length * 3 + CLASSIC_MAPS.length * 3;
+  const mazeStars = getMazeStarsTotal(campaign.stars);
+  const classicStars = getClassicStarsTotal(campaign.classicStars);
+  const earnedTotal = mazeStars + classicStars;
+  const maxMazeStars = SECTORS.length * 3;
+  const maxClassicStars = CLASSIC_MAPS.length * 3;
+  const maxStars = maxMazeStars + maxClassicStars;
+
   dom.menuStarsLabel.textContent = `★ ${earnedTotal}/${maxStars}`;
+  dom.modeClassicStars.textContent = `★ ${classicStars}/${maxClassicStars}`;
+  dom.modeMazeStars.textContent = `★ ${mazeStars}/${maxMazeStars}`;
   dom.menuEndlessBest.textContent = t('endless.best', { n: campaign.endlessBest });
   dom.btnMenuLang.textContent = t('lang.name');
   updateLabBadges(dom, campaign);
-  updateContractsBadge(dom, campaign);
+  updateContractsBadge(dom, campaign, unseenContractsCount);
+
+  const isClassic = activeMode === 'classic';
+  dom.btnModeClassic.setAttribute('aria-checked', isClassic ? 'true' : 'false');
+  dom.btnModeClassic.setAttribute('tabindex', isClassic ? '0' : '-1');
+  dom.btnModeMaze.setAttribute('aria-checked', !isClassic ? 'true' : 'false');
+  dom.btnModeMaze.setAttribute('tabindex', !isClassic ? '0' : '-1');
+
+  const nextLevel = getNextUnclearedLevel(activeMode, campaign);
+  dom.btnMenuPlay.textContent = t(isClassic ? 'hub.play.classic' : 'hub.play.maze', {
+    code: nextLevel.code,
+  });
+  dom.btnMenuSectors.textContent = t(isClassic ? 'hub.select.classic' : 'hub.select.maze', {
+    n: isClassic ? CLASSIC_MAPS.length : SECTORS.length,
+  });
+
+  const today = getUtcDateString();
+  const todayBest =
+    campaign.dailyBest && campaign.dailyBest.date === today ? campaign.dailyBest : null;
+  if (todayBest && todayBest.stars > 0) {
+    dom.menuDailyStatus.textContent = t('hub.daily.stars', {
+      stars: '★'.repeat(todayBest.stars) + '☆'.repeat(3 - todayBest.stars),
+    });
+  } else if (todayBest) {
+    dom.menuDailyStatus.textContent = t('hub.daily.wave', { n: todayBest.wave });
+  } else {
+    dom.menuDailyStatus.textContent = t('hub.daily.todo');
+  }
+
+  dom.hubNav.querySelectorAll<HTMLButtonElement>('[data-hub-tab]').forEach((btn) => {
+    const selected = btn.dataset.hubTab === activeHubTab;
+    btn.setAttribute('aria-selected', selected ? 'true' : 'false');
+    btn.setAttribute('tabindex', selected ? '0' : '-1');
+  });
+  dom.hubPanelPlay.hidden = activeHubTab !== 'play';
+  dom.hubPanelLab.hidden = activeHubTab !== 'lab';
+  dom.hubPanelContracts.hidden = activeHubTab !== 'contracts';
+  dom.hubPanelCodex.hidden = activeHubTab !== 'codex';
 
   if (saved) {
-    const isClassicSave = saved.mode === 'classic';
-    const saveName = isClassicSave
-      ? classicMapName(getClassicMapConfig(saved.classicSectorId ?? saved.sectorId).id)
-      : sectorName(getSectorConfig(saved.sectorId, saved.dailyDate).id);
     dom.btnMenuContinue.style.display = 'flex';
-    dom.menuContinueLabel.textContent = t('resume.label', {
-      name: saveName.toUpperCase(),
-      n: saved.wave,
-    });
+    dom.menuContinueLabel.textContent = formatContinueLabel(saved);
   } else {
     dom.btnMenuContinue.style.display = 'none';
   }
@@ -736,12 +881,8 @@ export function renderSectorScreen(
   updateContractsBadge(dom, campaign);
 
   if (saved) {
-    const isClassicSave = saved.mode === 'classic';
-    const saveName = isClassicSave
-      ? classicMapName(getClassicMapConfig(saved.classicSectorId ?? saved.sectorId).id)
-      : sectorName(getSectorConfig(saved.sectorId, saved.dailyDate).id);
     dom.sectorResumeWrap.classList.add('visible');
-    dom.resumeLabel.textContent = t('resume.label', { name: saveName.toUpperCase(), n: saved.wave });
+    dom.resumeLabel.textContent = formatContinueLabel(saved);
   } else {
     dom.sectorResumeWrap.classList.remove('visible');
   }
@@ -1095,8 +1236,15 @@ function formatLabPerkValue(perkId: LabPerkId, level: number): string {
 export function renderLabModal(dom: GameDOM, campaign: CampaignData): void {
   const free = getAvailableStars(campaign);
   const spent = getSpentStars(campaign.lab);
+  const contractBonus = getContractBonusStars(campaign.contracts);
   dom.labStarsFree.textContent = t('lab.free', { n: free });
   dom.labStarsSpent.textContent = t('lab.spent', { n: spent });
+  if (contractBonus > 0) {
+    dom.labStarsBonus.style.display = 'inline-flex';
+    dom.labStarsBonus.textContent = t('lab.contractBonus', { n: contractBonus });
+  } else {
+    dom.labStarsBonus.style.display = 'none';
+  }
   dom.btnLabRespec.disabled = spent <= 0;
 
   let html = '';
@@ -1253,23 +1401,36 @@ export function renderContractsModal(dom: GameDOM, campaign: CampaignData): void
   const unlocked = new Set<ContractId>(sanitizeContracts(campaign.contracts));
   const doneCount = unlocked.size;
   const total = CONTRACT_IDS.length;
+  const bonusStars = getContractBonusStars(campaign.contracts);
   dom.contractsProgressLabel.textContent = t('contracts.progress', { n: doneCount, total });
+  dom.contractsBonusNote.textContent = t('contracts.bonusNote', {
+    n: bonusStars,
+    max: MAX_CONTRACT_BONUS_STARS,
+    per: CONTRACTS_PER_BONUS_STAR,
+  });
   dom.contractsProgressFill.style.width = `${Math.round((doneCount / total) * 100)}%`;
 
   let html = '';
-  for (const id of CONTRACT_IDS) {
-    const def = CONTRACT_DEFS[id];
-    const isDone = unlocked.has(id);
-    html += `
-      <div class="contract-card${isDone ? ' unlocked' : ''}">
-        <div class="contract-icon" style="color: ${isDone ? def.accent : '#64748b'}; border-color: ${isDone ? `${def.accent}77` : ''};" aria-hidden="true">${def.icon}</div>
-        <div class="contract-meta">
-          <div class="contract-name">${t(`contracts.${id}.name` as TKey)}</div>
-          <div class="contract-desc">${t(`contracts.${id}.desc` as TKey)}</div>
+  for (const cat of CONTRACT_CATEGORIES) {
+    const ids = CONTRACT_IDS.filter((id) => CONTRACT_DEFS[id].category === cat);
+    const doneInCat = ids.filter((id) => unlocked.has(id)).length;
+    html += `<div class="contracts-cat-group" data-contract-cat="${cat}">`;
+    html += `<div class="contracts-cat-head"><span>${t(`contracts.cat.${cat}` as TKey)}</span><span class="contracts-cat-count tabular-nums">${doneInCat}/${ids.length}</span></div>`;
+    for (const id of ids) {
+      const def = CONTRACT_DEFS[id];
+      const isDone = unlocked.has(id);
+      html += `
+        <div class="contract-card${isDone ? ' unlocked' : ''}">
+          <div class="contract-icon" style="color: ${isDone ? def.accent : '#64748b'}; border-color: ${isDone ? `${def.accent}77` : ''};" aria-hidden="true">${def.icon}</div>
+          <div class="contract-meta">
+            <div class="contract-name">${t(`contracts.${id}.name` as TKey)}</div>
+            <div class="contract-desc">${t(`contracts.${id}.desc` as TKey)}</div>
+          </div>
+          <span class="contract-status">${isDone ? t('contracts.unlocked') : t('contracts.locked')}</span>
         </div>
-        <span class="contract-status">${isDone ? t('contracts.unlocked') : t('contracts.locked')}</span>
-      </div>
-    `;
+      `;
+    }
+    html += '</div>';
   }
   dom.contractsList.innerHTML = html;
 }

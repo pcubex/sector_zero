@@ -18,6 +18,7 @@ import {
   LEGACY_CAMPAIGN_KEY,
   LEGACY_MISSION_SAVE_KEY,
   MISSION_SAVE_KEY,
+  PREFERRED_MODE_KEY,
   ROWS,
   SPAWN,
   TUTORIAL_DONE_KEY,
@@ -79,6 +80,7 @@ import {
   loadAutoWavePref,
   loadCampaignData,
   loadDifficultyPref,
+  loadPreferredMode,
   loadSavedMission,
   loadTutorialDone,
   mergeCampaignData,
@@ -89,6 +91,7 @@ import {
   saveCampaignStar,
   saveDifficultyPref,
   saveEndlessBest,
+  savePreferredMode,
   saveTutorialDone,
   serializeMissionForCloud,
   writeSavedMission,
@@ -112,6 +115,8 @@ import {
   rollDailyDraftQueue,
 } from './game/daily.ts';
 import {
+  CONTRACT_CATEGORIES,
+  CONTRACT_DEFS,
   CONTRACT_IDS,
   evaluateContracts,
   mergeContracts,
@@ -143,6 +148,7 @@ import {
   getDifficultyConfig,
   getFeaturedElite,
   getMvpTower,
+  getNextUnclearedLevel,
   getNextWavePreview,
   getPowerNodes,
   getSectorSpeedScale,
@@ -171,10 +177,12 @@ import {
 import {
   computeLabBonuses,
   getAvailableStars,
+  getContractBonusStars,
   getEarnedStarsTotal,
   getEffectiveEmpCooldown,
   getEffectiveWallRemoveCost,
   getSpentStars,
+  getTotalLabStarBudget,
   respecLab,
   sanitizeLabAllocations,
   upgradeLabPerk,
@@ -1528,8 +1536,8 @@ test('Daily Sector generates deterministic valid maps across 30 dates and merges
   assert.deepEqual(cloudSaved.dailyBest, { date: '2026-12-23', wave: 12, stars: 3, pathLen: 52 });
 });
 
-test('Combat contracts unlock accurately across all 10 conditions and union-merge in cloud', async () => {
-  assert.equal(CONTRACT_IDS.length, 10);
+test('Combat contracts unlock accurately across all 20 conditions and union-merge in cloud', async () => {
+  assert.equal(CONTRACT_IDS.length, 20);
 
   // Single campaign victory with 3 stars, no sell, long maze, 4 fusions, 3 early calls
   const allStars: Record<number, number> = {};
@@ -2639,6 +2647,238 @@ test('Adaptive audio helpers resolve tracks, fall back safely, and duck volume o
   assert.equal(
     computeTargetMusicVolume(true),
     +(MUSIC_BASE_VOLUME * MUSIC_PAUSE_DUCK_MUL).toFixed(4)
+  );
+});
+
+test('Sprint 6: 20 contracts categories, 10 new unlock rules, and Command Lab contract bonus stars', () => {
+  assert.equal(CONTRACT_IDS.length, 20);
+  const counts: Record<string, number> = { campaign: 0, classic: 0, tactics: 0, challenge: 0 };
+  for (const id of CONTRACT_IDS) {
+    const def = CONTRACT_DEFS[id];
+    assert.ok(CONTRACT_CATEGORIES.includes(def.category), `Invalid category for ${id}`);
+    counts[def.category] += 1;
+  }
+  assert.deepEqual(counts, { campaign: 5, classic: 3, tactics: 6, challenge: 6 });
+
+  const allClassicStars: Record<number, number> = { 1: 3, 2: 3, 3: 3, 4: 3, 5: 3 };
+  const classicUnlocked = evaluateContracts({
+    event: 'victory',
+    mode: 'classic',
+    sectorId: 5,
+    wave: 18,
+    starsEarned: 3,
+    pathLen: 0,
+    fusionsCount: 3,
+    soldTowersCount: 0,
+    earlyCalls: 0,
+    difficulty: 'hard',
+    abilitiesUsed: 4,
+    directivesCount: 3,
+    classicEvolutionsCount: 3,
+    campaign: {
+      stars: { 1: 3, 2: 3, 3: 3, 4: 3, 5: 3, 6: 3, 7: 2 },
+      classicStars: allClassicStars,
+      endlessBest: 35,
+    },
+  });
+  for (const id of [
+    'classic_first',
+    'classic_veteran',
+    'classic_evolver',
+    'hard_victory',
+    'flawless_hard',
+    'orbital_commander',
+    'directive_strategist',
+    'star_hoarder',
+    'endless_legend',
+  ] as ContractId[]) {
+    assert.ok(classicUnlocked.includes(id), `Expected ${id} to unlock`);
+  }
+  assert.ok(!classicUnlocked.includes('insane_victory'));
+
+  const insaneUnlocked = evaluateContracts({
+    event: 'victory',
+    mode: 'maze',
+    sectorId: 1,
+    wave: 10,
+    starsEarned: 3,
+    pathLen: 25,
+    fusionsCount: 0,
+    soldTowersCount: 1,
+    earlyCalls: 0,
+    difficulty: 'insane',
+    abilitiesUsed: 0,
+    directivesCount: 2,
+    classicEvolutionsCount: 0,
+    campaign: { stars: {}, endlessBest: 1 },
+  });
+  assert.ok(insaneUnlocked.includes('insane_victory'));
+  assert.ok(insaneUnlocked.includes('flawless_hard'));
+  assert.ok(!insaneUnlocked.includes('directive_strategist'));
+  assert.ok(!insaneUnlocked.includes('classic_evolver'));
+
+  // Command Lab bonus stars: +1 per 4 contracts, max +5
+  assert.equal(getContractBonusStars([]), 0);
+  assert.equal(getContractBonusStars(CONTRACT_IDS.slice(0, 3)), 0);
+  assert.equal(getContractBonusStars(CONTRACT_IDS.slice(0, 4)), 1);
+  assert.equal(getContractBonusStars(CONTRACT_IDS.slice(0, 8)), 2);
+  assert.equal(getContractBonusStars(CONTRACT_IDS.slice(0, 20)), 5);
+
+  const bonusOnly: CampaignData = {
+    stars: {},
+    classicStars: {},
+    contracts: CONTRACT_IDS.slice(0, 4),
+    endlessBest: 1,
+  };
+  assert.equal(getTotalLabStarBudget(bonusOnly), 1);
+  assert.equal(getAvailableStars(bonusOnly), 1);
+  const boughtWithBonus = upgradeLabPerk(bonusOnly, 'starting_gold', 100);
+  assert.ok(boughtWithBonus);
+  assert.equal(boughtWithBonus.lab?.starting_gold, 1);
+  assert.equal(getAvailableStars(boughtWithBonus), 0);
+
+  // Preserved across loadCampaignData (sanitizeCampaignObject) and all mergeCampaignData branches
+  const mem = createMemStorage();
+  mem.setItem(CAMPAIGN_KEY, JSON.stringify(boughtWithBonus));
+  const reloaded = loadCampaignData(mem);
+  assert.equal(reloaded.lab?.starting_gold, 1);
+  assert.deepEqual(reloaded.contracts, CONTRACT_IDS.slice(0, 4));
+
+  const mergedNewerLocal = mergeCampaignData(
+    { ...boughtWithBonus, updatedAt: 500, labUpdatedAt: 500 },
+    { stars: {}, endlessBest: 1, resetAt: 100, updatedAt: 100 }
+  );
+  assert.equal(mergedNewerLocal.merged.lab?.starting_gold, 1);
+
+  const mergedNewerCloud = mergeCampaignData(
+    { stars: {}, endlessBest: 1, resetAt: 100, updatedAt: 100 },
+    { ...boughtWithBonus, updatedAt: 500, labUpdatedAt: 500 }
+  );
+  assert.equal(mergedNewerCloud.merged.lab?.starting_gold, 1);
+
+  const mergedCase4 = mergeCampaignData(
+    { ...boughtWithBonus, updatedAt: 200, labUpdatedAt: 200 },
+    { stars: {}, endlessBest: 1, updatedAt: 150 }
+  );
+  assert.equal(mergedCase4.merged.lab?.starting_gold, 1);
+});
+
+test('Sprint 6: CloudStorage limits, au/ce mission codec, preferred mode, and getNextUnclearedLevel', () => {
+  const mazeStars: Record<number, number> = {};
+  const diffClears: Record<number, 'hard' | 'insane'> = {};
+  for (let i = 1; i <= 15; i++) {
+    mazeStars[i] = 3;
+    diffClears[i] = 'insane';
+  }
+  const classicStars: Record<number, number> = {};
+  const classicHardClears: Record<number, 'hard' | 'insane'> = {};
+  for (let i = 1; i <= 5; i++) {
+    classicStars[i] = 3;
+    classicHardClears[i] = 'insane';
+  }
+  const maxedCampaign: CampaignData = {
+    stars: mazeStars,
+    classicStars,
+    difficultyClears: diffClears,
+    classicHardClears,
+    endlessBest: 50,
+    lab: {
+      starting_gold: 3,
+      pod_veteran: 3,
+      emp_overclock: 3,
+      salvage_ops: 3,
+      outpost_armor: 3,
+      fusion_yield: 3,
+    },
+    labUpdatedAt: 1700000900000,
+    dailyBest: { date: '2026-12-24', wave: 12, stars: 3, pathLen: 60 },
+    contracts: CONTRACT_IDS.slice(),
+    updatedAt: 1700000900000,
+  };
+  const encodedCampaign = JSON.stringify(maxedCampaign);
+  assert.ok(
+    encodedCampaign.length <= CLOUD_VALUE_LIMIT,
+    `Maxed 20-contract campaign exceeded ${CLOUD_VALUE_LIMIT}: ${encodedCampaign.length}`
+  );
+
+  // au/ce round-trip in compact v2 mission codec
+  const mission: SavedMission = {
+    mode: 'classic',
+    sectorId: 2,
+    classicSectorId: 2,
+    phase: 'BUILD_READY',
+    wave: 6,
+    lives: 19,
+    maxLives: 20,
+    gold: 130,
+    kills: 40,
+    speed: 2,
+    grid: createGridForClassicMap(2),
+    towers: [],
+    draftQueue: [],
+    draftIndex: 0,
+    abilitiesUsed: 5,
+    classicEvolutionsCount: 3,
+    updatedAt: 1700000950000,
+  };
+  const encMission = serializeMissionForCloud(mission);
+  assert.ok(encMission.length <= CLOUD_VALUE_LIMIT);
+  assert.ok(encMission.includes('"au":5'));
+  assert.ok(encMission.includes('"ce":3'));
+  const decMission = deserializeMissionEnvelope(encMission);
+  assert.equal(decMission.mission?.abilitiesUsed, 5);
+  assert.equal(decMission.mission?.classicEvolutionsCount, 3);
+
+  // loadPreferredMode defaults to classic for fresh players, respects explicit pref, savedMission, and legacy maze profile
+  const mem = createMemStorage();
+  assert.equal(loadPreferredMode({ stars: {}, endlessBest: 1 }, null, mem), 'classic');
+  assert.equal(
+    loadPreferredMode({ stars: { 1: 2 }, endlessBest: 1 }, null, mem),
+    'maze'
+  );
+  assert.equal(
+    loadPreferredMode({ stars: { 1: 2 }, classicStars: { 1: 1 }, endlessBest: 1 }, null, mem),
+    'classic'
+  );
+  assert.equal(
+    loadPreferredMode(
+      { stars: {}, endlessBest: 1 },
+      { ...mission, mode: 'maze', classicSectorId: undefined },
+      mem
+    ),
+    'maze'
+  );
+  savePreferredMode('maze', mem);
+  assert.equal(mem.getItem(PREFERRED_MODE_KEY), 'maze');
+  assert.equal(loadPreferredMode({ stars: {}, classicStars: { 1: 3 }, endlessBest: 1 }, null, mem), 'maze');
+  resetAllProgress(mem);
+  assert.equal(mem.getItem(PREFERRED_MODE_KEY), null);
+  assert.equal(loadPreferredMode({ stars: {}, endlessBest: 1 }, null, mem), 'classic');
+
+  // getNextUnclearedLevel
+  assert.deepEqual(getNextUnclearedLevel('classic', { stars: {}, endlessBest: 1 }), {
+    id: 1,
+    code: 'C1',
+  });
+  assert.deepEqual(
+    getNextUnclearedLevel('classic', { stars: {}, classicStars: { 1: 3, 2: 2 }, endlessBest: 1 }),
+    { id: 3, code: 'C3' }
+  );
+  assert.deepEqual(
+    getNextUnclearedLevel('classic', { stars: {}, classicStars: classicStars, endlessBest: 1 }),
+    { id: 5, code: 'C5' }
+  );
+  assert.deepEqual(getNextUnclearedLevel('maze', { stars: {}, endlessBest: 1 }), {
+    id: 1,
+    code: '01',
+  });
+  assert.deepEqual(
+    getNextUnclearedLevel('maze', { stars: { 1: 3, 2: 1, 3: 2 }, endlessBest: 1 }),
+    { id: 4, code: '04' }
+  );
+  assert.deepEqual(
+    getNextUnclearedLevel('maze', { stars: mazeStars, endlessBest: 1 }),
+    { id: 15, code: '15' }
   );
 });
 

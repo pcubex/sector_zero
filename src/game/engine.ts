@@ -45,6 +45,7 @@ import {
   getHpScale,
   getMissionSectorConfig,
   getMvpTower,
+  getNextUnclearedLevel,
   getNextWavePreview,
   getSectorSpeedScale,
   getStartingMaxLives,
@@ -91,6 +92,7 @@ import { initLang, onLangChange, t as tr, toggleLang, towerShort, type TKey } fr
 import {
   computeLabBonuses,
   getAvailableStars,
+  getContractBonusStars,
   getEffectiveWallRemoveCost,
   getSpentStars,
   type LabBonuses,
@@ -103,10 +105,12 @@ import {
   loadAbilityLoadout,
   loadAutoWavePref,
   loadDifficultyPref,
+  loadPreferredMode,
   loadTutorialDone,
   saveAbilityLoadout,
   saveAutoWavePref,
   saveDifficultyPref,
+  savePreferredMode,
   saveTutorialDone,
   type CloudSyncState,
 } from './storage.ts';
@@ -146,6 +150,7 @@ import {
   type GameSpeed,
   type GameState,
   type GridPoint,
+  type HubTab,
   type LabPerkId,
   type Particle,
   type SavedMission,
@@ -154,6 +159,7 @@ import {
   type TowerStats,
 } from './types.ts';
 import {
+  applyHeroBanner,
   applyScreenVisibility,
   closeDrawerUI,
   getSelectedHostKey,
@@ -169,6 +175,7 @@ import {
   renderRecipesDrawer,
   renderSectorScreen,
   syncDesktopInspectorHost,
+  syncHubContentHosts,
   updateCloudSyncUI,
   updateGameOverModalUI,
   updateHUD,
@@ -233,6 +240,11 @@ declare global {
         musicMode: MusicMode;
         musicTrackUrl: string;
         musicPaused: boolean;
+        hubTab: HubTab;
+        preferredMode: GameMode;
+        contractBonusStars: number;
+        abilitiesUsed: number;
+        classicEvolutionsCount: number;
       };
       debugTriggerGameOver?: () => void;
       debugOpenDirectiveModal?: () => void;
@@ -345,7 +357,12 @@ export function bootGame(): void {
 
   let selectedDifficulty: DifficultyId = loadDifficultyPref();
   let selectedAbilities: AbilityLoadout = loadAbilityLoadout();
-  let activeSectorModeTab: GameMode = 'maze';
+  let activeSectorModeTab: GameMode = loadPreferredMode(
+    progress.loadCampaign(),
+    progress.loadMission()
+  );
+  let activeHubTab: HubTab = 'play';
+  let unseenContractsCount = 0;
   let classicSpawnCounter = 0;
 
   const state: GameState = {
@@ -381,6 +398,8 @@ export function bootGame(): void {
     pendingDirectives: [],
     earlyCalls: 0,
     soldTowersCount: 0,
+    abilitiesUsed: 0,
+    classicEvolutionsCount: 0,
     tutorialDone: loadTutorialDone(),
     autoWave: loadAutoWavePref(),
     autoWaveTimer: 0,
@@ -487,6 +506,17 @@ export function bootGame(): void {
     }, 2800);
   }
 
+  function refreshMenu(): void {
+    renderMenuScreen(
+      dom,
+      progress.loadCampaign(),
+      progress.loadMission(),
+      activeSectorModeTab,
+      activeHubTab,
+      unseenContractsCount
+    );
+  }
+
   function checkContracts(event: 'wave_clear' | 'victory' | 'gameover', starsEarned = 0): void {
     const campaign = progress.loadCampaign();
     const pathLen = Math.max(0, state.currentPath.length - 1);
@@ -500,16 +530,33 @@ export function bootGame(): void {
       fusionsCount: state.fusionsCount,
       soldTowersCount: state.soldTowersCount,
       earlyCalls: state.earlyCalls,
+      difficulty: state.difficulty,
+      abilitiesUsed: state.abilitiesUsed,
+      directivesCount: state.directives.length,
+      classicEvolutionsCount: state.classicEvolutionsCount,
       campaign,
     });
     if (unlocked.length === 0) return;
     const added = progress.unlockContracts(unlocked);
     if (added.length > 0) {
+      const viewingContracts =
+        dom.contractsModal.classList.contains('visible') ||
+        (state.screen === 'title' && activeHubTab === 'contracts');
+      if (!viewingContracts) {
+        unseenContractsCount += added.length;
+      }
       contractToastQueue.push(...added);
       pumpContractToast();
       const fresh = progress.loadCampaign();
       const saved = progress.loadMission();
-      renderMenuScreen(dom, fresh, saved);
+      renderMenuScreen(
+        dom,
+        fresh,
+        saved,
+        activeSectorModeTab,
+        activeHubTab,
+        unseenContractsCount
+      );
       renderSectorScreen(
         dom,
         fresh,
@@ -519,7 +566,8 @@ export function bootGame(): void {
         selectedAbilities,
         activeSectorModeTab
       );
-      if (dom.contractsModal.classList.contains('visible')) {
+      renderLabModal(dom, fresh);
+      if (viewingContracts) {
         renderContractsModal(dom, fresh);
       }
     }
@@ -620,6 +668,7 @@ export function bootGame(): void {
   }
 
   function openLabModal(): void {
+    syncHubContentHosts(dom, 'modal');
     renderLabModal(dom, progress.loadCampaign());
     dom.labModal.classList.add('visible');
     haptic('light');
@@ -627,16 +676,25 @@ export function bootGame(): void {
 
   function closeLabModal(): void {
     dom.labModal.classList.remove('visible');
+    if (state.screen === 'title') {
+      syncHubContentHosts(dom, 'hub');
+    }
   }
 
   function openContractsModal(): void {
+    unseenContractsCount = 0;
+    syncHubContentHosts(dom, 'modal');
     renderContractsModal(dom, progress.loadCampaign());
+    refreshMenu();
     dom.contractsModal.classList.add('visible');
     haptic('light');
   }
 
   function closeContractsModal(): void {
     dom.contractsModal.classList.remove('visible');
+    if (state.screen === 'title') {
+      syncHubContentHosts(dom, 'hub');
+    }
   }
 
   function openDirectiveModal(resetReroll = false): void {
@@ -676,7 +734,14 @@ export function bootGame(): void {
       if (campaignChanged || missionChanged) {
         const campaign = progress.loadCampaign();
         const saved = progress.loadMission();
-        renderMenuScreen(dom, campaign, saved);
+        renderMenuScreen(
+          dom,
+          campaign,
+          saved,
+          activeSectorModeTab,
+          activeHubTab,
+          unseenContractsCount
+        );
         renderSectorScreen(
           dom,
           campaign,
@@ -686,10 +751,13 @@ export function bootGame(): void {
           selectedAbilities,
           activeSectorModeTab
         );
-        if (dom.labModal.classList.contains('visible')) {
+        if (dom.labModal.classList.contains('visible') || (state.screen === 'title' && activeHubTab === 'lab')) {
           renderLabModal(dom, campaign);
         }
-        if (dom.contractsModal.classList.contains('visible')) {
+        if (
+          dom.contractsModal.classList.contains('visible') ||
+          (state.screen === 'title' && activeHubTab === 'contracts')
+        ) {
           renderContractsModal(dom, campaign);
         }
       }
@@ -706,7 +774,18 @@ export function bootGame(): void {
       ads.notifyGameplayStop();
     }
     if (nextScreen === 'title') {
-      renderMenuScreen(dom, progress.loadCampaign(), progress.loadMission());
+      dom.labModal.classList.remove('visible');
+      dom.contractsModal.classList.remove('visible');
+      dom.codexModal.classList.remove('visible');
+      syncHubContentHosts(dom, 'hub');
+      const campaign = progress.loadCampaign();
+      if (activeHubTab === 'lab') {
+        renderLabModal(dom, campaign);
+      } else if (activeHubTab === 'contracts') {
+        unseenContractsCount = 0;
+        renderContractsModal(dom, campaign);
+      }
+      refreshMenu();
     } else if (nextScreen === 'sectors') {
       renderSectorScreen(
         dom,
@@ -780,6 +859,8 @@ export function bootGame(): void {
       pendingDirectives: state.pendingDirectives.slice(),
       earlyCalls: state.earlyCalls,
       soldTowersCount: state.soldTowersCount,
+      abilitiesUsed: state.abilitiesUsed,
+      classicEvolutionsCount: state.classicEvolutionsCount,
       fusionsCount: state.fusionsCount,
       totalDamageDealt: Math.round(state.totalDamageDealt),
       draftStartPathLen: state.draftStartPathLen,
@@ -828,6 +909,8 @@ export function bootGame(): void {
     state.pendingDirectives = [];
     state.earlyCalls = 0;
     state.soldTowersCount = 0;
+    state.abilitiesUsed = 0;
+    state.classicEvolutionsCount = 0;
     tutorialSawStep3 = false;
     state.autoWaveTimer = 0;
     state.autoWaveCancelled = false;
@@ -894,6 +977,8 @@ export function bootGame(): void {
     state.pendingDirectives = [];
     state.earlyCalls = 0;
     state.soldTowersCount = 0;
+    state.abilitiesUsed = 0;
+    state.classicEvolutionsCount = 0;
     tutorialSawStep3 = false;
     state.autoWaveTimer = 0;
     state.autoWaveCancelled = false;
@@ -1014,6 +1099,14 @@ export function bootGame(): void {
     state.soldTowersCount =
       typeof saved.soldTowersCount === 'number' && Number.isFinite(saved.soldTowersCount)
         ? Math.max(0, Math.round(saved.soldTowersCount))
+        : 0;
+    state.abilitiesUsed =
+      typeof saved.abilitiesUsed === 'number' && Number.isFinite(saved.abilitiesUsed)
+        ? Math.max(0, Math.round(saved.abilitiesUsed))
+        : 0;
+    state.classicEvolutionsCount =
+      typeof saved.classicEvolutionsCount === 'number' && Number.isFinite(saved.classicEvolutionsCount)
+        ? Math.max(0, Math.round(saved.classicEvolutionsCount))
         : 0;
     tutorialSawStep3 = false;
     state.autoWaveTimer = 0;
@@ -1234,6 +1327,7 @@ export function bootGame(): void {
     if (state.phase === 'BUILD_READY') cancelAutoWaveCountdown();
     state.gold = res.nextGold;
     state.fusionsCount += 1;
+    state.classicEvolutionsCount += 1;
     spawnParticles(c + 0.5, r + 0.5, TOWER_DEFS[targetId].color, 24, 3.5);
     spawnFloatingText(
       c + 0.5,
@@ -1317,6 +1411,7 @@ export function bootGame(): void {
     const bonuses = getLabBonuses();
     const dirMods = getDirectiveMods();
     state.abilityCooldowns[id] = getAbilityCooldown(id, bonuses);
+    state.abilitiesUsed += 1;
 
     if (id === 'emp') {
       triggerScreenShake(3.2, 0.22);
@@ -1361,9 +1456,6 @@ export function bootGame(): void {
       spawnFloatingText(COLS / 2, ROWS / 2 - 0.4, tr('float.supplyDrop', { n: dropGold }), '#fbbf24');
       haptic('medium');
       audio.sfxSupplyDrop();
-      if (state.phase !== 'WAVE_COMBAT') {
-        saveMissionState();
-      }
     } else if (id === 'aegis_pulse') {
       state.aegisShieldCharges = AEGIS_SHIELD_CHARGES;
       state.aegisShieldTimer = AEGIS_DURATION_SEC;
@@ -1392,6 +1484,10 @@ export function bootGame(): void {
       haptic('medium');
       audio.sfxAegis();
     }
+    if (state.phase !== 'WAVE_COMBAT') {
+      saveMissionState();
+    }
+    checkContracts('wave_clear');
     updateUI();
   }
 
@@ -2579,10 +2675,6 @@ export function bootGame(): void {
     if (id) handleSelectDirective(id);
   });
 
-  dom.btnMenuLab.addEventListener('click', () => {
-    audio.unlock();
-    openLabModal();
-  });
   dom.btnSectorsLab.addEventListener('click', () => {
     audio.unlock();
     openLabModal();
@@ -2600,7 +2692,7 @@ export function bootGame(): void {
     if (!updated) return;
     const saved = progress.loadMission();
     renderLabModal(dom, updated);
-    renderMenuScreen(dom, updated, saved);
+    refreshMenu();
     renderSectorScreen(
       dom,
       updated,
@@ -2618,7 +2710,7 @@ export function bootGame(): void {
     const updated = progress.respecLab();
     const saved = progress.loadMission();
     renderLabModal(dom, updated);
-    renderMenuScreen(dom, updated, saved);
+    refreshMenu();
     renderSectorScreen(
       dom,
       updated,
@@ -2633,10 +2725,6 @@ export function bootGame(): void {
     updateUI();
   });
 
-  dom.btnMenuContracts.addEventListener('click', () => {
-    audio.unlock();
-    openContractsModal();
-  });
   dom.btnCloseContracts.addEventListener('click', closeContractsModal);
   dom.contractsModal.addEventListener('click', (e) => {
     if (e.target === dom.contractsModal) closeContractsModal();
@@ -2919,19 +3007,85 @@ export function bootGame(): void {
   // Main Menu, Codex & Settings Events
   let activeCodexTab: CodexTab = 'towers';
   let resetConfirmPending = false;
+  const HUB_TAB_ORDER: readonly HubTab[] = ['play', 'lab', 'contracts', 'codex'];
+
+  const syncCodexTabButtons = (tab: CodexTab): void => {
+    dom.codexContent.querySelectorAll<HTMLElement>('[data-codex-tab]').forEach((el) => {
+      const isActive = el.dataset.codexTab === tab;
+      el.classList.toggle('active', isActive);
+      el.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    });
+    renderCodexModal(dom, tab);
+  };
 
   const openCodex = (tab: CodexTab = activeCodexTab): void => {
     activeCodexTab = tab;
-    dom.codexModal.querySelectorAll<HTMLElement>('[data-codex-tab]').forEach((el) => {
-      el.classList.toggle('active', el.dataset.codexTab === tab);
-    });
-    renderCodexModal(dom, tab);
+    syncHubContentHosts(dom, 'modal');
+    syncCodexTabButtons(tab);
     dom.codexModal.classList.add('visible');
     haptic('light');
   };
 
   const closeCodex = (): void => {
     dom.codexModal.classList.remove('visible');
+    if (state.screen === 'title') {
+      syncHubContentHosts(dom, 'hub');
+    }
+  };
+
+  const setHubTab = (tab: HubTab, focusTab = false): void => {
+    const changed = activeHubTab !== tab;
+    activeHubTab = tab;
+    if (tab === 'contracts') {
+      unseenContractsCount = 0;
+    }
+    syncHubContentHosts(dom, 'hub');
+    const campaign = progress.loadCampaign();
+    if (tab === 'lab') {
+      renderLabModal(dom, campaign);
+    } else if (tab === 'contracts') {
+      renderContractsModal(dom, campaign);
+    } else if (tab === 'codex') {
+      syncCodexTabButtons(activeCodexTab);
+    }
+    refreshMenu();
+    dom.hubViewport.scrollTop = 0;
+    if (changed) {
+      haptic('light');
+      audio.sfxClick();
+    }
+    if (focusTab) {
+      dom.hubNav.querySelector<HTMLButtonElement>(`[data-hub-tab="${tab}"]`)?.focus();
+    }
+  };
+
+  const setPreferredGameMode = (mode: GameMode, focusCard = false): void => {
+    const changed = activeSectorModeTab !== mode;
+    activeSectorModeTab = mode;
+    savePreferredMode(mode);
+    refreshMenu();
+    renderSectorScreen(
+      dom,
+      progress.loadCampaign(),
+      progress.loadMission(),
+      false,
+      selectedDifficulty,
+      selectedAbilities,
+      activeSectorModeTab
+    );
+    if (changed) {
+      haptic('light');
+      audio.sfxClick();
+    }
+    if (focusCard) {
+      (mode === 'classic' ? dom.btnModeClassic : dom.btnModeMaze).focus();
+    }
+  };
+
+  const launchNextPreferredLevel = (): void => {
+    const next = getNextUnclearedLevel(activeSectorModeTab, progress.loadCampaign());
+    if (activeSectorModeTab === 'classic') startClassicMap(next.id);
+    else startSector(next.id);
   };
 
   const openSettings = (): void => {
@@ -2954,13 +3108,13 @@ export function bootGame(): void {
     haptic('medium');
     const saved = progress.loadMission();
     if (saved) resumeSavedMission(saved);
-    else startSector(1);
+    else launchNextPreferredLevel();
   });
 
   dom.btnMenuPlay.addEventListener('click', () => {
     audio.unlock();
     haptic('medium');
-    startSector(1);
+    launchNextPreferredLevel();
   });
 
   dom.btnMenuSectors.addEventListener('click', () => {
@@ -2969,9 +3123,10 @@ export function bootGame(): void {
     setScreen('sectors');
   });
 
-  dom.btnMenuCodex.addEventListener('click', () => {
+  dom.btnMenuDaily.addEventListener('click', () => {
     audio.unlock();
-    openCodex(activeCodexTab);
+    haptic('medium');
+    startSector(DAILY_SECTOR_ID);
   });
 
   dom.btnMenuSettings.addEventListener('click', () => {
@@ -2990,6 +3145,53 @@ export function bootGame(): void {
     haptic('light');
   });
 
+  dom.hubNav.addEventListener('click', (e) => {
+    const tabBtn = e.target instanceof Element ? e.target.closest('[data-hub-tab]') : null;
+    const raw = tabBtn?.getAttribute('data-hub-tab') as HubTab | null;
+    if (raw && HUB_TAB_ORDER.includes(raw)) {
+      audio.unlock();
+      setHubTab(raw);
+    }
+  });
+
+  dom.hubNav.addEventListener('keydown', (e) => {
+    const idx = HUB_TAB_ORDER.indexOf(activeHubTab);
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setHubTab(HUB_TAB_ORDER[(idx + 1) % HUB_TAB_ORDER.length], true);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setHubTab(HUB_TAB_ORDER[(idx - 1 + HUB_TAB_ORDER.length) % HUB_TAB_ORDER.length], true);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setHubTab(HUB_TAB_ORDER[0], true);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setHubTab(HUB_TAB_ORDER[HUB_TAB_ORDER.length - 1], true);
+    }
+  });
+
+  dom.hubModeGrid.addEventListener('click', (e) => {
+    const card = e.target instanceof Element ? e.target.closest('[data-hub-mode]') : null;
+    const raw = card?.getAttribute('data-hub-mode');
+    if (raw === 'classic' || raw === 'maze') {
+      audio.unlock();
+      setPreferredGameMode(raw);
+    }
+  });
+
+  dom.hubModeGrid.addEventListener('keydown', (e) => {
+    if (
+      e.key === 'ArrowLeft' ||
+      e.key === 'ArrowRight' ||
+      e.key === 'ArrowUp' ||
+      e.key === 'ArrowDown'
+    ) {
+      e.preventDefault();
+      setPreferredGameMode(activeSectorModeTab === 'classic' ? 'maze' : 'classic', true);
+    }
+  });
+
   dom.btnSectorsBack.addEventListener('click', () => {
     haptic('light');
     setScreen('title');
@@ -2998,10 +3200,16 @@ export function bootGame(): void {
   dom.btnCloseCodex.addEventListener('click', closeCodex);
   dom.codexModal.addEventListener('click', (e) => {
     if (e.target === dom.codexModal) closeCodex();
+  });
+  dom.codexContent.addEventListener('click', (e) => {
     const tabBtn = e.target instanceof Element ? e.target.closest('[data-codex-tab]') : null;
     if (tabBtn) {
       const tab = tabBtn.getAttribute('data-codex-tab') as CodexTab | null;
-      if (tab) openCodex(tab);
+      if (tab) {
+        activeCodexTab = tab;
+        syncCodexTabButtons(tab);
+        haptic('light');
+      }
     }
   });
 
@@ -3049,15 +3257,21 @@ export function bootGame(): void {
     progress.resetAll();
     state.tutorialDone = false;
     tutorialSawStep3 = false;
+    unseenContractsCount = 0;
+    const cleanCampaign = progress.loadCampaign();
+    const cleanSaved = progress.loadMission();
+    activeSectorModeTab = loadPreferredMode(cleanCampaign, cleanSaved);
     resetConfirmPending = false;
     dom.btnResetProgress.textContent = tr('settings.reset');
     dom.btnResetProgress.classList.remove('confirm');
     dom.resetStatus.textContent = tr('settings.resetDone');
-    renderMenuScreen(dom, progress.loadCampaign(), progress.loadMission());
+    renderLabModal(dom, cleanCampaign);
+    renderContractsModal(dom, cleanCampaign);
+    refreshMenu();
     renderSectorScreen(
       dom,
-      progress.loadCampaign(),
-      progress.loadMission(),
+      cleanCampaign,
+      cleanSaved,
       false,
       selectedDifficulty,
       selectedAbilities,
@@ -3077,6 +3291,8 @@ export function bootGame(): void {
   const switchModeTab = (nextMode: GameMode, focusTab = false): void => {
     if (activeSectorModeTab !== nextMode) {
       activeSectorModeTab = nextMode;
+      savePreferredMode(nextMode);
+      refreshMenu();
       renderSectorScreen(
         dom,
         progress.loadCampaign(),
@@ -3249,6 +3465,8 @@ export function bootGame(): void {
       }
       if (state.drawerOpen) {
         closeDrawer();
+      } else if (state.screen === 'title' && activeHubTab !== 'play') {
+        setHubTab('play');
       } else if (state.screen === 'playing') {
         saveMissionState();
         setScreen('paused');
@@ -3274,13 +3492,13 @@ export function bootGame(): void {
     }
 
     const isSpace = e.key === ' ' || e.code === 'Space';
-    if (state.screen === 'title' && (e.key === 'Enter' || isSpace)) {
+    if (state.screen === 'title' && activeHubTab === 'play' && (e.key === 'Enter' || isSpace)) {
       if (document.activeElement instanceof HTMLButtonElement) return;
       e.preventDefault();
       audio.unlock();
       const saved = progress.loadMission();
       if (saved) resumeSavedMission(saved);
-      else startSector(1);
+      else launchNextPreferredLevel();
       return;
     }
 
@@ -3468,13 +3686,20 @@ export function bootGame(): void {
   // ------------------------------------------------------------------
   refreshPath();
   state.draftStartPathLen = Math.max(0, state.currentPath.length - 1);
+  applyHeroBanner(dom);
+  syncHubContentHosts(dom, 'hub');
   handleResize();
   updateSoundToggleUI(dom, audio.muted);
-  renderMenuScreen(dom, progress.loadCampaign(), progress.loadMission());
+  const initialCampaign = progress.loadCampaign();
+  const initialSaved = progress.loadMission();
+  renderLabModal(dom, initialCampaign);
+  renderContractsModal(dom, initialCampaign);
+  syncCodexTabButtons(activeCodexTab);
+  refreshMenu();
   renderSectorScreen(
     dom,
-    progress.loadCampaign(),
-    progress.loadMission(),
+    initialCampaign,
+    initialSaved,
     false,
     selectedDifficulty,
     selectedAbilities,
@@ -3498,7 +3723,7 @@ export function bootGame(): void {
     syncLangButton();
     const campaign = progress.loadCampaign();
     const saved = progress.loadMission();
-    renderMenuScreen(dom, campaign, saved);
+    refreshMenu();
     renderSectorScreen(
       dom,
       campaign,
@@ -3508,7 +3733,7 @@ export function bootGame(): void {
       selectedAbilities,
       activeSectorModeTab
     );
-    renderCodexModal(dom, activeCodexTab);
+    syncCodexTabButtons(activeCodexTab);
     renderLabModal(dom, campaign);
     renderContractsModal(dom, campaign);
     if (state.pendingDirectives.length > 0) {
@@ -3654,6 +3879,11 @@ export function bootGame(): void {
         musicMode: audio.musicMode,
         musicTrackUrl: audio.currentTrackUrl,
         musicPaused: audio.musicPaused,
+        hubTab: activeHubTab,
+        preferredMode: activeSectorModeTab,
+        contractBonusStars: getContractBonusStars(campaign.contracts),
+        abilitiesUsed: state.abilitiesUsed,
+        classicEvolutionsCount: state.classicEvolutionsCount,
       };
     },
     ...(ads.platform === 'debug'

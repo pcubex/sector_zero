@@ -304,72 +304,155 @@
         <div id="recipes-list"></div>
       </section>
 
-      <!-- Full Main Menu Screen -->
+      <!-- Full Main Menu Hub Screen -->
       <section id="menu-screen" class="visible" aria-label="Main Menu" data-i18n-aria="menu.aria">
         <div class="menu-top-bar">
           <div id="menu-stars-label" class="sector-star-total tabular-nums">★ 0/60</div>
-          <button id="btn-menu-lang" type="button" class="lang-btn" data-i18n-title="lang.tip" aria-label="Language">EN</button>
+          <div class="menu-top-actions">
+            <button id="btn-menu-lang" type="button" class="lang-btn" data-i18n-title="lang.tip" aria-label="Language">EN</button>
+            <button
+              id="btn-menu-settings"
+              type="button"
+              class="lang-btn btn-hub-settings"
+              data-i18n-title="menu.settings"
+              data-i18n-aria="menu.settings"
+              aria-label="Settings"
+              title="Settings"
+            >
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+              </svg>
+            </button>
+          </div>
         </div>
 
-        <div class="menu-hero">
-          <div class="menu-badge" data-i18n="menu.badge">TACTICAL DEFENSE · v2.11</div>
-          <div class="menu-emblem">
-            <svg width="84" height="84" viewBox="0 0 88 88" fill="none" aria-hidden="true">
-              <polygon points="26,4 62,4 84,26 84,62 62,84 26,84 4,62 4,26" fill="#090d11" stroke="#475569" stroke-width="2.5" />
-              <polygon points="28,9 60,9 79,28 79,60 60,79 28,79 9,60 9,28" fill="#182029" stroke="#334155" stroke-width="1.5" />
-              <line x1="44" y1="14" x2="44" y2="24" stroke="#f59e0b" stroke-width="2" />
-              <line x1="44" y1="64" x2="44" y2="74" stroke="#f59e0b" stroke-width="2" />
-              <line x1="14" y1="44" x2="24" y2="44" stroke="#f59e0b" stroke-width="2" />
-              <line x1="64" y1="44" x2="74" y2="44" stroke="#f59e0b" stroke-width="2" />
-              <rect x="36" y="18" width="5" height="22" rx="1" fill="#94a3b8" />
-              <rect x="47" y="18" width="5" height="22" rx="1" fill="#94a3b8" />
-              <rect x="35" y="16" width="7" height="4" rx="1" fill="#f59e0b" />
-              <rect x="46" y="16" width="7" height="4" rx="1" fill="#f59e0b" />
-              <polygon points="32,36 56,36 62,46 56,58 32,58 26,46" fill="#1e293b" stroke="#f59e0b" stroke-width="2" />
-              <circle cx="44" cy="47" r="6" fill="#090d11" stroke="#334155" stroke-width="1.5" />
-              <circle cx="44" cy="47" r="3" fill="#22c55e" />
+        <div id="hub-viewport" class="hub-viewport">
+          <div id="hub-panel-play" class="hub-panel hub-panel-play" role="tabpanel" aria-labelledby="hub-tab-play">
+            <div id="menu-hero" class="menu-hero">
+              <div class="menu-badge" data-i18n="menu.badge">TACTICAL DEFENSE · v2.12</div>
+              <div class="menu-hero-text">
+                <h1 class="menu-title">SECTOR ZERO</h1>
+                <p class="menu-tagline" data-i18n="menu.tagline">Fortify 15 colonial sectors against ground &amp; aerial Xenos swarms.</p>
+              </div>
+            </div>
+
+            <div id="hub-mode-grid" class="hub-mode-grid" role="radiogroup" aria-label="Choose game mode" data-i18n-aria="hub.mode.aria">
+              <button
+                id="btn-mode-classic"
+                type="button"
+                class="hub-mode-card"
+                role="radio"
+                aria-checked="true"
+                data-hub-mode="classic"
+              >
+                <span class="hub-mode-head">
+                  <span class="hub-mode-title" data-i18n="hub.mode.classic.title">CLASSIC</span>
+                  <span class="hub-mode-check" aria-hidden="true">✓</span>
+                </span>
+                <span class="hub-mode-sub" data-i18n="hub.mode.classic.sub">Fixed lanes · Direct buy</span>
+                <span id="mode-classic-stars" class="hub-mode-stars tabular-nums">★ 0/15</span>
+              </button>
+
+              <button
+                id="btn-mode-maze"
+                type="button"
+                class="hub-mode-card"
+                role="radio"
+                aria-checked="false"
+                data-hub-mode="maze"
+              >
+                <span class="hub-mode-head">
+                  <span class="hub-mode-title" data-i18n="hub.mode.maze.title">MAZE</span>
+                  <span class="hub-mode-check" aria-hidden="true">✓</span>
+                </span>
+                <span class="hub-mode-sub" data-i18n="hub.mode.maze.sub">Build maze · 5 drop-pods</span>
+                <span id="mode-maze-stars" class="hub-mode-stars tabular-nums">★ 0/45</span>
+              </button>
+            </div>
+
+            <div class="hub-actions">
+              <button id="btn-menu-continue" type="button" class="menu-btn menu-btn-continue" style="display: none;">
+                <span id="menu-continue-label">CONTINUE MISSION</span>
+                <span data-i18n="deploy.tag">DEPLOY ›</span>
+              </button>
+              <button id="btn-menu-play" type="button" class="menu-btn menu-btn-primary">
+                PLAY: CLASSIC · C1
+              </button>
+              <button id="btn-menu-sectors" type="button" class="menu-btn menu-btn-sub hub-btn-select">
+                MAPS (5)
+              </button>
+              <div class="hub-special-row">
+                <button id="btn-menu-daily" type="button" class="menu-btn hub-special-btn hub-btn-daily">
+                  <span class="hub-special-title" data-i18n="daily.title">Daily Sector</span>
+                  <span id="menu-daily-status" class="hub-special-meta tabular-nums">Not cleared today</span>
+                </button>
+                <button id="btn-menu-endless" type="button" class="menu-btn hub-special-btn menu-btn-endless">
+                  <span class="hub-special-title" data-i18n="menu.endless">ENDLESS BREACH</span>
+                  <span id="menu-endless-best" class="hub-special-meta tabular-nums">BEST WAVE 1</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="menu-footer" class="menu-footer" data-i18n="menu.footer">OFFLINE PWA · AUTO-SAVE ENABLED</div>
+          </div>
+
+          <div id="hub-panel-lab" class="hub-panel hub-panel-sub" role="tabpanel" aria-labelledby="hub-tab-lab" hidden>
+            <div class="hub-sub-head">
+              <h2 class="modal-title" data-i18n="lab.title">COMMAND LAB</h2>
+              <p class="modal-subtitle left" data-i18n="lab.sub">Permanent upgrades funded by earned sector stars</p>
+            </div>
+            <div id="lab-hub-slot" class="hub-inline-slot"></div>
+          </div>
+
+          <div id="hub-panel-contracts" class="hub-panel hub-panel-sub" role="tabpanel" aria-labelledby="hub-tab-contracts" hidden>
+            <div class="hub-sub-head">
+              <h2 class="modal-title" data-i18n="contracts.title">COMBAT CONTRACTS</h2>
+              <p class="modal-subtitle left" data-i18n="contracts.sub">Tactical milestones synced with your campaign profile</p>
+            </div>
+            <div id="contracts-hub-slot" class="hub-inline-slot"></div>
+          </div>
+
+          <div id="hub-panel-codex" class="hub-panel hub-panel-sub" role="tabpanel" aria-labelledby="hub-tab-codex" hidden>
+            <div class="hub-sub-head">
+              <h2 class="modal-title" data-i18n="codex.title">TACTICAL CODEX</h2>
+              <p class="modal-subtitle left" data-i18n="codex.sub">Turret targeting, Tier 2 tech fusions, and Xenos intel</p>
+            </div>
+            <div id="codex-hub-slot" class="hub-inline-slot"></div>
+          </div>
+        </div>
+
+        <nav id="hub-nav" class="hub-nav" role="tablist" aria-label="Hub Navigation" data-i18n-aria="hub.nav.aria">
+          <button id="hub-tab-play" type="button" class="hub-nav-btn" role="tab" data-hub-tab="play" aria-selected="true" tabindex="0">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="6 4 20 12 6 20 6 4" />
             </svg>
-          </div>
-          <h1 class="menu-title">SECTOR ZERO</h1>
-          <p class="menu-tagline" data-i18n="menu.tagline">Fortify 15 colonial sectors against ground &amp; aerial Xenos swarms.</p>
-        </div>
-
-        <div class="menu-actions">
-          <button id="btn-menu-continue" type="button" class="menu-btn menu-btn-continue" style="display: none;">
-            <span id="menu-continue-label">CONTINUE MISSION</span>
-            <span data-i18n="deploy.tag">DEPLOY ›</span>
+            <span data-i18n="hub.tab.play">Play</span>
           </button>
-          <button id="btn-menu-play" type="button" class="menu-btn menu-btn-primary" data-i18n="menu.play">
-            PLAY CAMPAIGN
+          <button id="hub-tab-lab" type="button" class="hub-nav-btn" role="tab" data-hub-tab="lab" aria-selected="false" tabindex="-1">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 3h6" />
+              <path d="M10 3v6.5L5.2 18A2 2 0 0 0 7 21h10a2 2 0 0 0 1.8-3L14 9.5V3" />
+              <path d="M8 15h8" />
+            </svg>
+            <span id="hub-lab-badge" class="hub-nav-badge tabular-nums" style="display: none;">0</span>
+            <span data-i18n="hub.tab.lab">Lab</span>
           </button>
-          <div class="menu-row-2">
-            <button id="btn-menu-sectors" type="button" class="menu-btn menu-btn-sub" data-i18n="menu.sectors">
-              SECTORS (15)
-            </button>
-            <button id="btn-menu-lab" type="button" class="menu-btn menu-btn-sub menu-btn-lab">
-              <span data-i18n="menu.lab">COMMAND LAB</span>
-              <span id="menu-lab-badge" class="star-badge tabular-nums" style="display: none;">0</span>
-            </button>
-          </div>
-          <div class="menu-row-2">
-            <button id="btn-menu-contracts" type="button" class="menu-btn menu-btn-sub menu-btn-contracts">
-              <span data-i18n="menu.contracts">CONTRACTS</span>
-              <span id="menu-contracts-badge" class="contracts-badge tabular-nums">0/10</span>
-            </button>
-            <button id="btn-menu-codex" type="button" class="menu-btn menu-btn-sub" data-i18n="menu.codex">
-              CODEX / ARMORY
-            </button>
-          </div>
-          <button id="btn-menu-endless" type="button" class="menu-btn menu-btn-endless">
-            <span data-i18n="menu.endless">ENDLESS BREACH</span>
-            <span id="menu-endless-best" class="tabular-nums">BEST WAVE 1</span>
+          <button id="hub-tab-contracts" type="button" class="hub-nav-btn" role="tab" data-hub-tab="contracts" aria-selected="false" tabindex="-1">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 2l2.9 6.26L22 9.27l-5 4.87L18.18 22 12 18.27 5.82 22 7 14.14l-5-4.87 7.1-1.01L12 2z" />
+            </svg>
+            <span id="hub-contracts-badge" class="hub-nav-badge hub-nav-badge-contracts tabular-nums">0/20</span>
+            <span data-i18n="hub.tab.contracts">Contracts</span>
           </button>
-          <button id="btn-menu-settings" type="button" class="menu-btn menu-btn-sub menu-btn-settings-row" data-i18n="menu.settings">
-            SETTINGS
+          <button id="hub-tab-codex" type="button" class="hub-nav-btn" role="tab" data-hub-tab="codex" aria-selected="false" tabindex="-1">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+            </svg>
+            <span data-i18n="hub.tab.codex">Codex</span>
           </button>
-        </div>
-
-        <div id="menu-footer" class="menu-footer" data-i18n="menu.footer">OFFLINE PWA · AUTO-SAVE ENABLED</div>
+        </nav>
       </section>
 
       <!-- Sector / Level Select Screen -->
@@ -445,12 +528,16 @@
             </div>
             <button id="btn-close-codex" type="button" class="drawer-close-btn" aria-label="Close Codex" data-i18n-aria="codex.close">✕</button>
           </div>
-          <div class="codex-tabs" role="tablist">
-            <button type="button" class="codex-tab active" data-codex-tab="towers" data-i18n="codex.tab.towers">TURRETS</button>
-            <button type="button" class="codex-tab" data-codex-tab="fusions" data-i18n="codex.tab.fusions">FUSIONS</button>
-            <button type="button" class="codex-tab" data-codex-tab="enemies" data-i18n="codex.tab.enemies">XENOS</button>
+          <div id="codex-modal-slot" class="modal-host-slot">
+            <div id="codex-content" class="hub-reusable-content">
+              <div class="codex-tabs" role="tablist">
+                <button type="button" class="codex-tab active" data-codex-tab="towers" data-i18n="codex.tab.towers">TURRETS</button>
+                <button type="button" class="codex-tab" data-codex-tab="fusions" data-i18n="codex.tab.fusions">FUSIONS</button>
+                <button type="button" class="codex-tab" data-codex-tab="enemies" data-i18n="codex.tab.enemies">XENOS</button>
+              </div>
+              <div id="codex-body" class="codex-body"></div>
+            </div>
           </div>
-          <div id="codex-body" class="codex-body"></div>
         </div>
       </div>
 
@@ -658,14 +745,19 @@
             </div>
             <button id="btn-close-lab" type="button" class="drawer-close-btn" aria-label="Close Command Lab" data-i18n-aria="lab.close">✕</button>
           </div>
-          <div class="lab-budget-bar">
-            <div class="lab-budget-nums tabular-nums">
-              <span id="lab-stars-free" class="lab-stars-free">FREE: 0★</span>
-              <span id="lab-stars-spent" class="lab-stars-spent">SPENT: 0★</span>
+          <div id="lab-modal-slot" class="modal-host-slot">
+            <div id="lab-content" class="hub-reusable-content">
+              <div class="lab-budget-bar">
+                <div class="lab-budget-nums tabular-nums">
+                  <span id="lab-stars-free" class="lab-stars-free">FREE: 0★</span>
+                  <span id="lab-stars-spent" class="lab-stars-spent">SPENT: 0★</span>
+                  <span id="lab-stars-bonus" class="lab-stars-bonus" style="display: none;">+0★</span>
+                </div>
+                <button id="btn-lab-respec" type="button" class="lab-respec-btn" data-i18n="lab.respec">RESPEC</button>
+              </div>
+              <div id="lab-perks-list" class="lab-perks-list"></div>
             </div>
-            <button id="btn-lab-respec" type="button" class="lab-respec-btn" data-i18n="lab.respec">RESPEC</button>
           </div>
-          <div id="lab-perks-list" class="lab-perks-list"></div>
         </div>
       </div>
 
@@ -705,13 +797,20 @@
             </div>
             <button id="btn-close-contracts" type="button" class="drawer-close-btn" aria-label="Close Contracts" data-i18n-aria="contracts.close">✕</button>
           </div>
-          <div class="contracts-progress-wrap">
-            <div id="contracts-progress-label" class="contracts-progress-label tabular-nums">0/10 COMPLETED</div>
-            <div class="contracts-progress-bar">
-              <div id="contracts-progress-fill" class="contracts-progress-fill"></div>
+          <div id="contracts-modal-slot" class="modal-host-slot">
+            <div id="contracts-content" class="hub-reusable-content">
+              <div class="contracts-progress-wrap">
+                <div class="contracts-progress-meta">
+                  <div id="contracts-progress-label" class="contracts-progress-label tabular-nums">0/20 COMPLETED</div>
+                  <div id="contracts-bonus-note" class="contracts-bonus-note tabular-nums"></div>
+                </div>
+                <div class="contracts-progress-bar">
+                  <div id="contracts-progress-fill" class="contracts-progress-fill"></div>
+                </div>
+              </div>
+              <div id="contracts-list" class="contracts-list"></div>
             </div>
           </div>
-          <div id="contracts-list" class="contracts-list"></div>
         </div>
       </div>
 

@@ -1,7 +1,7 @@
-import { getClassicMapConfig, getClassicPowerNodes, isClassicPowerNode } from './classic.ts';
+import { CLASSIC_MAPS, getClassicMapConfig, getClassicPowerNodes, isClassicPowerNode } from './classic.ts';
 import { getDailyPowerNodes } from './daily.ts';
 import { isDirectiveMilestoneWave, shouldOfferDirective } from './directives.ts';
-import { getSectorConfig } from './levels.ts';
+import { SECTORS, getSectorConfig } from './levels.ts';
 import {
   CELL_EMPTY,
   CELL_TEMP,
@@ -11,6 +11,7 @@ import {
   MAX_LIVES,
   type AvailableFusion,
   type BaseElement,
+  type CampaignData,
   type CellValue,
   type DifficultyId,
   type DirectiveId,
@@ -505,6 +506,21 @@ export function getMissionSectorConfig(
 ): SectorConfig {
   if (mode === 'classic') return getClassicMapConfig(sectorId);
   return getSectorConfig(sectorId, dailyDate);
+}
+
+export function getNextUnclearedLevel(
+  mode: GameMode,
+  campaign: CampaignData
+): { id: number; code: string } {
+  if (mode === 'classic') {
+    const next =
+      CLASSIC_MAPS.find((m) => (campaign.classicStars?.[m.id] || 0) <= 0) ??
+      CLASSIC_MAPS[CLASSIC_MAPS.length - 1];
+    return { id: next.id, code: next.code };
+  }
+  const next =
+    SECTORS.find((s) => (campaign.stars[s.id] || 0) <= 0) ?? SECTORS[SECTORS.length - 1];
+  return { id: next.id, code: next.code };
 }
 
 export function getClassicTowerCost(type: BaseElement): number {

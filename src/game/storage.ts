@@ -4,9 +4,9 @@ import { isValidUtcDateString } from './daily.ts';
 import { DIRECTIVE_IDS } from './directives.ts';
 import {
   LAB_PERK_IDS,
-  getEarnedStarsTotal,
   getPerkLevel,
   getSpentStars,
+  getTotalLabStarBudget,
   respecLab as respecLabData,
   sanitizeLabAllocations,
   upgradeLabPerk as upgradeLabPerkData,
@@ -24,6 +24,7 @@ import {
   LEGACY_MISSION_SAVE_KEY,
   MAX_LIVES,
   MISSION_SAVE_KEY,
+  PREFERRED_MODE_KEY,
   ROWS,
   SYNC_META_KEY,
   TUTORIAL_DONE_KEY,
@@ -36,6 +37,7 @@ import {
   type DailyBestRecord,
   type DifficultyId,
   type DirectiveId,
+  type GameMode,
   type GamePhase,
   type GameSpeed,
   type HardClearTier,
@@ -95,6 +97,8 @@ interface CompactMissionV2 {
   ab?: [number, number];
   ac?: [number, number];
   rv?: 1;
+  au?: number;
+  ce?: number;
 }
 
 function resolveStorage(storage?: StorageLike): StorageLike | null {
@@ -264,10 +268,18 @@ function sanitizeCampaignObject(parsed: Partial<CampaignData>): CampaignData {
   if (Object.keys(cleanClassicHardClears).length > 0) {
     result.classicHardClears = cleanClassicHardClears;
   }
+  const cleanContracts = sanitizeContracts(parsed.contracts);
+  if (cleanContracts.length > 0) {
+    result.contracts = cleanContracts;
+  }
   if (parsed.lab && typeof parsed.lab === 'object') {
     const cleanLab = sanitizeLabAllocations(
       parsed.lab,
-      getEarnedStarsTotal(stars, cleanClassicStars)
+      getTotalLabStarBudget({
+        stars,
+        classicStars: cleanClassicStars,
+        contracts: cleanContracts,
+      })
     );
     result.lab = cleanLab;
   }
@@ -277,10 +289,6 @@ function sanitizeCampaignObject(parsed: Partial<CampaignData>): CampaignData {
   const cleanDaily = sanitizeDailyBest(parsed.dailyBest);
   if (cleanDaily) {
     result.dailyBest = cleanDaily;
-  }
-  const cleanContracts = sanitizeContracts(parsed.contracts);
-  if (cleanContracts.length > 0) {
-    result.contracts = cleanContracts;
   }
   const cleanDiffClears = sanitizeDifficultyClears(parsed.difficultyClears);
   if (Object.keys(cleanDiffClears).length > 0) {
@@ -488,9 +496,50 @@ export function resetAllProgress(storage?: StorageLike): void {
     store.removeItem(MISSION_SAVE_KEY);
     store.removeItem(LEGACY_MISSION_SAVE_KEY);
     store.removeItem(TUTORIAL_DONE_KEY);
+    store.removeItem(PREFERRED_MODE_KEY);
   } catch (_err) {
     // Ignore
   }
+}
+
+export function savePreferredMode(mode: GameMode, storage?: StorageLike): void {
+  const store = resolveStorage(storage);
+  if (!store) return;
+  try {
+    store.setItem(PREFERRED_MODE_KEY, mode === 'classic' ? 'classic' : 'maze');
+  } catch (_err) {
+    // Ignore
+  }
+}
+
+export function loadPreferredMode(
+  campaign: CampaignData,
+  savedMission: SavedMission | null,
+  storage?: StorageLike
+): GameMode {
+  const store = resolveStorage(storage);
+  if (store) {
+    try {
+      const raw = store.getItem(PREFERRED_MODE_KEY);
+      if (raw === 'classic' || raw === 'maze') return raw;
+    } catch (_err) {
+      // Ignore
+    }
+  }
+  if (savedMission?.mode === 'classic' || savedMission?.mode === 'maze') {
+    return savedMission.mode;
+  }
+  const hasClassicProgress = Object.keys(sanitizeClassicStars(campaign.classicStars)).length > 0;
+  const hasMazeOrLegacyProgress =
+    Object.keys(campaign.stars ?? {}).some((k) => (campaign.stars[Number(k)] || 0) > 0) ||
+    (campaign.endlessBest || 1) > 1 ||
+    campaign.dailyBest !== undefined ||
+    sanitizeContracts(campaign.contracts).length > 0 ||
+    Object.keys(sanitizeDifficultyClears(campaign.difficultyClears)).length > 0;
+  if (!hasClassicProgress && hasMazeOrLegacyProgress) {
+    return 'maze';
+  }
+  return 'classic';
 }
 
 export function loadAutoWavePref(storage?: StorageLike): boolean {
@@ -679,6 +728,20 @@ export function serializeMissionForCloud(mission: SavedMission): string {
   if (mission.reviveUsed === true) {
     compact.rv = 1;
   }
+  if (
+    typeof mission.abilitiesUsed === 'number' &&
+    Number.isFinite(mission.abilitiesUsed) &&
+    mission.abilitiesUsed > 0
+  ) {
+    compact.au = Math.round(mission.abilitiesUsed);
+  }
+  if (
+    typeof mission.classicEvolutionsCount === 'number' &&
+    Number.isFinite(mission.classicEvolutionsCount) &&
+    mission.classicEvolutionsCount > 0
+  ) {
+    compact.ce = Math.round(mission.classicEvolutionsCount);
+  }
   let encoded = JSON.stringify(compact);
   if (encoded.length > CLOUD_VALUE_LIMIT) {
     // Strip optional per-tower telemetry tuples first so Telegram CloudStorage saves still fit
@@ -851,6 +914,12 @@ export function deserializeMissionEnvelope(
       if (parsed.rv === 1) {
         mission.reviveUsed = true;
       }
+      if (typeof parsed.au === 'number' && Number.isFinite(parsed.au) && parsed.au >= 0) {
+        mission.abilitiesUsed = Math.round(parsed.au);
+      }
+      if (typeof parsed.ce === 'number' && Number.isFinite(parsed.ce) && parsed.ce >= 0) {
+        mission.classicEvolutionsCount = Math.round(parsed.ce);
+      }
       if (parsed.m === 1) {
         mission.mode = 'classic';
         mission.classicSectorId = mission.sectorId;
@@ -971,7 +1040,11 @@ export function mergeCampaignData(
             ? {
                 lab: sanitizeLabAllocations(
                   local.lab,
-                  getEarnedStarsTotal(local.stars, cleanClassicStars)
+                  getTotalLabStarBudget({
+                    stars: local.stars,
+                    classicStars: cleanClassicStars,
+                    contracts: cleanContracts,
+                  })
                 ),
               }
             : {}),
@@ -1003,7 +1076,11 @@ export function mergeCampaignData(
             ? {
                 lab: sanitizeLabAllocations(
                   cloud.lab,
-                  getEarnedStarsTotal(cloud.stars, cleanClassicStars)
+                  getTotalLabStarBudget({
+                    stars: cloud.stars,
+                    classicStars: cleanClassicStars,
+                    contracts: cleanContracts,
+                  })
                 ),
               }
             : {}),
@@ -1043,7 +1120,12 @@ export function mergeCampaignData(
   const hasClassicStars = Object.keys(mergedClassicStars).length > 0;
 
   const mergedBest = Math.max(local.endlessBest || 1, cloud.endlessBest || 1);
-  const earnedTotal = getEarnedStarsTotal(mergedStars, mergedClassicStars);
+  const mergedContracts = mergeContracts(local.contracts, cloud.contracts);
+  const earnedTotal = getTotalLabStarBudget({
+    stars: mergedStars,
+    classicStars: mergedClassicStars,
+    contracts: mergedContracts,
+  });
 
   const localLabTs = local.labUpdatedAt ?? 0;
   const cloudLabTs = cloud.labUpdatedAt ?? 0;
@@ -1074,7 +1156,6 @@ export function mergeCampaignData(
     mergedDaily = cloudDaily;
   }
 
-  const mergedContracts = mergeContracts(local.contracts, cloud.contracts);
   const mergedDiffClears = mergeDifficultyClears(local.difficultyClears, cloud.difficultyClears);
   const hasDiffClears = Object.keys(mergedDiffClears).length > 0;
   const mergedClassicHardClears = mergeClassicHardClears(

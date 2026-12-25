@@ -32,8 +32,12 @@ export const AUTO_WAVE_KEY = 'sector_zero_autowave_v1';
 export const TUTORIAL_DONE_KEY = 'sector_zero_tutorial_v1';
 export const DIFFICULTY_KEY = 'sector_zero_difficulty_v1';
 export const ABILITY_LOADOUT_KEY = 'sector_zero_abilities_v1';
+export const PREFERRED_MODE_KEY = 'sector_zero_mode_v1';
 export const AUTO_WAVE_DELAY_SEC = 1.2;
 export const MAX_SIM_STEP = 1 / 60;
+
+export type HubTab = 'play' | 'lab' | 'contracts' | 'codex';
+export type ContractCategory = 'campaign' | 'classic' | 'tactics' | 'challenge';
 
 export type GameSpeed = 1 | 2 | 3;
 export type DifficultyId = 'normal' | 'hard' | 'insane';
@@ -67,7 +71,17 @@ export type ContractId =
   | 'endless_survivor'
   | 'daily_commander'
   | 'star_collector'
-  | 'campaign_veteran';
+  | 'campaign_veteran'
+  | 'classic_first'
+  | 'classic_veteran'
+  | 'classic_evolver'
+  | 'hard_victory'
+  | 'insane_victory'
+  | 'flawless_hard'
+  | 'orbital_commander'
+  | 'directive_strategist'
+  | 'star_hoarder'
+  | 'endless_legend';
 
 export interface DailyBestRecord {
   date: string;
@@ -428,6 +442,8 @@ export interface SavedMission {
   reviveUsed?: boolean;
   mode?: GameMode;
   classicSectorId?: number;
+  abilitiesUsed?: number;
+  classicEvolutionsCount?: number;
 }
 
 export interface CampaignData {
@@ -503,4 +519,6 @@ export interface GameState {
   aegisShieldTimer: number;
   reviveUsed: boolean;
   directiveRerollUsed: boolean;
+  abilitiesUsed: number;
+  classicEvolutionsCount: number;
 }
