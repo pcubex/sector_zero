@@ -22,6 +22,13 @@ import {
   type AdPlatform,
 } from './ads.ts';
 import {
+  initAnalytics,
+  trackAdOffered,
+  trackLevelLose,
+  trackLevelStart,
+  trackLevelWin,
+} from './analytics.ts';
+import {
   TOWER_DEFS,
   applyFreezeToEnemy,
   applyFusion,
@@ -310,6 +317,7 @@ export function bootGame(): void {
   const telegram = createTelegramBridge();
   const { haptic } = telegram;
   initLang();
+  initAnalytics();
   const audio = createAudioController();
   let adPausedSimulation = false;
   const ads = createAdsController({
@@ -798,6 +806,9 @@ export function bootGame(): void {
       state.directives,
       state.pendingDirectives
     );
+    if (canReroll) {
+      trackAdOffered({ placement: 'reroll_directive' });
+    }
     renderDirectiveModal(dom, state.pendingDirectives, canReroll);
     dom.directiveModal.classList.add('visible');
     haptic('medium');
@@ -1004,6 +1015,7 @@ export function bootGame(): void {
     refreshPath();
     state.draftStartPathLen = Math.max(0, state.currentPath.length - 1);
     saveMissionState();
+    trackLevelStart({ mode: 'maze', mapId: sec.id, difficulty: state.difficulty });
     setScreen('playing');
     updateUI();
   }
@@ -1070,6 +1082,7 @@ export function bootGame(): void {
     for (let i = 0; i < MAX_PARTICLES; i++) particlePool[i].active = false;
     for (let i = 0; i < MAX_FLOATING_TEXT; i++) floatPool[i].active = false;
     saveMissionState();
+    trackLevelStart({ mode: 'classic', mapId: map.id, difficulty: state.difficulty });
     setScreen('playing');
     updateUI();
   }
@@ -2415,6 +2428,17 @@ export function bootGame(): void {
     incrementCompletedBattlesCount();
     lastVictoryStars = stars;
     doubleRewardUsed = false;
+    const canDouble = canDoubleVictoryReward(doubleRewardUsed, ads.isRewardedAvailable(), stars);
+    trackLevelWin({
+      mode: state.mode,
+      mapId: sec.id,
+      difficulty: state.difficulty,
+      stars,
+      wave: state.wave,
+    });
+    if (canDouble) {
+      trackAdOffered({ placement: 'x2_reward' });
+    }
     updateVictoryModalUI(
       dom,
       sec,
@@ -2422,7 +2446,7 @@ export function bootGame(): void {
       state.lives,
       state.kills,
       state,
-      canDoubleVictoryReward(doubleRewardUsed, ads.isRewardedAvailable(), stars),
+      canDouble,
       doubleRewardUsed
     );
     haptic('success');
@@ -2451,13 +2475,23 @@ export function bootGame(): void {
     checkContracts('gameover', 0);
     const campaign = progress.loadCampaign();
     audio.sfxDefeat();
+    const canRevive = canUseRevive(state.reviveUsed, ads.isRewardedAvailable());
+    trackLevelLose({
+      mode: state.mode,
+      mapId: sec.id,
+      difficulty: state.difficulty,
+      wave: state.wave,
+    });
+    if (canRevive) {
+      trackAdOffered({ placement: 'revive' });
+    }
     updateGameOverModalUI(
       dom,
       state.wave,
       state.kills,
       campaign.endlessBest,
       state,
-      canUseRevive(state.reviveUsed, ads.isRewardedAvailable())
+      canRevive
     );
     setScreen('gameover');
   }

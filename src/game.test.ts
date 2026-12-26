@@ -36,6 +36,13 @@ import {
   type Tower,
 } from './game/types.ts';
 import {
+  createAnalyticsService,
+  normalizeAdPlacement,
+  type AnalyticsDocumentLike,
+  type AnalyticsScriptElementLike,
+  type AnalyticsWindowLike,
+} from './game/analytics.ts';
+import {
   CODEX_TABS,
   buildCodexAbilityEntries,
   buildCodexBossEntries,
@@ -3853,6 +3860,158 @@ test('Sprint 9A: CrazyGames Data cloud storage takes priority over Telegram Clou
   const loaded = storeB.loadCampaign();
   assert.equal(loaded.stars[1], 3);
   assert.equal(loaded.adBonusStars, 3);
+});
+
+// ------------------------------------------------------------------
+// Sprint 9C: Lightweight analytics & standalone release checks
+// ------------------------------------------------------------------
+test('analytics service acts as silent no-op without env keys', () => {
+  const appended: unknown[] = [];
+  const win: AnalyticsWindowLike = {};
+  const doc: AnalyticsDocumentLike = {
+    head: { appendChild: (node) => appended.push(node) },
+    createElement: () => ({ async: false, src: '', setAttribute() {} }),
+    querySelector: () => null,
+  };
+  const service = createAnalyticsService({
+    gaMeasurementId: '',
+    plausibleDomain: '',
+    windowObj: win,
+    documentObj: doc,
+  });
+
+  assert.equal(service.provider, 'none');
+  assert.equal(service.enabled, false);
+  service.init();
+  service.trackLevelStart({ mode: 'maze', mapId: 1, difficulty: 'normal' });
+  service.trackLevelWin({ mode: 'maze', mapId: 1, difficulty: 'normal', stars: 3, wave: 12 });
+  service.trackLevelLose({ mode: 'classic', mapId: 2, difficulty: 'hard', wave: 7 });
+  service.trackAdOffered({ placement: 'revive' });
+  service.trackAdWatched({ placement: 'x2_reward' });
+
+  assert.equal(appended.length, 0);
+  assert.equal(win.gtag, undefined);
+  assert.equal(win.plausible, undefined);
+  assert.equal(win.dataLayer, undefined);
+});
+
+test('analytics service dispatches GA4 and Plausible events and normalizes placements', () => {
+  assert.equal(normalizeAdPlacement('revive'), 'revive');
+  assert.equal(normalizeAdPlacement('double_reward'), 'x2_reward');
+  assert.equal(normalizeAdPlacement('x2_reward'), 'x2_reward');
+  assert.equal(normalizeAdPlacement('directive_reroll'), 'reroll_directive');
+  assert.equal(normalizeAdPlacement('reroll_directive'), 'reroll_directive');
+  assert.equal(normalizeAdPlacement('midgame'), 'midgame');
+
+  const scripts: Array<{ src: string; attrs: Record<string, string>; async: boolean; defer?: boolean }> = [];
+  const win: AnalyticsWindowLike = {};
+  const doc: AnalyticsDocumentLike = {
+    head: {
+      appendChild: (node) => {
+        scripts.push(node as (typeof scripts)[number]);
+        return node;
+      },
+    },
+    createElement: () => {
+      const attrs: Record<string, string> = {};
+      const el: AnalyticsScriptElementLike & { attrs: Record<string, string> } = {
+        async: false,
+        src: '',
+        attrs,
+        setAttribute(name: string, value: string) {
+          attrs[name] = value;
+        },
+      };
+      return el;
+    },
+    querySelector: (selector) => {
+      const m = selector.match(/^script\[src="(.+)"\]$/);
+      if (!m) return null;
+      return scripts.find((s) => s.src === m[1]) ?? null;
+    },
+  };
+
+  const gaEvents: unknown[][] = [];
+  const plausibleEvents: Array<{ name: string; props?: Record<string, unknown> }> = [];
+  const service = createAnalyticsService({
+    gaMeasurementId: 'G-TEST1234',
+    plausibleDomain: 'sector-zero.example',
+    windowObj: win,
+    documentObj: doc,
+  });
+
+  assert.equal(service.provider, 'both');
+  assert.equal(service.enabled, true);
+  service.init();
+  // Second init must not duplicate script tags
+  service.init();
+  assert.equal(scripts.length, 2);
+  assert.ok(scripts[0].src.includes('googletagmanager.com/gtag/js?id=G-TEST1234'));
+  assert.equal(scripts[1].src, 'https://plausible.io/js/script.js');
+  assert.equal(scripts[1].attrs['data-domain'], 'sector-zero.example');
+
+  const origGtag = win.gtag!;
+  win.gtag = (...args: unknown[]) => {
+    gaEvents.push(args);
+    origGtag(...args);
+  };
+  const origPlausible = win.plausible!;
+  win.plausible = Object.assign(
+    (name: string, options?: { props?: Record<string, unknown> }) => {
+      plausibleEvents.push({ name, props: options?.props });
+      origPlausible(name, options);
+    },
+    { q: origPlausible.q }
+  );
+
+  service.trackLevelStart({ mode: 'maze', mapId: 1, difficulty: 'normal' });
+  service.trackLevelWin({ mode: 'maze', mapId: 1, difficulty: 'normal', stars: 3, wave: 15 });
+  service.trackLevelLose({ mode: 'classic', mapId: 2, difficulty: 'hard', wave: 6 });
+  service.trackAdOffered({ placement: 'reroll_directive' });
+  service.trackAdWatched({ placement: 'midgame' });
+
+  assert.equal(gaEvents.length, 5);
+  assert.deepEqual(gaEvents[0], ['event', 'level_start', { mode: 'maze', mapId: 1, difficulty: 'normal' }]);
+  assert.deepEqual(gaEvents[1], [
+    'event',
+    'level_win',
+    { mode: 'maze', mapId: 1, difficulty: 'normal', stars: 3, wave: 15 },
+  ]);
+  assert.deepEqual(gaEvents[2], ['event', 'level_lose', { mode: 'classic', mapId: 2, difficulty: 'hard', wave: 6 }]);
+  assert.deepEqual(gaEvents[3], ['event', 'ad_offered', { placement: 'reroll_directive' }]);
+  assert.deepEqual(gaEvents[4], ['event', 'ad_watched', { placement: 'midgame' }]);
+
+  assert.equal(plausibleEvents.length, 5);
+  assert.deepEqual(plausibleEvents[0], {
+    name: 'level_start',
+    props: { mode: 'maze', mapId: 1, difficulty: 'normal' },
+  });
+  assert.deepEqual(plausibleEvents[4], {
+    name: 'ad_watched',
+    props: { placement: 'midgame' },
+  });
+});
+
+test('standalone release without CrazyGames SDK or Telegram hides ads and uses localStorage', () => {
+  const standaloneWin = { location: { hostname: 'html-classic.itch.zone', search: '' } };
+  assert.equal(detectAdPlatform({ windowObj: standaloneWin, adsgramBlockId: '1234', isDev: false }), 'none');
+  const ads = createAdsController({ windowObj: standaloneWin, adsgramBlockId: '1234', isDev: false });
+  assert.equal(ads.platform, 'none');
+  assert.equal(ads.isRewardedAvailable(), false);
+  assert.equal(ads.isMidgameAvailable(), false);
+  assert.equal(canUseRevive(false, ads.isRewardedAvailable()), false);
+  assert.equal(canDoubleVictoryReward(false, ads.isRewardedAvailable(), 3), false);
+  assert.equal(canRerollDirectives(false, ads.isRewardedAvailable(), [], ['cryo_shatter']), false);
+
+  const cloud = resolveCloudStorage({ windowObj: standaloneWin, telegramCloud: null });
+  assert.equal(cloud, null);
+  const localMem = createMemStorage();
+  const store = createProgressStore({ storage: localMem, cloud });
+  assert.equal(store.hasCloud, false);
+  store.saveStar(1, 2);
+  store.saveClassicStar(1, 3);
+  assert.equal(store.loadCampaign().stars[1], 2);
+  assert.equal(store.loadCampaign().classicStars?.[1], 3);
 });
 
 

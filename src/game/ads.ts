@@ -1,3 +1,4 @@
+import { normalizeAdPlacement, trackAdOffered, trackAdWatched } from './analytics.ts';
 import { DIRECTIVE_IDS } from './directives.ts';
 import type { DirectiveId } from './types.ts';
 
@@ -419,6 +420,9 @@ export function createAdsController(options: AdsControllerOptions = {}): AdsCont
       };
     } finally {
       showing = false;
+      if (result.rewarded) {
+        trackAdWatched({ placement: normalizeAdPlacement(placement) });
+      }
       options.onAdEnd?.(placement, result);
       if (wasGameplayActive) {
         notifyGameplayStart();
@@ -441,6 +445,7 @@ export function createAdsController(options: AdsControllerOptions = {}): AdsCont
       return { rewarded: false, platform, error: showing ? 'busy' : 'ineligible' };
     }
     showing = true;
+    trackAdOffered({ placement: 'midgame' });
     const wasGameplayActive = gameplayActive;
     if (wasGameplayActive) {
       notifyGameplayStop();
@@ -478,6 +483,9 @@ export function createAdsController(options: AdsControllerOptions = {}): AdsCont
       };
     } finally {
       showing = false;
+      if (result.rewarded) {
+        trackAdWatched({ placement: 'midgame' });
+      }
       options.onAdEnd?.('midgame', result);
       if (wasGameplayActive) {
         notifyGameplayStart();
