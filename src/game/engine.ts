@@ -68,6 +68,7 @@ import {
   type NextWavePreview,
 } from './config.ts';
 import {
+  clearClassicDebris,
   createClassicSplitChildParams,
   createGridForClassicMap,
   findNearestClassicPathWaypoint,
@@ -75,9 +76,11 @@ import {
   getClassicEnemyExitDistance,
   getClassicMapByParam,
   getClassicMapConfig,
+  getClassicPadBonuses,
   getNextClassicMap,
   getUniqueClassicExits,
   getUniqueClassicPortals,
+  isClassicDebrisBlocked,
   spawnClassicEnemyInit,
   stepClassicEnemyMovement,
 } from './classic.ts';
@@ -1370,7 +1373,8 @@ export function bootGame(): void {
     if (state.mode !== 'classic' || !state.selectedCell) return;
     const { c, r } = state.selectedCell;
     const map = getClassicMapConfig(state.classicSectorId);
-    if (!getClassicBuildPad(map, c, r) || getTowerAt(c, r)) return;
+    const pad = getClassicBuildPad(map, c, r);
+    if (!pad || isClassicDebrisBlocked(state.grid, pad) || getTowerAt(c, r)) return;
     const res = buyClassicTower(state.grid, state.towers, c, r, type, state.gold);
     if (!res) {
       haptic('error');
@@ -1385,6 +1389,35 @@ export function bootGame(): void {
     spawnFloatingText(c + 0.5, r + 0.2, `-${res.cost}${tr('unit.gold')}`, '#fde047');
     haptic('light');
     audio.sfxPlace();
+    saveMissionState();
+    updateUI();
+  }
+
+  function handleClearClassicDebris(): void {
+    if (state.mode !== 'classic' || !state.selectedCell) return;
+    const { c, r } = state.selectedCell;
+    const map = getClassicMapConfig(state.classicSectorId);
+    const pad = getClassicBuildPad(map, c, r);
+    if (!pad || !isClassicDebrisBlocked(state.grid, pad)) return;
+    const res = clearClassicDebris(state.grid, pad, state.gold);
+    if (!res) {
+      haptic('error');
+      audio.sfxError();
+      return;
+    }
+    if (state.phase === 'BUILD_READY') cancelAutoWaveCountdown();
+    state.gold = res.nextGold;
+    state.selectedCell = { c, r };
+    const color =
+      res.revealedType === 'high_ground'
+        ? '#34d399'
+        : res.revealedType === 'overcharge'
+          ? '#38bdf8'
+          : '#f59e0b';
+    spawnParticles(c + 0.5, r + 0.5, color, 16, 2.5);
+    spawnFloatingText(c + 0.5, r + 0.2, `-${res.cost}${tr('unit.gold')}`, '#fde047');
+    haptic('light');
+    audio.sfxSalvage();
     saveMissionState();
     updateUI();
   }
@@ -2756,12 +2789,18 @@ export function bootGame(): void {
       const stats = getTowerStats(t.type, t.level);
       const tx = t.c + 0.5;
       const ty = t.r + 0.5;
+      const classicPadBonuses =
+        state.mode === 'classic'
+          ? getClassicPadBonuses(getClassicMapConfig(state.classicSectorId), t.c, t.r, state.grid)
+          : null;
+      const padRangeMul = classicPadBonuses?.rangeMul ?? 1;
       const inRange: Enemy[] = [];
       for (let j = 0; j < state.enemies.length; j++) {
         const e = state.enemies[j];
         if (e.dead) continue;
         if (!canTargetEnemy(stats.targets, e.flying)) continue;
-        const effRange = getEffectiveTowerRange(stats.range, stats.targets, dirMods, e.flying);
+        const effRange =
+          getEffectiveTowerRange(stats.range, stats.targets, dirMods, e.flying) * padRangeMul;
         if (Math.hypot(e.x - tx, e.y - ty) <= effRange) {
           inRange.push(e);
         }
@@ -2796,9 +2835,12 @@ export function bootGame(): void {
           const wallMul = getFortifiedWallDamageMul(state.grid, t.c, t.r, dirMods);
           const mut = getWaveMutator(state.wave);
           const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
-          const nodeMul = isPowerNode(effectiveId, t.c, t.r, state.dailyDate, state.mode)
-            ? POWER_NODE_RATE_MUL
-            : 1;
+          const nodeMul =
+            state.mode === 'classic'
+              ? (classicPadBonuses?.fireRateMul ?? 1)
+              : isPowerNode(effectiveId, t.c, t.r, state.dailyDate, state.mode)
+                ? POWER_NODE_RATE_MUL
+                : 1;
           fireTower(t, inRange, buffs.dmgMul * wallMul);
           t.cooldown =
             1 /
@@ -3061,6 +3103,12 @@ export function bootGame(): void {
     const t = getTowerAt(state.selectedCell.c, state.selectedCell.r);
     if (t && !t.isTemp) {
       handleUpgradeSelected();
+    } else if (state.mode === 'classic') {
+      const map = getClassicMapConfig(state.classicSectorId);
+      const pad = getClassicBuildPad(map, state.selectedCell.c, state.selectedCell.r);
+      if (pad && isClassicDebrisBlocked(state.grid, pad)) {
+        handleClearClassicDebris();
+      }
     } else if (state.grid[state.selectedCell.r][state.selectedCell.c] === CELL_WALL) {
       handleRemoveSelectedWall();
     }
@@ -3904,7 +3952,8 @@ export function bootGame(): void {
     if (state.mode === 'classic' && state.selectedCell) {
       const { c, r } = state.selectedCell;
       const map = getClassicMapConfig(state.classicSectorId);
-      if (getClassicBuildPad(map, c, r) && !getTowerAt(c, r)) {
+      const pad = getClassicBuildPad(map, c, r);
+      if (pad && !isClassicDebrisBlocked(state.grid, pad) && !getTowerAt(c, r)) {
         const numMatch = /^Digit([1-6])$/.exec(e.code) ?? /^([1-6])$/.exec(e.key);
         if (numMatch) {
           const idx = parseInt(numMatch[1], 10) - 1;

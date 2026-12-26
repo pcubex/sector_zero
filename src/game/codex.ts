@@ -8,7 +8,13 @@ import {
   SUPPLY_DROP_BUILD_GOLD,
   SUPPLY_DROP_COMBAT_GOLD,
 } from './abilities.ts';
-import { CLASSIC_MAPS } from './classic.ts';
+import {
+  CLASSIC_DEBRIS_MAX_COST,
+  CLASSIC_DEBRIS_MIN_COST,
+  CLASSIC_HIGH_GROUND_RANGE_MUL,
+  CLASSIC_MAPS,
+  CLASSIC_OVERCHARGE_RATE_MUL,
+} from './classic.ts';
 import {
   ALL_ENEMY_KINDS,
   BOSS_FREEZE_CONVERT_SLOW,
@@ -275,6 +281,10 @@ export interface CodexMechanicsData {
   podsPerDraft: number;
   classicEvolutionCost: number;
   powerNodePct: number;
+  highGroundRangePct: number;
+  overchargeRatePct: number;
+  debrisMinCost: number;
+  debrisMaxCost: number;
   earlyMinGold: number;
   earlyMaxGold: number;
   earlyBaseGold: number;
@@ -539,6 +549,10 @@ export function getCodexMechanicsData(): CodexMechanicsData {
     podsPerDraft: PODS_PER_DRAFT,
     classicEvolutionCost: CLASSIC_EVOLUTION_BASE_COST,
     powerNodePct: Math.round((POWER_NODE_RATE_MUL - 1) * 100),
+    highGroundRangePct: Math.round((CLASSIC_HIGH_GROUND_RANGE_MUL - 1) * 100),
+    overchargeRatePct: Math.round((CLASSIC_OVERCHARGE_RATE_MUL - 1) * 100),
+    debrisMinCost: CLASSIC_DEBRIS_MIN_COST,
+    debrisMaxCost: CLASSIC_DEBRIS_MAX_COST,
     earlyMinGold: EARLY_WAVE_BONUS_MIN,
     earlyMaxGold: EARLY_WAVE_BONUS_MAX,
     earlyBaseGold: EARLY_WAVE_BONUS_BASE,

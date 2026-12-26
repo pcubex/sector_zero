@@ -9,20 +9,25 @@ export const DIFFICULTY_UNLOCK_STARS: Record<DifficultyId, number> = {
 };
 
 /**
- * Mode-star bypass thresholds indexed by sorted position 0..9 (C1..C10).
+ * Mode-star bypass thresholds indexed by sorted position 0..14 (C1..C15).
  * null means unlock only by clearing the previous map (or already cleared).
  */
 export const CLASSIC_STAR_UNLOCK_THRESHOLDS: readonly (number | null)[] = [
   0,
   null,
   5,
-  8,
+  7,
   10,
   12,
   15,
-  18,
-  21,
-  24,
+  17,
+  20,
+  22,
+  25,
+  28,
+  31,
+  34,
+  37,
 ];
 
 /**

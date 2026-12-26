@@ -7,7 +7,7 @@ export const WALL_REMOVE_COST = 3;
 export const PODS_PER_DRAFT = 5;
 export const DAILY_SECTOR_ID = -1;
 export const CAMPAIGN_SECTOR_COUNT = 15;
-export const CLASSIC_SECTOR_COUNT = 10;
+export const CLASSIC_SECTOR_COUNT = 15;
 
 export type GameMode = 'maze' | 'classic';
 
@@ -179,9 +179,14 @@ export interface GridPoint {
   r: number;
 }
 
+export type ClassicPadType = 'normal' | 'high_ground' | 'overcharge' | 'debris';
+
 export interface ClassicBuildPad {
   c: number;
   r: number;
+  type?: ClassicPadType;
+  clearCost?: number;
+  revealedType?: 'normal' | 'high_ground' | 'overcharge';
   powerNode?: boolean;
 }
 

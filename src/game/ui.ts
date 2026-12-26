@@ -44,6 +44,9 @@ import {
   CLASSIC_MAPS,
   getClassicBuildPad,
   getClassicMapConfig,
+  getClassicPadBonuses,
+  getClassicPadClearCost,
+  getClassicPadEffectiveType,
   getNextClassicMap,
   getUniqueClassicPortals,
 } from './classic.ts';
@@ -1465,6 +1468,16 @@ export function renderCodexModal(dom: GameDOM, tab: CodexTab): void {
           pods: mech.podsPerDraft,
         })}</div>
       </article>
+      <article class="codex-card codex-mech-card" style="--card-accent:#34d399;">
+        <div class="codex-mech-title">${t('codex.mech.pads.title')}</div>
+        <div class="codex-item-desc">${t('codex.mech.pads.body', {
+          range: mech.highGroundRangePct,
+          rate: mech.overchargeRatePct,
+          min: mech.debrisMinCost,
+          max: mech.debrisMaxCost,
+          g,
+        })}</div>
+      </article>
       <article class="codex-card codex-mech-card" style="--card-accent:#22c55e;">
         <div class="codex-mech-title">${t('codex.mech.early.title')}</div>
         <div class="codex-item-desc">${t('codex.mech.early.body', {
@@ -2355,7 +2368,14 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
       if (adj.rateMul > 1) {
         buffPills.push(`<span class="buff-pill">+${Math.round((adj.rateMul - 1) * 100)}% ${t('unit.spd')}</span>`);
       }
-      if (isPowerNode(effectiveId, selTower.c, selTower.r, state.dailyDate, state.mode)) {
+      if (isClassic && classicMap) {
+        const padBonus = getClassicPadBonuses(classicMap, selTower.c, selTower.r, state.grid);
+        if (padBonus.effectiveType === 'high_ground') {
+          buffPills.push(`<span class="buff-pill fortified">🎯 ${t('classic.pad.bonus.highGround')}</span>`);
+        } else if (padBonus.effectiveType === 'overcharge') {
+          buffPills.push(`<span class="buff-pill power-node">⚡ ${t('classic.pad.bonus.overcharge')}</span>`);
+        }
+      } else if (isPowerNode(effectiveId, selTower.c, selTower.r, state.dailyDate, state.mode)) {
         buffPills.push(`<span class="buff-pill power-node">⚡ +20% ${t('unit.spd')}</span>`);
       }
       if (buffPills.length > 0) {
@@ -2406,40 +2426,74 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     }
   } else if (selClassicPad) {
     dom.inspectorIcon.innerHTML = '';
-    dom.inspectorTitle.textContent = selClassicPad.powerNode
-      ? t('classic.pad.powerTitle')
-      : t('classic.pad.title');
-    dom.inspectorSub.textContent = t('classic.pad.sub');
-    const affordMask = CLASSIC_BUILD_ORDER.map((id) =>
-      state.gold >= getClassicTowerCost(id) ? '1' : '0'
-    ).join('');
-    const buyKey = `${getLang()}:${selClassicPad.c},${selClassicPad.r}:${affordMask}:${state.classicPreviewTower ?? ''}`;
-    dom.inspectorClassicBuy.style.display = 'flex';
-    if (dom.inspectorClassicBuy.dataset.renderKey !== buyKey) {
-      dom.inspectorClassicBuy.dataset.renderKey = buyKey;
-      const btns = CLASSIC_BUILD_ORDER.map((id, idx) => {
-        const def = TOWER_DEFS[id];
-        const cost = getClassicTowerCost(id);
-        const canBuy = state.gold >= cost;
-        return `
-          <button
-            type="button"
-            class="classic-buy-btn"
-            data-classic-buy="${id}"
-            title="${towerName(id)} — ${towerRole(id)} [${idx + 1}]"
-            ${canBuy ? '' : 'disabled'}
-          >
-            <span class="classic-buy-hotkey">${idx + 1}</span>
-            <span class="classic-buy-top">
-              ${getTowerSvg(id, 20)}
-              ${targetBadgeHtml(def.targets)}
-            </span>
-            <span class="classic-buy-name">${towerShort(id)}</span>
-            <span class="classic-buy-meta">${cost}${t('unit.gold')}</span>
-          </button>
-        `;
-      }).join('');
-      dom.inspectorClassicBuy.innerHTML = `<div class="classic-panel-head"><span>${t('classic.buy.heading')}</span></div><div class="classic-buy-grid">${btns}</div>`;
+    const effPadType = getClassicPadEffectiveType(selClassicPad, state.grid);
+    if (effPadType === 'debris') {
+      const clearCost = getClassicPadClearCost(selClassicPad);
+      dom.inspectorTitle.textContent = t('classic.pad.debrisTitle');
+      dom.inspectorSub.textContent =
+        selClassicPad.revealedType === 'high_ground'
+          ? t('classic.pad.debrisSubHighGround')
+          : selClassicPad.revealedType === 'overcharge'
+            ? t('classic.pad.debrisSubOvercharge')
+            : t('classic.pad.debrisSub');
+      dom.inspectorActions.style.display = 'flex';
+      dom.btnInspectorAction.style.display = 'inline-flex';
+      dom.btnInspectorAction.textContent = t('classic.pad.clearBtn', {
+        n: clearCost,
+        g: t('unit.gold'),
+      });
+      dom.btnInspectorAction.disabled = state.gold < clearCost;
+      dom.btnInspectorAction.classList.add('remove-wall');
+      if (state.gold >= clearCost) {
+        dom.btnInspectorAction.classList.add('upgrade-ready');
+      }
+    } else {
+      dom.inspectorTitle.textContent =
+        effPadType === 'high_ground'
+          ? t('classic.pad.highGroundTitle')
+          : effPadType === 'overcharge'
+            ? t('classic.pad.overchargeTitle')
+            : t('classic.pad.title');
+      if (effPadType === 'high_ground') {
+        dom.inspectorSub.classList.add('has-buffs');
+        dom.inspectorSub.innerHTML = `<span class="buff-pill fortified">🎯 ${t('classic.pad.bonus.highGround')}</span><span class="inspector-role">· ${t('classic.pad.sub')}</span>`;
+      } else if (effPadType === 'overcharge') {
+        dom.inspectorSub.classList.add('has-buffs');
+        dom.inspectorSub.innerHTML = `<span class="buff-pill power-node">⚡ ${t('classic.pad.bonus.overcharge')}</span><span class="inspector-role">· ${t('classic.pad.sub')}</span>`;
+      } else {
+        dom.inspectorSub.textContent = t('classic.pad.sub');
+      }
+      const affordMask = CLASSIC_BUILD_ORDER.map((id) =>
+        state.gold >= getClassicTowerCost(id) ? '1' : '0'
+      ).join('');
+      const buyKey = `${getLang()}:${selClassicPad.c},${selClassicPad.r}:${effPadType}:${affordMask}:${state.classicPreviewTower ?? ''}`;
+      dom.inspectorClassicBuy.style.display = 'flex';
+      if (dom.inspectorClassicBuy.dataset.renderKey !== buyKey) {
+        dom.inspectorClassicBuy.dataset.renderKey = buyKey;
+        const btns = CLASSIC_BUILD_ORDER.map((id, idx) => {
+          const def = TOWER_DEFS[id];
+          const cost = getClassicTowerCost(id);
+          const canBuy = state.gold >= cost;
+          return `
+            <button
+              type="button"
+              class="classic-buy-btn"
+              data-classic-buy="${id}"
+              title="${towerName(id)} — ${towerRole(id)} [${idx + 1}]"
+              ${canBuy ? '' : 'disabled'}
+            >
+              <span class="classic-buy-hotkey">${idx + 1}</span>
+              <span class="classic-buy-top">
+                ${getTowerSvg(id, 20)}
+                ${targetBadgeHtml(def.targets)}
+              </span>
+              <span class="classic-buy-name">${towerShort(id)}</span>
+              <span class="classic-buy-meta">${cost}${t('unit.gold')}</span>
+            </button>
+          `;
+        }).join('');
+        dom.inspectorClassicBuy.innerHTML = `<div class="classic-panel-head"><span>${t('classic.buy.heading')}</span></div><div class="classic-buy-grid">${btns}</div>`;
+      }
     }
     updateIdlePrimaryCta(dom, state);
   } else if (selCellVal === CELL_WALL) {

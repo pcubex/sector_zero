@@ -1,7 +1,11 @@
 import {
   getClassicBuildPad,
   getClassicMapConfig,
+  getClassicPadBonuses,
+  getClassicPadClearCost,
+  getClassicPadEffectiveType,
   getUniqueClassicExits,
+  isClassicDebrisBlocked,
 } from './classic.ts';
 import { t } from './i18n.ts';
 import {
@@ -1522,34 +1526,121 @@ function drawClassicBuildPads(
     const cx = (pad.c + 0.5) * cell;
     const cy = (pad.r + 0.5) * cell;
     const isFree = !occupied.has(`${pad.c},${pad.r}`);
-    const isPower = Boolean(pad.powerNode);
+    const effType = getClassicPadEffectiveType(pad, state.grid);
+    const isOvercharge = effType === 'overcharge';
+    const isHighGround = effType === 'high_ground';
+    const isDebris = effType === 'debris';
     const pulse = 0.58 + 0.32 * Math.sin(state.animTime * 3.8 + i * 0.9);
 
     ctx.save();
-    // Pad plate base
-    ctx.fillStyle = isPower ? 'rgba(18, 36, 48, 0.9)' : 'rgba(20, 29, 39, 0.84)';
-    ctx.fillRect(x, y, s, s);
+    if (isDebris) {
+      // Blocked debris pad: dark slate plate + rubble shards + hazard corner markers + cost badge
+      ctx.fillStyle = 'rgba(28, 25, 23, 0.92)';
+      ctx.fillRect(x, y, s, s);
 
-    if (isPower) {
+      // Subtle hint glow if clearing reveals a hidden tactical pad
+      if (pad.revealedType === 'high_ground' || pad.revealedType === 'overcharge') {
+        const hintColor =
+          pad.revealedType === 'high_ground'
+            ? `rgba(52, 211, 153, ${(0.16 * pulse).toFixed(2)})`
+            : `rgba(56, 189, 248, ${(0.16 * pulse).toFixed(2)})`;
+        ctx.fillStyle = hintColor;
+        ctx.fillRect(x + 2, y + 2, s - 4, s - 4);
+      }
+
+      // Dashed amber hazard border
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.72)';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(x + 0.7, y + 0.7, s - 1.4, s - 1.4);
+      ctx.setLineDash([]);
+
+      // Rubble chunks
+      const r1 = s * 0.22;
+      ctx.fillStyle = '#57534e';
+      ctx.beginPath();
+      ctx.moveTo(cx - r1 * 1.1, cy + r1 * 0.2);
+      ctx.lineTo(cx - r1 * 0.4, cy - r1 * 0.95);
+      ctx.lineTo(cx + r1 * 0.55, cy - r1 * 0.65);
+      ctx.lineTo(cx + r1 * 1.15, cy + r1 * 0.15);
+      ctx.lineTo(cx + r1 * 0.35, cy + r1 * 0.55);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#a8a29e';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = '#44403c';
+      ctx.beginPath();
+      ctx.moveTo(cx - r1 * 1.35, cy - r1 * 0.15);
+      ctx.lineTo(cx - r1 * 0.75, cy - r1 * 0.7);
+      ctx.lineTo(cx - r1 * 0.1, cy + r1 * 0.3);
+      ctx.lineTo(cx - r1 * 0.95, cy + r1 * 0.55);
+      ctx.closePath();
+      ctx.fill();
+
+      // Clear cost badge at bottom of debris pad
+      const cost = getClassicPadClearCost(pad);
+      const fontSize = Math.max(8, Math.round(cell * 0.24));
+      ctx.font = `700 ${fontSize}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.fillRect(x + 2, y + s - fontSize - 3, s - 4, fontSize + 1);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillText(`${cost}g`, cx, y + s - fontSize * 0.5 - 2);
+      ctx.restore();
+      continue;
+    }
+
+    // Pad plate base
+    if (isHighGround) {
+      // Elevated platform shadow + raised inner plate
+      ctx.fillStyle = 'rgba(6, 28, 22, 0.92)';
+      ctx.fillRect(x, y, s, s);
+      const inset = Math.max(2, s * 0.08);
+      ctx.fillStyle = 'rgba(16, 62, 48, 0.92)';
+      ctx.fillRect(x + inset, y + inset - 1, s - inset * 2, s - inset * 2);
+    } else if (isOvercharge) {
+      ctx.fillStyle = 'rgba(18, 36, 48, 0.9)';
+      ctx.fillRect(x, y, s, s);
+    } else {
+      ctx.fillStyle = 'rgba(20, 29, 39, 0.84)';
+      ctx.fillRect(x, y, s, s);
+    }
+
+    if (isOvercharge) {
       const grad = ctx.createRadialGradient(cx, cy, cell * 0.06, cx, cy, cell * 0.46);
       grad.addColorStop(0, `rgba(251, 191, 36, ${(0.24 * pulse).toFixed(2)})`);
-      grad.addColorStop(0.65, `rgba(56, 189, 248, ${(0.18 * pulse).toFixed(2)})`);
+      grad.addColorStop(0.65, `rgba(56, 189, 248, ${(0.2 * pulse).toFixed(2)})`);
       grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, y, s, s);
+    } else if (isHighGround) {
+      const grad = ctx.createRadialGradient(cx, cy, cell * 0.05, cx, cy, cell * 0.44);
+      grad.addColorStop(0, `rgba(52, 211, 153, ${(0.22 * pulse).toFixed(2)})`);
+      grad.addColorStop(1, 'rgba(16, 185, 129, 0)');
       ctx.fillStyle = grad;
       ctx.fillRect(x, y, s, s);
     }
 
     // Main border
-    ctx.strokeStyle = isPower
+    ctx.strokeStyle = isOvercharge
       ? `rgba(251, 191, 36, ${(0.62 + 0.28 * pulse).toFixed(2)})`
-      : 'rgba(100, 116, 139, 0.62)';
-    ctx.lineWidth = isPower ? 1.6 : 1.1;
+      : isHighGround
+        ? `rgba(52, 211, 153, ${(0.62 + 0.25 * pulse).toFixed(2)})`
+        : 'rgba(100, 116, 139, 0.62)';
+    ctx.lineWidth = isOvercharge || isHighGround ? 1.6 : 1.1;
     ctx.strokeRect(x + 0.5, y + 0.5, s - 1, s - 1);
 
     // Tactical corner brackets
     const bLen = Math.max(4, s * 0.22);
-    ctx.strokeStyle = isPower ? '#38bdf8' : 'rgba(148, 163, 184, 0.8)';
-    ctx.lineWidth = isPower ? 1.8 : 1.3;
+    ctx.strokeStyle = isOvercharge
+      ? '#38bdf8'
+      : isHighGround
+        ? '#6ee7b7'
+        : 'rgba(148, 163, 184, 0.8)';
+    ctx.lineWidth = isOvercharge || isHighGround ? 1.8 : 1.3;
     ctx.beginPath();
     ctx.moveTo(x + 1, y + bLen);
     ctx.lineTo(x + 1, y + 1);
@@ -1565,17 +1656,47 @@ function drawClassicBuildPads(
     ctx.lineTo(x + s - 1, y + s - bLen);
     ctx.stroke();
 
-    // Free-pad '+' marker
+    // Free-pad center icon: Crosshair (high_ground), Lightning (overcharge), or '+' (normal)
     if (isFree) {
-      const plus = Math.max(4, cell * 0.16);
-      ctx.strokeStyle = isPower ? 'rgba(254, 240, 138, 0.9)' : 'rgba(203, 213, 225, 0.65)';
-      ctx.lineWidth = isPower ? 2.0 : 1.5;
-      ctx.beginPath();
-      ctx.moveTo(cx - plus, cy);
-      ctx.lineTo(cx + plus, cy);
-      ctx.moveTo(cx, cy - plus);
-      ctx.lineTo(cx, cy + plus);
-      ctx.stroke();
+      if (isHighGround) {
+        const r = Math.max(4.5, cell * 0.18);
+        const tick = Math.max(2.5, cell * 0.09);
+        ctx.strokeStyle = 'rgba(167, 243, 208, 0.92)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 0.72, 0, Math.PI * 2);
+        ctx.moveTo(cx - r - tick * 0.4, cy);
+        ctx.lineTo(cx - r * 0.45, cy);
+        ctx.moveTo(cx + r * 0.45, cy);
+        ctx.lineTo(cx + r + tick * 0.4, cy);
+        ctx.moveTo(cx, cy - r - tick * 0.4);
+        ctx.lineTo(cx, cy - r * 0.45);
+        ctx.moveTo(cx, cy + r * 0.45);
+        ctx.lineTo(cx, cy + r + tick * 0.4);
+        ctx.stroke();
+      } else if (isOvercharge) {
+        const r = Math.max(5, cell * 0.21);
+        ctx.fillStyle = 'rgba(254, 240, 138, 0.95)';
+        ctx.beginPath();
+        ctx.moveTo(cx + r * 0.12, cy - r);
+        ctx.lineTo(cx - r * 0.55, cy + r * 0.08);
+        ctx.lineTo(cx + r * 0.02, cy + r * 0.08);
+        ctx.lineTo(cx - r * 0.14, cy + r);
+        ctx.lineTo(cx + r * 0.56, cy - r * 0.1);
+        ctx.lineTo(cx - r * 0.02, cy - r * 0.1);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        const plus = Math.max(4, cell * 0.16);
+        ctx.strokeStyle = 'rgba(203, 213, 225, 0.65)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(cx - plus, cy);
+        ctx.lineTo(cx + plus, cy);
+        ctx.moveTo(cx, cy - plus);
+        ctx.lineTo(cx, cy + plus);
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }
@@ -1981,6 +2102,7 @@ export function renderCanvas(
     for (let c = 0; c < COLS; c++) {
       const v = state.grid[r][c];
       if (v === CELL_OBSTACLE) {
+        if (isClassic && classicMap && getClassicBuildPad(classicMap, c, r)) continue;
         drawSectorObstacle(ctx, c, r, cell, sec.obstacleStyle, state.animTime);
       } else if (v === CELL_WALL) {
         drawHazardBarricade(ctx, c, r, cell);
@@ -2148,7 +2270,10 @@ export function renderCanvas(
     const tw = state.towers.find((x) => x.c === c && x.r === r) || null;
     if (tw) {
       const stats = getTowerStats(tw.type, tw.level);
-      const effRange = getEffectiveTowerRange(stats.range, stats.targets, directiveMods);
+      const padRangeMul =
+        isClassic && classicMap ? getClassicPadBonuses(classicMap, c, r, state.grid).rangeMul : 1;
+      const effRange =
+        getEffectiveTowerRange(stats.range, stats.targets, directiveMods) * padRangeMul;
       ctx.beginPath();
       ctx.arc((c + 0.5) * cell, (r + 0.5) * cell, effRange * cell, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(245, 158, 11, 0.08)';
@@ -2157,33 +2282,38 @@ export function renderCanvas(
       ctx.lineWidth = 1.25;
       ctx.setLineDash([4, 4]);
       ctx.stroke();
-    } else if (isClassic && classicMap && getClassicBuildPad(classicMap, c, r)) {
-      const previewEl = state.classicPreviewTower ?? 'gatling';
-      const def = TOWER_DEFS[previewEl];
-      const effRange = getEffectiveTowerRange(def.range, def.targets, directiveMods);
-      const cx = (c + 0.5) * cell;
-      const cy = (r + 0.5) * cell;
-      ctx.beginPath();
-      ctx.arc(cx, cy, effRange * cell, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.09)';
-      ctx.fill();
-      ctx.strokeStyle = def.color;
-      ctx.globalAlpha = 0.72;
-      ctx.lineWidth = 1.4;
-      ctx.setLineDash([4, 4]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      if (state.classicPreviewTower) {
-        ctx.globalAlpha = 0.55;
-        drawTurret(ctx, cx, cy, cell, {
-          type: state.classicPreviewTower,
-          level: 1,
-          angle: -Math.PI / 2,
-          recoil: 0,
-          muzzleFlash: 0,
-        });
+    } else if (isClassic && classicMap) {
+      const pad = getClassicBuildPad(classicMap, c, r);
+      if (pad && !isClassicDebrisBlocked(state.grid, pad)) {
+        const previewEl = state.classicPreviewTower ?? 'gatling';
+        const def = TOWER_DEFS[previewEl];
+        const padRangeMul = getClassicPadBonuses(classicMap, c, r, state.grid).rangeMul;
+        const effRange =
+          getEffectiveTowerRange(def.range, def.targets, directiveMods) * padRangeMul;
+        const cx = (c + 0.5) * cell;
+        const cy = (r + 0.5) * cell;
+        ctx.beginPath();
+        ctx.arc(cx, cy, effRange * cell, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.09)';
+        ctx.fill();
+        ctx.strokeStyle = def.color;
+        ctx.globalAlpha = 0.72;
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([4, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (state.classicPreviewTower) {
+          ctx.globalAlpha = 0.55;
+          drawTurret(ctx, cx, cy, cell, {
+            type: state.classicPreviewTower,
+            level: 1,
+            angle: -Math.PI / 2,
+            recoil: 0,
+            muzzleFlash: 0,
+          });
+        }
+        ctx.globalAlpha = 1;
       }
-      ctx.globalAlpha = 1;
     }
     ctx.restore();
   }

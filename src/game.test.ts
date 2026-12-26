@@ -87,7 +87,10 @@ import {
   stepEnemyShield,
 } from './game/enemies.ts';
 import {
+  CLASSIC_HIGH_GROUND_RANGE_MUL,
   CLASSIC_MAPS,
+  CLASSIC_OVERCHARGE_RATE_MUL,
+  clearClassicDebris,
   createClassicSplitChildParams,
   createGridForClassicMap,
   findNearestClassicPathWaypoint,
@@ -95,15 +98,21 @@ import {
   getClassicMapByParam,
   getClassicMapConfig,
   getClassicMapOrderIndex,
+  getClassicPadBaseType,
+  getClassicPadBonuses,
+  getClassicPadClearCost,
+  getClassicPadEffectiveType,
   getClassicWaveActivePathIndices,
   getNextClassicMap,
   getPrevClassicMap,
   getUniqueClassicPortals,
+  isClassicDebrisBlocked,
   spawnClassicEnemyInit,
   stepClassicEnemyMovement,
   validateClassicMap,
 } from './game/classic.ts';
 import {
+  CLASSIC_STAR_UNLOCK_THRESHOLDS,
   DIFFICULTY_UNLOCK_STARS,
   getClassicMapLockStatus,
   getDifficultyLockStatus,
@@ -2454,10 +2463,10 @@ test('ads.ts detects platforms, gates debugAds, manages pause/mute lifecycle, re
   }
 });
 
-test('All 10 Classic TD maps validate orthogonally with zero overlap and expected portal counts', () => {
+test('All 15 Classic TD maps validate orthogonally with zero overlap and expected portal counts', () => {
   assert.equal(CLASSIC_MAPS.length, CLASSIC_SECTOR_COUNT);
-  assert.equal(CLASSIC_MAPS.length, 10);
-  const expectedPortals = [1, 1, 1, 2, 2, 2, 3, 3, 3, 4];
+  assert.equal(CLASSIC_MAPS.length, 15);
+  const expectedPortals = [1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 4, 4];
   const seenIds = new Set<number>();
   for (let i = 0; i < CLASSIC_MAPS.length; i++) {
     const map = CLASSIC_MAPS[i];
@@ -2471,31 +2480,36 @@ test('All 10 Classic TD maps validate orthogonally with zero overlap and expecte
       expectedPortals[i],
       `Classic map ${map.code} portal count`
     );
-    assert.ok(map.startGold >= 95 && map.startGold <= 170, `Map ${map.code} startGold=${map.startGold}`);
-    assert.ok(map.buildPads.length >= 12, `Map ${map.code} pads=${map.buildPads.length}`);
+    assert.ok(map.startGold >= 95 && map.startGold <= 190, `Map ${map.code} startGold=${map.startGold}`);
+    assert.ok(map.buildPads.length >= 19, `Map ${map.code} pads=${map.buildPads.length}`);
     assert.ok(
-      map.buildPads.some((p) => p.powerNode),
-      `Map ${map.code} should include at least one powerNode pad`
+      map.buildPads.some((p) => getClassicPadBaseType(p) === 'overcharge'),
+      `Map ${map.code} should include at least one overcharge pad`
     );
     if (i > 0) {
       const prev = CLASSIC_MAPS[i - 1];
       assert.ok(map.totalWaves >= prev.totalWaves, `${map.code} waves must be >= ${prev.code}`);
-      assert.ok(map.hpMult >= prev.hpMult, `${map.code} hpMult must be >= ${prev.code}`);
+      assert.ok(map.hpMult > prev.hpMult, `${map.code} hpMult must be > ${prev.code}`);
       assert.ok(
         getUniqueClassicPortals(map).length >= getUniqueClassicPortals(prev).length,
         `${map.code} portals must be >= ${prev.code}`
       );
     }
   }
-  assert.deepEqual([...seenIds].sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-  assert.ok(
-    CLASSIC_MAPS[0].buildPads.length >= 12 && CLASSIC_MAPS[0].buildPads.length <= 14,
-    'Map C1 should have 12..14 build pads'
+  assert.deepEqual(
+    [...seenIds].sort((a, b) => a - b),
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
   );
-  assert.equal(getClassicMapConfig(5).code, 'C8');
-  assert.equal(getClassicMapConfig(5).doubleBoss, true, 'C8 Omega Trident must have doubleBoss=true');
-  assert.equal(CLASSIC_MAPS[9].code, 'C10');
-  assert.equal(CLASSIC_MAPS[9].doubleBoss, true, 'C10 Quad Citadel must have doubleBoss=true');
+  assert.ok(
+    CLASSIC_MAPS[0].buildPads.length >= 18 && CLASSIC_MAPS[0].buildPads.length <= 24,
+    'Map C1 should have expanded tactical build pads (18..24)'
+  );
+  assert.equal(getClassicMapConfig(5).code, 'C11');
+  assert.equal(getClassicMapConfig(5).doubleBoss, true, 'C11 Omega Trident must have doubleBoss=true');
+  assert.equal(CLASSIC_MAPS[13].code, 'C14');
+  assert.equal(CLASSIC_MAPS[13].doubleBoss, true, 'C14 Quad Citadel must have doubleBoss=true');
+  assert.equal(CLASSIC_MAPS[14].code, 'C15');
+  assert.equal(CLASSIC_MAPS[14].doubleBoss, true, 'C15 Citadel Zero must have doubleBoss=true');
 });
 
 test('getClassicEvolutions covers all 10 FusionId recipes and Classic buy/evolve/sell prevents gold exploits', () => {
@@ -2682,7 +2696,7 @@ test('Classic stars join 60★ Command Lab budget, merge in CloudStorage <= 4096
     campaignJson.length <= CLOUD_VALUE_LIMIT,
     `Full 15 Maze + 10 Classic campaign exceeded ${CLOUD_VALUE_LIMIT}: ${campaignJson.length}`
   );
-  assert.equal(getEarnedStarsTotal(mazeStars, classicStars), 75);
+  assert.equal(getEarnedStarsTotal(mazeStars, classicStars), 90);
   assert.equal(getAvailableStars({ stars: {}, classicStars: { 1: 3, 2: 2 }, endlessBest: 1 }), 5);
 
   // upgradeLabPerk and respecLab preserve classicStars and classicHardClears
@@ -2834,18 +2848,10 @@ test('Sprint 6: 20 contracts categories, 10 new unlock rules, and Command Lab co
   }
   assert.deepEqual(counts, { campaign: 5, classic: 3, tactics: 6, challenge: 6 });
 
-  const allClassicStars: Record<number, number> = {
-    1: 3,
-    2: 3,
-    3: 3,
-    4: 3,
-    5: 3,
-    6: 3,
-    7: 3,
-    8: 3,
-    9: 3,
-    10: 3,
-  };
+  const allClassicStars: Record<number, number> = {};
+  for (let i = 1; i <= CLASSIC_SECTOR_COUNT; i++) {
+    allClassicStars[i] = 3;
+  }
   const classicUnlocked = evaluateContracts({
     event: 'victory',
     mode: 'classic',
@@ -3051,7 +3057,7 @@ test('Sprint 6: CloudStorage limits, au/ce mission codec, preferred mode, and ge
   );
   assert.deepEqual(
     getNextUnclearedLevel('classic', { stars: {}, classicStars: classicStars, endlessBest: 1 }),
-    { id: 10, code: 'C10' }
+    { id: 15, code: 'C15' }
   );
   assert.deepEqual(getNextUnclearedLevel('maze', { stars: {}, endlessBest: 1 }), {
     id: 1,
@@ -3067,24 +3073,25 @@ test('Sprint 6: CloudStorage limits, au/ce mission codec, preferred mode, and ge
   );
 });
 
-test('Sprint 7: Classic C1–C10 helpers, active portal previews, progression locks, ?unlockAll=1, and 75-star CloudStorage', () => {
+test('Sprint 7: Classic C1–C15 helpers, active portal previews, progression locks, ?unlockAll=1, and 90-star CloudStorage', () => {
   // Navigation & param parsing
   assert.equal(getClassicMapOrderIndex(1), 0);
   assert.equal(getClassicMapOrderIndex(6), 1);
   assert.equal(getClassicMapOrderIndex(2), 2);
-  assert.equal(getClassicMapOrderIndex(5), 7);
-  assert.equal(getClassicMapOrderIndex(10), 9);
+  assert.equal(getClassicMapOrderIndex(5), 10);
+  assert.equal(getClassicMapOrderIndex(10), 13);
+  assert.equal(getClassicMapOrderIndex(15), 14);
   assert.equal(getNextClassicMap(1)?.code, 'C2');
   assert.equal(getNextClassicMap(1)?.id, 6);
-  assert.equal(getNextClassicMap(10), null);
+  assert.equal(getNextClassicMap(15), null);
   assert.equal(getPrevClassicMap(1), null);
   assert.equal(getPrevClassicMap(6)?.code, 'C1');
-  assert.equal(getClassicMapByParam('C10')?.id, 10);
-  assert.equal(getClassicMapByParam('c8')?.id, 5);
-  assert.equal(getClassicMapByParam('10')?.code, 'C10');
+  assert.equal(getClassicMapByParam('C14')?.id, 10);
+  assert.equal(getClassicMapByParam('c11')?.id, 5);
+  assert.equal(getClassicMapByParam('15')?.code, 'C15');
   assert.equal(getClassicMapByParam('99'), null);
 
-  // Active portal rotation & preview consistency on C10 (4 portals)
+  // Active portal rotation & preview consistency on C14 (id 10, 4 portals)
   const c10 = getClassicMapConfig(10);
   assert.equal(getUniqueClassicPortals(c10).length, 4);
   const w1Active = getClassicWaveActivePathIndices(c10, 1);
@@ -3137,7 +3144,7 @@ test('Sprint 7: Classic C1–C10 helpers, active portal previews, progression lo
   assert.equal(getClassicMapLockStatus(2, emptyCamp).requiredModeStars, 5); // C3 star bypass
   // Clearing C1 unlocks C2
   assert.equal(getClassicMapLockStatus(6, { stars: {}, classicStars: { 1: 1 }, endlessBest: 1 }).unlocked, true);
-  // Legacy already-cleared Omega Trident (id 5 = C8) stays unlocked even with C7 uncleared
+  // Legacy already-cleared Omega Trident (id 5 = C11) stays unlocked even with C10 uncleared
   assert.equal(getClassicMapLockStatus(5, { stars: {}, classicStars: { 5: 3 }, endlessBest: 1 }).unlocked, true);
   // Star bypass unlocks C3 when Classic stars >= 5 even if C2 skipped
   assert.equal(getClassicMapLockStatus(2, { stars: {}, classicStars: { 1: 3, 3: 2 }, endlessBest: 1 }).unlocked, true);
@@ -3153,12 +3160,12 @@ test('Sprint 7: Classic C1–C10 helpers, active portal previews, progression lo
   assert.equal(isUnlockAllEnabled('?mode=classic&unlockAll=true'), true);
   assert.equal(isUnlockAllEnabled('?unlockAll=0'), false);
   assert.equal(isUnlockAllEnabled(''), false);
-  assert.equal(getClassicMapLockStatus(10, emptyCamp, true).unlocked, true);
+  assert.equal(getClassicMapLockStatus(15, emptyCamp, true).unlocked, true);
   assert.equal(getMazeSectorLockStatus(15, emptyCamp, true).unlocked, true);
   assert.equal(getDifficultyLockStatus('insane', emptyCamp, true).unlocked, true);
   assert.deepEqual(emptyCamp.classicStars, {});
 
-  // Full 75-star campaign (15 Maze + 10 Classic + all hard clears + 20 contracts + Lab + Daily) fits CloudStorage
+  // Full 90-star campaign (15 Maze + 15 Classic + all hard clears + 20 contracts + Lab + Daily) fits CloudStorage
   const allMazeStars: Record<number, number> = {};
   const allMazeHard: Record<number, 'hard' | 'insane'> = {};
   for (let i = 1; i <= 15; i++) {
@@ -3171,7 +3178,7 @@ test('Sprint 7: Classic C1–C10 helpers, active portal previews, progression lo
     allClassicStars[i] = 3;
     allClassicHard[i] = 'insane';
   }
-  assert.equal(getEarnedStarsTotal(allMazeStars, allClassicStars), 75);
+  assert.equal(getEarnedStarsTotal(allMazeStars, allClassicStars), 90);
   const fullCamp: CampaignData = {
     stars: allMazeStars,
     classicStars: allClassicStars,
@@ -4013,6 +4020,121 @@ test('standalone release without CrazyGames SDK or Telegram hides ads and uses l
   assert.equal(store.loadCampaign().stars[1], 2);
   assert.equal(store.loadCampaign().classicStars?.[1], 3);
 });
+
+test('Sprint 10A: Classic tactical pads (high_ground +20% range, overcharge +15% speed, debris clear) and 45/90 stars', () => {
+  // 15 Classic maps -> 45 Classic stars, 90 total stars with Maze
+  assert.equal(CLASSIC_MAPS.length, 15);
+  assert.equal(CLASSIC_STAR_UNLOCK_THRESHOLDS.length, 15);
+  const mech = getCodexMechanicsData();
+  assert.equal(mech.classicMapCount, 15);
+  assert.equal(mech.classicMaxStars, 45);
+  assert.equal(mech.totalMaxStars, 90);
+  assert.equal(mech.highGroundRangePct, 20);
+  assert.equal(mech.overchargeRatePct, 15);
+
+  // New maps C5 (id 11), C7 (id 12), C10 (id 13), C12 (id 14), C15 (id 15)
+  const c5 = getClassicMapConfig(11);
+  assert.equal(c5.code, 'C5');
+  assert.ok(
+    c5.buildPads.filter((p) => getClassicPadBaseType(p) === 'high_ground').length >= 4,
+    'Sniper Canyon must emphasize high_ground pads'
+  );
+  const c7 = getClassicMapConfig(12);
+  assert.equal(c7.code, 'C7');
+  assert.ok(
+    c7.buildPads.filter((p) => getClassicPadBaseType(p) === 'overcharge').length >= 4,
+    'Reactor Ring must emphasize overcharge pads'
+  );
+  const c10Locks = getClassicMapConfig(13);
+  assert.equal(c10Locks.code, 'C10');
+  assert.ok(
+    c10Locks.buildPads.filter((p) => getClassicPadBaseType(p) === 'debris').length >= 4,
+    'Collapsed Locks must emphasize debris pads'
+  );
+  const c15 = getClassicMapConfig(15);
+  assert.equal(c15.code, 'C15');
+  assert.equal(getUniqueClassicPortals(c15).length, 4);
+  assert.equal(getBossKindForLevel(15, c15.totalWaves, 'classic'), 'boss_leviathan');
+  assert.ok(c15.buildPads.some((p) => getClassicPadBaseType(p) === 'high_ground'));
+  assert.ok(c15.buildPads.some((p) => getClassicPadBaseType(p) === 'overcharge'));
+  assert.ok(c15.buildPads.some((p) => getClassicPadBaseType(p) === 'debris'));
+
+  // High ground (+20% range) & Overcharge (+15% fire rate) bonus calculations
+  const grid15 = createGridForClassicMap(15);
+  const hgPad = c15.buildPads.find((p) => getClassicPadBaseType(p) === 'high_ground')!;
+  const ocPad = c15.buildPads.find((p) => getClassicPadBaseType(p) === 'overcharge')!;
+  const normPad = c15.buildPads.find((p) => getClassicPadBaseType(p) === 'normal')!;
+  const debrisPad = c15.buildPads.find(
+    (p) => getClassicPadBaseType(p) === 'debris' && p.revealedType === 'high_ground'
+  )!;
+
+  const hgBonus = getClassicPadBonuses(c15, hgPad.c, hgPad.r, grid15);
+  assert.equal(hgBonus.effectiveType, 'high_ground');
+  assert.equal(hgBonus.rangeMul, CLASSIC_HIGH_GROUND_RANGE_MUL);
+  assert.equal(hgBonus.fireRateMul, 1);
+
+  const ocBonus = getClassicPadBonuses(c15, ocPad.c, ocPad.r, grid15);
+  assert.equal(ocBonus.effectiveType, 'overcharge');
+  assert.equal(ocBonus.rangeMul, 1);
+  assert.equal(ocBonus.fireRateMul, CLASSIC_OVERCHARGE_RATE_MUL);
+
+  const normBonus = getClassicPadBonuses(c15, normPad.c, normPad.r, grid15);
+  assert.equal(normBonus.effectiveType, 'normal');
+  assert.equal(normBonus.rangeMul, 1);
+  assert.equal(normBonus.fireRateMul, 1);
+
+  // Debris pad lifecycle: starts blocked as CELL_OBSTACLE, requires credits, reveals hidden bonus
+  assert.equal(grid15[debrisPad.r][debrisPad.c], CELL_OBSTACLE);
+  assert.equal(isClassicDebrisBlocked(grid15, debrisPad), true);
+  assert.equal(getClassicPadEffectiveType(debrisPad, grid15), 'debris');
+  const cost = getClassicPadClearCost(debrisPad);
+  assert.ok(cost >= 40 && cost <= 70, `Debris clear cost ${cost} should be in 40..70`);
+
+  // Insufficient gold cannot clear debris
+  assert.equal(clearClassicDebris(grid15, debrisPad, cost - 1), null);
+  assert.equal(isClassicDebrisBlocked(grid15, debrisPad), true);
+
+  // Clearing debris deducts exact gold, sets CELL_EMPTY, and reveals hidden high_ground bonus
+  const cleared = clearClassicDebris(grid15, debrisPad, 100);
+  assert.ok(cleared);
+  assert.equal(cleared.cost, cost);
+  assert.equal(cleared.nextGold, 100 - cost);
+  assert.equal(cleared.revealedType, 'high_ground');
+  assert.equal(grid15[debrisPad.r][debrisPad.c], CELL_EMPTY);
+  assert.equal(isClassicDebrisBlocked(grid15, debrisPad), false);
+  const revealedBonus = getClassicPadBonuses(c15, debrisPad.c, debrisPad.r, grid15);
+  assert.equal(revealedBonus.effectiveType, 'high_ground');
+  assert.equal(revealedBonus.rangeMul, CLASSIC_HIGH_GROUND_RANGE_MUL);
+
+  // Cannot clear the same debris pad twice
+  assert.equal(clearClassicDebris(grid15, debrisPad, 500), null);
+
+  // Cleared debris survives SavedMission compact v2 round-trip via grid
+  const saved: SavedMission = {
+    mode: 'classic',
+    sectorId: 15,
+    classicSectorId: 15,
+    phase: 'BUILD_READY',
+    wave: 2,
+    lives: 20,
+    gold: 120,
+    kills: 5,
+    speed: 1,
+    grid: grid15,
+    towers: [],
+    draftQueue: [],
+    draftIndex: 0,
+  };
+  const encoded = serializeMissionForCloud(saved);
+  const decoded = deserializeMissionEnvelope(encoded);
+  assert.ok(decoded.mission);
+  assert.equal(isClassicDebrisBlocked(decoded.mission.grid, debrisPad), false);
+  assert.equal(
+    getClassicPadBonuses(c15, debrisPad.c, debrisPad.r, decoded.mission.grid).effectiveType,
+    'high_ground'
+  );
+});
+
 
 
 
