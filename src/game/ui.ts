@@ -88,13 +88,17 @@ import {
   type LevelLockStatus,
 } from './progression.ts';
 import {
+  LANGS,
+  LOCALE_META,
   classicMapName,
   classicMapSub,
   enemyDesc,
   enemyName,
   getLang,
+  onLangChange,
   sectorName,
   sectorSub,
+  setLang,
   t,
   targetModeLabel,
   tn,
@@ -102,6 +106,7 @@ import {
   towerRole,
   towerShort,
   translateReason,
+  type Lang,
   type TKey,
 } from './i18n.ts';
 import { getTowerSvg } from './renderer.ts';
@@ -356,7 +361,7 @@ export function queryGameDOM(): GameDOM {
     throw new Error('Could not acquire 2D rendering context');
   }
 
-  return {
+  const dom: GameDOM = {
     appShell: byId('app-shell'),
     hudWave: byId('hud-wave'),
     hudLives: byId('hud-lives'),
@@ -562,6 +567,146 @@ export function queryGameDOM(): GameDOM {
     contractToastIcon: byId('contract-toast-icon'),
     contractToastText: byId('contract-toast-text'),
   };
+  initLangPicker(dom);
+  return dom;
+}
+
+let langPickerReady = false;
+
+function initLangPicker(dom: GameDOM): void {
+  if (langPickerReady || typeof document === 'undefined') return;
+  langPickerReady = true;
+
+  const overlay = document.createElement('div');
+  overlay.id = 'lang-picker-overlay';
+  overlay.className = 'lang-picker-overlay';
+  overlay.hidden = true;
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-label', t('lang.tip'));
+
+  const card = document.createElement('div');
+  card.className = 'lang-picker-card';
+
+  const head = document.createElement('div');
+  head.className = 'lang-picker-head';
+
+  const title = document.createElement('span');
+  title.className = 'lang-picker-title';
+  title.textContent = t('settings.lang');
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'drawer-close-btn lang-picker-close';
+  closeBtn.textContent = '✕';
+  closeBtn.setAttribute('aria-label', t('settings.close'));
+
+  head.append(title, closeBtn);
+
+  const list = document.createElement('div');
+  list.className = 'lang-picker-grid';
+  list.setAttribute('role', 'listbox');
+
+  const optionBtns = new Map<Lang, HTMLButtonElement>();
+  for (const code of LANGS) {
+    const meta = LOCALE_META[code];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'lang-picker-option';
+    btn.dataset.langCode = code;
+    btn.setAttribute('role', 'option');
+
+    const badge = document.createElement('span');
+    badge.className = 'lang-picker-badge';
+    badge.textContent = meta.short;
+
+    const label = document.createElement('span');
+    label.className = 'lang-picker-label';
+    label.textContent = meta.label;
+
+    const check = document.createElement('span');
+    check.className = 'lang-picker-check';
+    check.setAttribute('aria-hidden', 'true');
+    check.textContent = '✓';
+
+    btn.append(badge, label, check);
+    btn.addEventListener('click', () => {
+      setLang(code);
+      closePicker();
+    });
+    optionBtns.set(code, btn);
+    list.appendChild(btn);
+  }
+
+  card.append(head, list);
+  overlay.appendChild(card);
+  document.body.appendChild(overlay);
+
+  let lastTrigger: HTMLElement | null = null;
+
+  const syncPickerState = (): void => {
+    const active = getLang();
+    title.textContent = t('settings.lang');
+    overlay.setAttribute('aria-label', t('lang.tip'));
+    for (const [code, btn] of optionBtns) {
+      const isSelected = code === active;
+      btn.classList.toggle('active', isSelected);
+      btn.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+    }
+    const labelShort = t('lang.name');
+    dom.btnMenuLang.textContent = labelShort;
+    dom.btnSettingsLang.textContent = labelShort;
+    const hudBtn = document.getElementById('btn-lang');
+    if (hudBtn) hudBtn.textContent = labelShort;
+  };
+
+  const openPicker = (trigger: HTMLElement | null): void => {
+    lastTrigger = trigger;
+    syncPickerState();
+    overlay.hidden = false;
+    requestAnimationFrame(() => overlay.classList.add('open'));
+    const activeBtn = optionBtns.get(getLang());
+    activeBtn?.focus();
+  };
+
+  const closePicker = (): void => {
+    if (overlay.hidden) return;
+    overlay.classList.remove('open');
+    overlay.hidden = true;
+    lastTrigger?.focus();
+    lastTrigger = null;
+  };
+
+  closeBtn.addEventListener('click', closePicker);
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) closePicker();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !overlay.hidden) {
+      e.preventDefault();
+      closePicker();
+    }
+  });
+
+  // Intercept the 3 existing lang buttons before engine.ts's bubble toggleLang() runs.
+  const triggerIds = ['btn-menu-lang', 'btn-lang', 'btn-settings-lang'];
+  document.addEventListener(
+    'click',
+    (e) => {
+      if (!(e.target instanceof Element)) return;
+      const btn = e.target.closest<HTMLElement>(triggerIds.map((id) => `#${id}`).join(','));
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      if (overlay.hidden) openPicker(btn);
+      else closePicker();
+    },
+    true
+  );
+
+  onLangChange(syncPickerState);
+  syncPickerState();
 }
 
 export function syncDesktopInspectorHost(dom: GameDOM, isDesktop: boolean): void {

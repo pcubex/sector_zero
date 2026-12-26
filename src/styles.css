@@ -5557,3 +5557,214 @@ html.tg-fullscreen .menu-emblem svg {
     padding: 0 5px;
   }
 }
+
+/* ==================================================================
+   v2.13 Multi-Language Picker (EN / UK / DE / FR / ES / PT-BR)
+   ================================================================== */
+#btn-menu-lang::after,
+#btn-lang::after,
+#btn-settings-lang::after {
+  content: '▾';
+  font-size: 9px;
+  opacity: 0.72;
+  margin-left: 4px;
+}
+
+.lang-picker-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 220;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(6, 10, 16, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.lang-picker-overlay[hidden] {
+  display: none;
+}
+
+.lang-picker-overlay.open {
+  opacity: 1;
+}
+
+.lang-picker-card {
+  width: min(340px, 100%);
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  background: linear-gradient(180deg, #161d27 0%, #0f151d 100%);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(56, 189, 248, 0.08);
+  padding: 14px;
+  transform: translateY(6px) scale(0.98);
+  transition: transform 0.16s ease;
+}
+
+.lang-picker-overlay.open .lang-picker-card {
+  transform: translateY(0) scale(1);
+}
+
+.lang-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.lang-picker-title {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+}
+
+.lang-picker-close {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+}
+
+.lang-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.lang-picker-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+
+.lang-picker-option:hover {
+  background: rgba(56, 189, 248, 0.08);
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.lang-picker-option:active {
+  transform: translateY(1px);
+}
+
+.lang-picker-option.active {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.65);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.2);
+}
+
+.lang-picker-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #bae6fd;
+  flex-shrink: 0;
+}
+
+.lang-picker-option.active .lang-picker-badge {
+  background: rgba(56, 189, 248, 0.25);
+  color: #e0f2fe;
+}
+
+.lang-picker-label {
+  font-size: 12px;
+  font-weight: 700;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.lang-picker-check {
+  font-size: 12px;
+  font-weight: 900;
+  color: #38bdf8;
+  opacity: 0;
+  flex-shrink: 0;
+}
+
+.lang-picker-option.active .lang-picker-check {
+  opacity: 1;
+}
+
+@media (max-width: 340px) {
+  .lang-picker-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Long-text safeguards for DE / FR / ES / PT-BR mobile UI */
+.hub-nav-btn,
+.mode-card-title,
+.mode-card-sub,
+.codex-tab,
+.modal-btn-primary,
+.modal-btn-secondary,
+.diff-btn,
+.sector-card-title,
+.sector-card-sub,
+.lab-perk-title,
+.contract-title,
+.directive-card-title {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.modal-btn-primary,
+.modal-btn-secondary {
+  text-wrap: balance;
+}
+
+.codex-tab {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 420px) {
+  .hub-nav-btn {
+    font-size: 10px;
+    letter-spacing: 0.02em;
+    padding-inline: 4px;
+  }
+
+  .mode-card-title {
+    font-size: 12.5px;
+  }
+
+  .mode-card-sub {
+    font-size: 10.5px;
+  }
+
+  .modal-btn-primary,
+  .modal-btn-secondary {
+    font-size: 11.5px;
+    padding-inline: 10px;
+  }
+
+  .codex-tab {
+    font-size: 9.5px;
+    padding-inline: 6px;
+  }
+}
+

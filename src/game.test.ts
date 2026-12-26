@@ -280,9 +280,11 @@ import {
 } from './game/meta.ts';
 import { SECTORS, createGridForSector, getSectorConfig } from './game/levels.ts';
 import {
+  LANGS,
   getLang,
   getRawTranslation,
   getTranslationKeys,
+  matchLocale,
   sectorName,
   setLang,
   t,
@@ -1234,27 +1236,51 @@ test('tower telemetry accumulates, transfers on fusion, selects MVP, and seriali
   );
 });
 
-test('all EN and UK i18n keys exist, are non-empty, and share matching placeholders', () => {
+test('all 6 i18n locales have identical key sets, non-empty strings, and matching placeholders', () => {
+  assert.deepEqual([...LANGS], ['en', 'uk', 'de', 'fr', 'es', 'pt-br']);
   const enKeys = new Set(getTranslationKeys('en'));
-  const ukKeys = new Set(getTranslationKeys('uk'));
-
-  const missingInUk = [...enKeys].filter((k) => !ukKeys.has(k));
-  assert.deepEqual(missingInUk, [], `Keys missing in uk: ${missingInUk.join(', ')}`);
-
   const extractPlaceholders = (s: string): string[] =>
     [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
-  for (const key of enKeys) {
-    const enVal = getRawTranslation('en', key);
-    const ukVal = getRawTranslation('uk', key);
-    assert.ok(enVal && enVal.trim().length > 0, `Empty EN string for ${key}`);
-    assert.ok(ukVal && ukVal.trim().length > 0, `Empty UK string for ${key}`);
-    assert.deepEqual(
-      extractPlaceholders(ukVal),
-      extractPlaceholders(enVal),
-      `Placeholder mismatch for key "${key}": en="${enVal}", uk="${ukVal}"`
-    );
+  for (const lang of LANGS) {
+    const langKeys = new Set(getTranslationKeys(lang));
+    const missing = [...enKeys].filter((k) => !langKeys.has(k));
+    const extra = [...langKeys].filter((k) => !enKeys.has(k));
+    assert.deepEqual(missing, [], `Keys missing in ${lang}: ${missing.join(', ')}`);
+    assert.deepEqual(extra, [], `Extra keys in ${lang}: ${extra.join(', ')}`);
+
+    for (const key of enKeys) {
+      const enVal = getRawTranslation('en', key);
+      const val = getRawTranslation(lang, key);
+      assert.ok(enVal && enVal.trim().length > 0, `Empty EN string for ${key}`);
+      assert.ok(val && val.trim().length > 0, `Empty ${lang} string for ${key}`);
+      assert.deepEqual(
+        extractPlaceholders(val),
+        extractPlaceholders(enVal),
+        `Placeholder mismatch for key "${key}" in ${lang}: en="${enVal}", ${lang}="${val}"`
+      );
+    }
   }
+});
+
+test('matchLocale maps BCP-47 codes to supported locales and returns null for unknown tags', () => {
+  assert.equal(matchLocale('en'), 'en');
+  assert.equal(matchLocale('en-US'), 'en');
+  assert.equal(matchLocale('uk'), 'uk');
+  assert.equal(matchLocale('uk-UA'), 'uk');
+  assert.equal(matchLocale('de'), 'de');
+  assert.equal(matchLocale('de-AT'), 'de');
+  assert.equal(matchLocale('fr'), 'fr');
+  assert.equal(matchLocale('fr-CA'), 'fr');
+  assert.equal(matchLocale('es'), 'es');
+  assert.equal(matchLocale('es-MX'), 'es');
+  assert.equal(matchLocale('pt-BR'), 'pt-br');
+  assert.equal(matchLocale('pt_BR'), 'pt-br');
+  assert.equal(matchLocale('pt'), 'pt-br');
+  assert.equal(matchLocale('ja'), null);
+  assert.equal(matchLocale('zh-CN'), null);
+  assert.equal(matchLocale(''), null);
+  assert.equal(matchLocale(undefined), null);
 });
 
 test('Command Lab tracks star budget, upgrades/respecs perks, computes bonuses, and merges cloud labUpdatedAt safely', async () => {
