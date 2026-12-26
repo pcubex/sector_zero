@@ -47,6 +47,46 @@ type AudioWindow = Window & {
   webkitAudioContext?: typeof AudioContext;
 };
 
+export const SFX_MAX_VOICES = 20;
+export const SFX_PITCH_JITTER = 0.065;
+export const SFX_MASTER_GAIN = 0.9;
+
+export const SFX_COOLDOWNS_MS: Readonly<Record<string, number>> = {
+  'shot:gatling': 45,
+  'shot:laser': 45,
+  'shot:ion_beam': 45,
+  'shot:flak_storm': 55,
+  'shot:plasma': 55,
+  'shot:cryo': 55,
+  'shot:frost_shard': 55,
+  'shot:acid_mist': 60,
+  'shot:tesla_coil': 55,
+  'shot:sam': 60,
+  'shot:sky_shield': 65,
+  'shot:gravity_well': 65,
+  'shot:mortar': 85,
+  'shot:napalm_siege': 90,
+  'shot:railgun': 85,
+  'shot:orbital_strike': 110,
+  enemyDie: 80,
+  enemyDieHeavy: 100,
+  armorBreak: 95,
+  shieldBreak: 90,
+  dropPod: 120,
+  debrisClear: 100,
+  bossPhase2: 120,
+};
+
+function getNowMs(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now();
+}
+
+function jitterPitch(spread = SFX_PITCH_JITTER): number {
+  return 1 + (Math.random() * 2 - 1) * spread;
+}
+
 export function createAudioController() {
   let bgmMuted = false;
   let sfxMuted = false;
@@ -66,9 +106,13 @@ export function createAudioController() {
   const tracks = new Map<string, HTMLAudioElement>();
   const failedUrls = new Set<string>();
   const fadingOut = new Map<HTMLAudioElement, number>();
+  const lastEventAt = new Map<string, number>();
 
   const audioState: {
     ctx: AudioContext | null;
+    sfxBus: AudioNode | null;
+    noiseBuffer: AudioBuffer | null;
+    activeVoices: number;
     bgmMuted: boolean;
     sfxMuted: boolean;
     adMuted: boolean;
@@ -82,6 +126,9 @@ export function createAudioController() {
     fadeIntervalId: ReturnType<typeof setInterval> | null;
   } = {
     ctx: null,
+    sfxBus: null,
+    noiseBuffer: null,
+    activeVoices: 0,
     bgmMuted,
     sfxMuted,
     adMuted: false,
@@ -177,6 +224,7 @@ export function createAudioController() {
   }
 
   function applyMusicState(crossfade: boolean): void {
+    if (typeof Audio === 'undefined') return;
     const nextUrl = resolveMusicTrackUrl(
       audioState.musicMode,
       audioState.musicVariant,
@@ -247,12 +295,57 @@ export function createAudioController() {
     applyMusicState(false);
   }
 
+  function ensureSfxBus(ctx: AudioContext): AudioNode {
+    if (audioState.sfxBus) return audioState.sfxBus;
+    try {
+      const masterGain = ctx.createGain();
+      masterGain.gain.setValueAtTime(SFX_MASTER_GAIN, ctx.currentTime);
+      if (typeof ctx.createDynamicsCompressor === 'function') {
+        const limiter = ctx.createDynamicsCompressor();
+        limiter.threshold.setValueAtTime(-12, ctx.currentTime);
+        limiter.knee.setValueAtTime(18, ctx.currentTime);
+        limiter.ratio.setValueAtTime(12, ctx.currentTime);
+        limiter.attack.setValueAtTime(0.003, ctx.currentTime);
+        limiter.release.setValueAtTime(0.15, ctx.currentTime);
+        masterGain.connect(limiter);
+        limiter.connect(ctx.destination);
+      } else {
+        masterGain.connect(ctx.destination);
+      }
+      audioState.sfxBus = masterGain;
+      return masterGain;
+    } catch (_err) {
+      return ctx.destination;
+    }
+  }
+
+  function ensureNoiseBuffer(ctx: AudioContext): AudioBuffer | null {
+    if (audioState.noiseBuffer) return audioState.noiseBuffer;
+    if (typeof ctx.createBuffer !== 'function') return null;
+    try {
+      const sampleRate = ctx.sampleRate || 44100;
+      const length = Math.max(1, Math.floor(sampleRate * 0.5));
+      const buffer = ctx.createBuffer(1, length, sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < length; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      audioState.noiseBuffer = buffer;
+      return buffer;
+    } catch (_err) {
+      return null;
+    }
+  }
+
   function ensureCtx(): AudioContext | null {
     try {
       if (!audioState.ctx) {
+        if (typeof window === 'undefined') return null;
         const Ctx = window.AudioContext || (window as AudioWindow).webkitAudioContext;
         if (!Ctx) return null;
         audioState.ctx = new Ctx();
+        audioState.sfxBus = null;
+        audioState.noiseBuffer = null;
       }
       if (audioState.ctx.state === 'suspended' && !audioState.adMuted) {
         audioState.ctx.resume().catch(() => {});
@@ -264,29 +357,109 @@ export function createAudioController() {
     }
   }
 
+  function allowEvent(eventKey: string, cooldownMs?: number): boolean {
+    const cd = cooldownMs ?? SFX_COOLDOWNS_MS[eventKey];
+    if (!cd || cd <= 0) return true;
+    const nowMs = getNowMs();
+    const prev = lastEventAt.get(eventKey);
+    if (prev !== undefined && nowMs - prev < cd) return false;
+    lastEventAt.set(eventKey, nowMs);
+    return true;
+  }
+
+  function acquireVoice(source: AudioScheduledSourceNode, durSec: number): void {
+    audioState.activeVoices += 1;
+    let released = false;
+    const release = (): void => {
+      if (released) return;
+      released = true;
+      audioState.activeVoices = Math.max(0, audioState.activeVoices - 1);
+    };
+    try {
+      source.onended = release;
+    } catch (_err) {
+      // Ignore mock nodes without onended
+    }
+    setTimeout(release, Math.max(30, Math.ceil((durSec + 0.04) * 1000)));
+  }
+
   function playTone(
     freq: number,
     dur: number,
     type: OscillatorType = 'triangle',
     gainVal = 0.05,
-    slideFreq?: number
+    slideFreq?: number,
+    delaySec = 0
   ): void {
     if (audioState.sfxMuted || audioState.adMuted) return;
+    if (audioState.activeVoices >= SFX_MAX_VOICES) return;
     const ctx = ensureCtx();
     if (!ctx) return;
     try {
-      const now = ctx.currentTime;
+      const startAt = ctx.currentTime + Math.max(0, delaySec);
+      const bus = ensureSfxBus(ctx);
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = type;
-      osc.frequency.setValueAtTime(freq, now);
-      if (slideFreq) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideFreq), now + dur);
-      gain.gain.setValueAtTime(gainVal, now);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.frequency.setValueAtTime(Math.max(20, freq), startAt);
+      if (slideFreq !== undefined) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideFreq), startAt + dur);
+      }
+      gain.gain.setValueAtTime(Math.max(0.0001, gainVal), startAt);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + dur);
       osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + dur + 0.01);
+      gain.connect(bus);
+      acquireVoice(osc, delaySec + dur);
+      osc.start(startAt);
+      osc.stop(startAt + dur + 0.01);
+    } catch (_err) {
+      // Ignore
+    }
+  }
+
+  function playNoise(
+    dur: number,
+    gainVal: number,
+    filterType: BiquadFilterType,
+    filterFreq: number,
+    filterEndFreq?: number,
+    q = 1.0,
+    delaySec = 0
+  ): void {
+    if (audioState.sfxMuted || audioState.adMuted) return;
+    if (audioState.activeVoices >= SFX_MAX_VOICES) return;
+    const ctx = ensureCtx();
+    if (!ctx) return;
+    const buffer = ensureNoiseBuffer(ctx);
+    if (!buffer || typeof ctx.createBufferSource !== 'function') return;
+    try {
+      const startAt = ctx.currentTime + Math.max(0, delaySec);
+      const bus = ensureSfxBus(ctx);
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(Math.max(0.0001, gainVal), startAt);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + dur);
+      if (typeof ctx.createBiquadFilter === 'function') {
+        const filter = ctx.createBiquadFilter();
+        filter.type = filterType;
+        filter.frequency.setValueAtTime(Math.max(40, filterFreq), startAt);
+        if (filterEndFreq !== undefined) {
+          filter.frequency.exponentialRampToValueAtTime(
+            Math.max(40, filterEndFreq),
+            startAt + dur
+          );
+        }
+        filter.Q.setValueAtTime(q, startAt);
+        src.connect(filter);
+        filter.connect(gain);
+      } else {
+        src.connect(gain);
+      }
+      gain.connect(bus);
+      acquireVoice(src, delaySec + dur);
+      src.start(startAt);
+      src.stop(startAt + dur + 0.01);
     } catch (_err) {
       // Ignore
     }
@@ -392,33 +565,69 @@ export function createAudioController() {
     },
     sfxSalvage(): void {
       playTone(190, 0.09, 'sawtooth', 0.04, 110);
-      setTimeout(() => playTone(320, 0.06, 'triangle', 0.025, 220), 40);
+      playTone(320, 0.06, 'triangle', 0.025, 220, 0.04);
     },
     sfxSell(): void {
       playTone(587, 0.07, 'triangle', 0.05, 784);
-      setTimeout(() => playTone(880, 0.11, 'sine', 0.055, 1175), 55);
+      playTone(880, 0.11, 'sine', 0.055, 1175, 0.055);
     },
     sfxEmp(): void {
       playTone(680, 0.24, 'sawtooth', 0.07, 90);
-      setTimeout(() => playTone(240, 0.28, 'sine', 0.06, 55), 80);
+      playTone(240, 0.28, 'sine', 0.06, 55, 0.08);
     },
     sfxOverclock(): void {
       playTone(320, 0.12, 'sawtooth', 0.055, 640);
-      setTimeout(() => playTone(520, 0.16, 'triangle', 0.055, 920), 65);
+      playTone(520, 0.16, 'triangle', 0.055, 920, 0.065);
     },
     sfxSupplyDrop(): void {
       playTone(460, 0.09, 'triangle', 0.05, 220);
-      setTimeout(() => playTone(698, 0.08, 'sine', 0.05, 880), 85);
-      setTimeout(() => playTone(1046, 0.14, 'sine', 0.05, 1318), 150);
+      playTone(698, 0.08, 'sine', 0.05, 880, 0.085);
+      playTone(1046, 0.14, 'sine', 0.05, 1318, 0.15);
     },
     sfxAegis(): void {
       playTone(220, 0.22, 'sine', 0.06, 440);
-      setTimeout(() => playTone(330, 0.28, 'triangle', 0.05, 554), 70);
+      playTone(330, 0.28, 'triangle', 0.05, 554, 0.07);
     },
     sfxBossPhase2(): void {
+      if (audioState.sfxMuted || audioState.adMuted) return;
+      if (!allowEvent('bossPhase2')) return;
       playTone(135, 0.34, 'sawtooth', 0.075, 58);
-      setTimeout(() => playTone(480, 0.18, 'square', 0.045, 140), 90);
-      setTimeout(() => playTone(98, 0.32, 'sawtooth', 0.06, 48), 210);
+      playTone(480, 0.18, 'square', 0.045, 140, 0.09);
+      playTone(98, 0.32, 'sawtooth', 0.06, 48, 0.21);
+      playNoise(0.26, 0.035, 'lowpass', 520, 140, 0.9, 0.02);
+    },
+    sfxArmorBreak(): void {
+      if (audioState.sfxMuted || audioState.adMuted) return;
+      if (!allowEvent('armorBreak')) return;
+      const j = jitterPitch(0.07);
+      playTone(620 * j, 0.09, 'square', 0.032, 290 * j);
+      playTone(1180 * j, 0.14, 'triangle', 0.028, 760 * j, 0.015);
+      playNoise(0.085, 0.03, 'highpass', 1800 * j, 900 * j, 1.4);
+    },
+    sfxShieldBreak(): void {
+      if (audioState.sfxMuted || audioState.adMuted) return;
+      if (!allowEvent('shieldBreak')) return;
+      const j = jitterPitch(0.07);
+      playTone(1480 * j, 0.11, 'sine', 0.034, 420 * j);
+      playTone(980 * j, 0.14, 'triangle', 0.024, 310 * j, 0.025);
+      playNoise(0.11, 0.028, 'bandpass', 2600 * j, 750 * j, 2.2);
+    },
+    sfxDropPod(): void {
+      if (audioState.sfxMuted || audioState.adMuted) return;
+      if (!allowEvent('dropPod')) return;
+      const j = jitterPitch(0.055);
+      playTone(580 * j, 0.08, 'square', 0.03, 860 * j);
+      playTone(430 * j, 0.11, 'square', 0.028, 280 * j, 0.09);
+      playTone(140 * j, 0.18, 'sine', 0.042, 54 * j, 0.04);
+      playNoise(0.14, 0.026, 'lowpass', 720 * j, 180 * j, 1.0, 0.04);
+    },
+    sfxDebrisClear(): void {
+      if (audioState.sfxMuted || audioState.adMuted) return;
+      if (!allowEvent('debrisClear')) return;
+      const j = jitterPitch(0.06);
+      playTone(125 * j, 0.22, 'sine', 0.055, 42 * j);
+      playTone(210 * j, 0.11, 'sawtooth', 0.03, 78 * j, 0.02);
+      playNoise(0.24, 0.042, 'lowpass', 640 * j, 150 * j, 0.9);
     },
     sfxClick(): void {
       playTone(520, 0.04, 'triangle', 0.035, 620);
@@ -431,70 +640,134 @@ export function createAudioController() {
     },
     sfxUpgrade(): void {
       playTone(392, 0.08, 'triangle', 0.05, 523);
-      setTimeout(() => playTone(587, 0.12, 'triangle', 0.055, 784), 60);
+      playTone(587, 0.12, 'triangle', 0.055, 784, 0.06);
     },
     sfxFuse(): void {
       playTone(340, 0.12, 'sawtooth', 0.05, 560);
-      setTimeout(() => playTone(560, 0.16, 'triangle', 0.06, 840), 75);
-      setTimeout(() => playTone(880, 0.14, 'sine', 0.04, 1175), 145);
+      playTone(560, 0.16, 'triangle', 0.06, 840, 0.075);
+      playTone(880, 0.14, 'sine', 0.04, 1175, 0.145);
     },
     sfxWaveStart(air: boolean, boss: boolean): void {
       if (boss) {
         playTone(110, 0.42, 'sawtooth', 0.065, 82);
-        setTimeout(() => playTone(138, 0.36, 'sawtooth', 0.05, 98), 180);
+        playTone(138, 0.36, 'sawtooth', 0.05, 98, 0.18);
       } else if (air) {
         playTone(540, 0.14, 'sawtooth', 0.045, 760);
-        setTimeout(() => playTone(760, 0.14, 'sawtooth', 0.045, 540), 150);
-        setTimeout(() => playTone(540, 0.16, 'sawtooth', 0.045, 780), 310);
+        playTone(760, 0.14, 'sawtooth', 0.045, 540, 0.15);
+        playTone(540, 0.16, 'sawtooth', 0.045, 780, 0.31);
       } else {
         playTone(220, 0.14, 'triangle', 0.05, 330);
-        setTimeout(() => playTone(330, 0.16, 'triangle', 0.05, 440), 90);
+        playTone(330, 0.16, 'triangle', 0.05, 440, 0.09);
       }
     },
     sfxEnemyDie(heavy: boolean): void {
+      if (audioState.sfxMuted || audioState.adMuted) return;
+      if (!allowEvent(heavy ? 'enemyDieHeavy' : 'enemyDie')) return;
+      const j = jitterPitch(0.08);
       const base = heavy ? 140 : 280;
-      playTone(base * (0.9 + Math.random() * 0.2), heavy ? 0.12 : 0.06, 'sawtooth', 0.022, 65);
+      playTone(base * j, heavy ? 0.13 : 0.065, 'sawtooth', heavy ? 0.028 : 0.022, 62 * j);
+      if (heavy) {
+        playNoise(0.14, 0.024, 'lowpass', 580 * j, 160 * j, 0.8);
+      }
     },
     sfxLifeLost(): void {
       playTone(165, 0.18, 'sawtooth', 0.06, 82);
     },
     sfxWaveClear(): void {
       playTone(440, 0.12, 'triangle', 0.06, 587);
-      setTimeout(() => playTone(587, 0.18, 'triangle', 0.06, 880), 90);
+      playTone(587, 0.18, 'triangle', 0.06, 880, 0.09);
     },
     sfxVictory(): void {
       playTone(392, 0.14, 'triangle', 0.06, 440);
-      setTimeout(() => playTone(523, 0.16, 'triangle', 0.065, 587), 120);
-      setTimeout(() => playTone(659, 0.28, 'triangle', 0.07, 784), 250);
+      playTone(523, 0.16, 'triangle', 0.065, 587, 0.12);
+      playTone(659, 0.28, 'triangle', 0.07, 784, 0.25);
     },
     sfxDefeat(): void {
       playTone(260, 0.22, 'sawtooth', 0.055, 196);
-      setTimeout(() => playTone(196, 0.26, 'sawtooth', 0.055, 130), 190);
-      setTimeout(() => playTone(130, 0.36, 'sawtooth', 0.05, 75), 390);
+      playTone(196, 0.26, 'sawtooth', 0.055, 130, 0.19);
+      playTone(130, 0.36, 'sawtooth', 0.05, 75, 0.39);
     },
     sfxShot(element: TowerId): void {
-      const base =
-        element === 'laser' || element === 'ion_beam'
-          ? 780
-          : element === 'frost_shard'
-          ? 920
-          : element === 'sam' || element === 'sky_shield'
-          ? 520
-          : element === 'orbital_strike'
-          ? 160
-          : element === 'plasma' || element === 'napalm_siege'
-          ? 280
-          : element === 'gatling' || element === 'tesla_coil' || element === 'railgun'
-          ? 640
-          : element === 'cryo' || element === 'acid_mist'
-          ? 480
-          : 190;
-      const jitter = 0.92 + Math.random() * 0.16;
-      const waveType: OscillatorType =
-        element === 'laser' || element === 'ion_beam' || element === 'frost_shard'
-          ? 'sine'
-          : 'sawtooth';
-      playTone(base * jitter, 0.055, waveType, 0.019, base * 0.52);
+      if (audioState.sfxMuted || audioState.adMuted) return;
+      if (!allowEvent(`shot:${element}`)) return;
+      const j = jitterPitch(0.065);
+      switch (element) {
+        // Kinetics / Bursts
+        case 'gatling':
+          playTone(290 * j, 0.032, 'triangle', 0.018, 120 * j);
+          playNoise(0.026, 0.018, 'bandpass', 1900 * j, 1100 * j, 1.8);
+          break;
+        case 'flak_storm':
+          playTone(230 * j, 0.05, 'sawtooth', 0.016, 105 * j);
+          playNoise(0.05, 0.02, 'bandpass', 1350 * j, 520 * j, 1.2);
+          playTone(260 * j, 0.048, 'sawtooth', 0.015, 112 * j, 0.04);
+          playNoise(0.05, 0.019, 'bandpass', 1550 * j, 620 * j, 1.2, 0.04);
+          break;
+        case 'sam':
+          playNoise(0.11, 0.02, 'bandpass', 1200 * j, 2600 * j, 2.4);
+          playTone(195 * j, 0.09, 'sine', 0.022, 72 * j, 0.045);
+          break;
+
+        // Energy / Beams
+        case 'laser':
+          playTone(880 * j, 0.055, 'sine', 0.018, 520 * j);
+          playTone(1760 * j, 0.032, 'sine', 0.008, 1120 * j);
+          break;
+        case 'ion_beam':
+          playTone(620 * j, 0.08, 'sine', 0.02, 410 * j);
+          playTone(930 * j, 0.065, 'triangle', 0.011, 610 * j);
+          break;
+        case 'plasma':
+          playTone(340 * j, 0.075, 'sawtooth', 0.02, 165 * j);
+          playTone(510 * j, 0.055, 'triangle', 0.014, 240 * j);
+          break;
+        case 'railgun':
+          playTone(1120 * j, 0.042, 'sine', 0.018, 1680 * j);
+          playTone(460 * j, 0.11, 'sawtooth', 0.024, 92 * j, 0.022);
+          playNoise(0.06, 0.024, 'highpass', 2200 * j, 800 * j, 1.5, 0.022);
+          break;
+        case 'tesla_coil':
+          playTone(760 * j, 0.045, 'square', 0.014, 290 * j);
+          playNoise(0.055, 0.022, 'highpass', 2800 * j, 1200 * j, 2.2);
+          break;
+
+        // Artillery / AoE
+        case 'mortar':
+          playTone(132 * j, 0.14, 'sine', 0.03, 44 * j);
+          playNoise(0.11, 0.022, 'lowpass', 520 * j, 140 * j, 0.9);
+          break;
+        case 'napalm_siege':
+          playTone(124 * j, 0.15, 'sine', 0.028, 42 * j);
+          playNoise(0.15, 0.022, 'bandpass', 950 * j, 340 * j, 1.1, 0.02);
+          break;
+        case 'acid_mist':
+          playNoise(0.13, 0.022, 'bandpass', 1800 * j, 850 * j, 1.6);
+          playTone(260 * j, 0.08, 'sine', 0.012, 190 * j);
+          break;
+        case 'orbital_strike':
+          playTone(105 * j, 0.22, 'sine', 0.038, 34 * j);
+          playTone(210 * j, 0.14, 'sawtooth', 0.018, 52 * j);
+          playNoise(0.2, 0.032, 'lowpass', 480 * j, 110 * j, 0.85, 0.015);
+          break;
+
+        // Control / Support
+        case 'cryo':
+          playTone(1160 * j, 0.07, 'sine', 0.016, 1420 * j);
+          playNoise(0.04, 0.01, 'highpass', 3600 * j, 2400 * j, 2.0);
+          break;
+        case 'frost_shard':
+          playTone(1420 * j, 0.075, 'sine', 0.017, 980 * j);
+          playTone(2130 * j, 0.06, 'triangle', 0.011, 1520 * j, 0.018);
+          break;
+        case 'gravity_well':
+          playTone(118 * j, 0.16, 'sine', 0.026, 78 * j);
+          playTone(158 * j, 0.14, 'triangle', 0.014, 96 * j, 0.035);
+          break;
+        case 'sky_shield':
+          playTone(392 * j, 0.12, 'sine', 0.018, 494 * j);
+          playTone(587 * j, 0.11, 'triangle', 0.012, 740 * j, 0.025);
+          break;
+      }
     },
   };
 }

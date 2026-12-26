@@ -34,6 +34,7 @@ import {
   type SavedMission,
   type ThreatKind,
   type Tower,
+  type TowerId,
 } from './game/types.ts';
 import {
   createAnalyticsService,
@@ -124,7 +125,9 @@ import {
   FALLBACK_BGM_URL,
   MUSIC_BASE_VOLUME,
   MUSIC_PAUSE_DUCK_MUL,
+  SFX_COOLDOWNS_MS,
   computeTargetMusicVolume,
+  createAudioController,
   getMusicTrackUrl,
   resolveMusicTrackUrl,
 } from './game/audio.ts';
@@ -4133,6 +4136,232 @@ test('Sprint 10A: Classic tactical pads (high_ground +20% range, overcharge +15%
     getClassicPadBonuses(c15, debrisPad.c, debrisPad.r, decoded.mission.grid).effectiveType,
     'high_ground'
   );
+});
+
+test('Sprint 11: Audio controller works headless without AudioContext, throttles rapid SFX, wires limiter bus, and preserves mute across adStarted/adFinished', () => {
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  const prevPerf = globalThis.performance;
+
+  const allTowerIds: TowerId[] = [
+    'plasma',
+    'cryo',
+    'mortar',
+    'gatling',
+    'laser',
+    'sam',
+    'acid_mist',
+    'napalm_siege',
+    'tesla_coil',
+    'railgun',
+    'gravity_well',
+    'flak_storm',
+    'ion_beam',
+    'frost_shard',
+    'orbital_strike',
+    'sky_shield',
+  ];
+
+  // 1. Headless mode without window / AudioContext
+  try {
+    delete (globalThis as { window?: unknown }).window;
+    const headless = createAudioController();
+    headless.unlock();
+    for (const id of allTowerIds) headless.sfxShot(id);
+    headless.sfxArmorBreak();
+    headless.sfxShieldBreak();
+    headless.sfxDropPod();
+    headless.sfxDebrisClear();
+    headless.sfxBossPhase2();
+    headless.sfxEnemyDie(true);
+    headless.setAdMuted(true);
+    headless.setAdMuted(false);
+    assert.equal(headless.muted, false);
+  } finally {
+    (globalThis as { window?: unknown }).window = prevWindow;
+  }
+
+  // 2. Mock AudioContext with limiter, throttling, and manual mute persistence
+  let fakeNowMs = 1000;
+  let oscCount = 0;
+  let noiseCount = 0;
+  let compressorCount = 0;
+  let compressorConnectedToDest = false;
+  let suspendCount = 0;
+  let resumeCount = 0;
+
+  const makeParam = () => ({
+    value: 0,
+    setValueAtTime(v: number) {
+      this.value = v;
+    },
+    exponentialRampToValueAtTime(v: number) {
+      this.value = v;
+    },
+  });
+
+  const destNode = { id: 'destination' };
+
+  class MockAudioContext {
+    currentTime = 0;
+    sampleRate = 44100;
+    state: AudioContextState = 'running';
+    destination = destNode;
+    createGain() {
+      return {
+        gain: makeParam(),
+        connect() {},
+      };
+    }
+    createDynamicsCompressor() {
+      compressorCount += 1;
+      return {
+        threshold: makeParam(),
+        knee: makeParam(),
+        ratio: makeParam(),
+        attack: makeParam(),
+        release: makeParam(),
+        connect(target: unknown) {
+          if (target === destNode) compressorConnectedToDest = true;
+        },
+      };
+    }
+    createOscillator() {
+      oscCount += 1;
+      return {
+        type: 'sine',
+        frequency: makeParam(),
+        onended: null as (() => void) | null,
+        connect() {},
+        start() {},
+        stop() {
+          if (this.onended) this.onended();
+        },
+      };
+    }
+    createBuffer(_ch: number, len: number) {
+      const data = new Float32Array(len);
+      return {
+        getChannelData() {
+          return data;
+        },
+      };
+    }
+    createBufferSource() {
+      noiseCount += 1;
+      return {
+        buffer: null,
+        onended: null as (() => void) | null,
+        connect() {},
+        start() {},
+        stop() {
+          if (this.onended) this.onended();
+        },
+      };
+    }
+    createBiquadFilter() {
+      return {
+        type: 'lowpass',
+        frequency: makeParam(),
+        Q: makeParam(),
+        connect() {},
+      };
+    }
+    suspend() {
+      suspendCount += 1;
+      this.state = 'suspended';
+      return Promise.resolve();
+    }
+    resume() {
+      resumeCount += 1;
+      this.state = 'running';
+      return Promise.resolve();
+    }
+  }
+
+  try {
+    (globalThis as { window?: unknown }).window = { AudioContext: MockAudioContext };
+    Object.defineProperty(globalThis, 'performance', {
+      configurable: true,
+      value: { now: () => fakeNowMs },
+    });
+
+    const audio = createAudioController();
+    audio.unlock();
+
+    // Verify all 16 tower/T2 profiles trigger audio and wire the limiter bus
+    for (const id of allTowerIds) {
+      audio.sfxShot(id);
+    }
+    assert.equal(compressorCount, 1);
+    assert.equal(compressorConnectedToDest, true);
+    assert.ok(oscCount >= 16);
+    assert.ok(noiseCount >= 6);
+
+    // Throttling: rapid gatling shots within cooldown only emit once
+    fakeNowMs = 5000;
+    const beforeOsc = oscCount;
+    const beforeNoise = noiseCount;
+    audio.sfxShot('gatling');
+    const afterFirstOsc = oscCount;
+    const afterFirstNoise = noiseCount;
+    assert.equal(afterFirstOsc - beforeOsc, 1);
+    assert.equal(afterFirstNoise - beforeNoise, 1);
+
+    // Inside cooldown window (45ms for gatling)
+    fakeNowMs += SFX_COOLDOWNS_MS['shot:gatling'] - 10;
+    audio.sfxShot('gatling');
+    assert.equal(oscCount, afterFirstOsc);
+    assert.equal(noiseCount, afterFirstNoise);
+
+    // After cooldown expires
+    fakeNowMs += 20;
+    audio.sfxShot('gatling');
+    assert.equal(oscCount, afterFirstOsc + 1);
+    assert.equal(noiseCount, afterFirstNoise + 1);
+
+    // Combat SFX throttling (armorBreak)
+    fakeNowMs = 6000;
+    const armorBefore = oscCount;
+    audio.sfxArmorBreak();
+    const armorAfterFirst = oscCount;
+    assert.ok(armorAfterFirst > armorBefore);
+    fakeNowMs += SFX_COOLDOWNS_MS.armorBreak - 15;
+    audio.sfxArmorBreak();
+    assert.equal(oscCount, armorAfterFirst);
+    fakeNowMs += 25;
+    audio.sfxArmorBreak();
+    assert.ok(oscCount > armorAfterFirst);
+
+    // Manual mute state persists across adStarted (setAdMuted(true)) / adFinished (setAdMuted(false))
+    audio.toggleMute();
+    assert.equal(audio.muted, true);
+    assert.equal(audio.bgmMuted, true);
+    assert.equal(audio.sfxMuted, true);
+
+    const mutedOscBefore = oscCount;
+    audio.setAdMuted(true);
+    assert.equal(audio.adMuted, true);
+    assert.equal(suspendCount, 1);
+    audio.sfxShieldBreak();
+    audio.setAdMuted(false);
+    assert.equal(audio.adMuted, false);
+    assert.equal(audio.muted, true);
+    assert.equal(audio.bgmMuted, true);
+    assert.equal(audio.sfxMuted, true);
+    // Should NOT resume context while user manually muted SFX
+    assert.equal(resumeCount, 0);
+    // Still silent after ad finishes
+    fakeNowMs = 9000;
+    audio.sfxDropPod();
+    audio.sfxDebrisClear();
+    assert.equal(oscCount, mutedOscBefore);
+  } finally {
+    (globalThis as { window?: unknown }).window = prevWindow;
+    Object.defineProperty(globalThis, 'performance', {
+      configurable: true,
+      value: prevPerf,
+    });
+  }
 });
 
 

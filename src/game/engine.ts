@@ -1417,7 +1417,7 @@ export function bootGame(): void {
     spawnParticles(c + 0.5, r + 0.5, color, 16, 2.5);
     spawnFloatingText(c + 0.5, r + 0.2, `-${res.cost}${tr('unit.gold')}`, '#fde047');
     haptic('light');
-    audio.sfxSalvage();
+    audio.sfxDebrisClear();
     saveMissionState();
     updateUI();
   }
@@ -2027,6 +2027,7 @@ export function bootGame(): void {
 
     if (action.armorShattered) {
       spawnCarapaceShards(enemy.x, enemy.y, '#f59e0b');
+      audio.sfxArmorBreak();
       spawnFloatingText(enemy.x, enemy.y - 0.42, tr('float.armorBreak'), '#fde68a');
     }
     if (action.shieldGranted > 0) {
@@ -2092,6 +2093,7 @@ export function bootGame(): void {
     if (action.dropTroopers > 0) {
       const baseFast = ENEMY_BASE_STATS.fast;
       spawnGroundTroopers(enemy, action.dropTroopers, baseFast.hp * hpScale * 0.9, 2, 0.95, true);
+      audio.sfxDropPod();
       spawnFloatingText(
         enemy.x,
         enemy.y - 0.68,
@@ -2151,6 +2153,7 @@ export function bootGame(): void {
         maxLife: 0.36,
       });
       spawnGroundTroopers(enemy, enemy.dropCount, enemy.dropHp, 2, 0.92, true);
+      audio.sfxDropPod();
       spawnFloatingText(enemy.x, enemy.y - 0.22, tr('float.troopsDropped', { n: enemy.dropCount }), '#fde047');
     }
 
@@ -2213,11 +2216,13 @@ export function bootGame(): void {
     }
     if (res.shieldBroken) {
       spawnCarapaceShards(enemy.x, enemy.y, '#38bdf8');
+      audio.sfxShieldBreak();
       spawnFloatingText(enemy.x, enemy.y - 0.44, tr('float.shieldBreak'), '#7dd3fc');
     }
     if (res.armorShattered) {
       spawnCarapaceShards(enemy.x, enemy.y, '#cbd5e1');
       triggerScreenShake(2.1, 0.14);
+      audio.sfxArmorBreak();
       spawnFloatingText(enemy.x, enemy.y - 0.44, tr('float.armorBreak'), '#fde68a');
     }
     const shownColor = res.shieldDealt > 0 && res.hpDealt === 0
@@ -2565,6 +2570,7 @@ export function bootGame(): void {
         }
         if (res.shieldBroken) {
           spawnCarapaceShards(e.x, e.y, '#38bdf8');
+          audio.sfxShieldBreak();
           spawnFloatingText(e.x, e.y - 0.44, tr('float.shieldBreak'), '#7dd3fc');
         }
         if (res.killed) {
