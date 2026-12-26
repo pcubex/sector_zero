@@ -312,6 +312,9 @@ export function createAudioController() {
     get muted(): boolean {
       return audioState.bgmMuted && audioState.sfxMuted;
     },
+    get adMuted(): boolean {
+      return audioState.adMuted;
+    },
     get musicMode(): MusicMode {
       return audioState.musicMode;
     },
@@ -347,16 +350,19 @@ export function createAudioController() {
       applyMusicState(true);
     },
     setAdMuted(muted: boolean): void {
+      if (audioState.adMuted === muted) return;
       audioState.adMuted = muted;
       if (muted) {
         cancelFade();
         pauseFadingTracks();
-        audioState.activeTrack?.pause();
+        for (const el of tracks.values()) {
+          el.pause();
+        }
         if (audioState.ctx && audioState.ctx.state === 'running') {
           audioState.ctx.suspend().catch(() => {});
         }
       } else {
-        if (audioState.ctx && audioState.ctx.state === 'suspended') {
+        if (!audioState.sfxMuted && audioState.ctx && audioState.ctx.state === 'suspended') {
           audioState.ctx.resume().catch(() => {});
         }
         syncBgm();

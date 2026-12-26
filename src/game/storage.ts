@@ -1,10 +1,12 @@
 import { ABILITY_IDS, DEFAULT_ABILITY_LOADOUT, isAbilityId, sanitizeAbilityLoadout } from './abilities.ts';
+import { isCrazyGamesSdkActive, type AdsWindowLike } from './ads.ts';
 import { mergeContracts, sanitizeContracts } from './contracts.ts';
 import { isValidUtcDateString } from './daily.ts';
 import { DIRECTIVE_IDS } from './directives.ts';
 import { isThreatKind } from './enemies.ts';
 import {
   LAB_PERK_IDS,
+  getAdBonusStars,
   getPerkLevel,
   getSpentStars,
   getTotalLabStarBudget,
@@ -275,6 +277,10 @@ function sanitizeCampaignObject(parsed: Partial<CampaignData>): CampaignData {
   if (cleanContracts.length > 0) {
     result.contracts = cleanContracts;
   }
+  const cleanAdBonusStars = getAdBonusStars(parsed.adBonusStars);
+  if (cleanAdBonusStars > 0) {
+    result.adBonusStars = cleanAdBonusStars;
+  }
   if (parsed.lab && typeof parsed.lab === 'object') {
     const cleanLab = sanitizeLabAllocations(
       parsed.lab,
@@ -282,6 +288,7 @@ function sanitizeCampaignObject(parsed: Partial<CampaignData>): CampaignData {
         stars,
         classicStars: cleanClassicStars,
         contracts: cleanContracts,
+        adBonusStars: cleanAdBonusStars,
       })
     );
     result.lab = cleanLab;
@@ -1040,7 +1047,8 @@ export function mergeCampaignData(
         sanitizeContracts(local.contracts).length > 0 ||
         Object.keys(sanitizeDifficultyClears(local.difficultyClears)).length > 0 ||
         Object.keys(sanitizeClassicStars(local.classicStars)).length > 0 ||
-        Object.keys(sanitizeClassicHardClears(local.classicHardClears)).length > 0;
+        Object.keys(sanitizeClassicHardClears(local.classicHardClears)).length > 0 ||
+        getAdBonusStars(local.adBonusStars) > 0;
       const cloudHasData =
         Object.keys(cloud.stars).length > 0 ||
         (cloud.endlessBest || 1) > 1 ||
@@ -1049,7 +1057,8 @@ export function mergeCampaignData(
         sanitizeContracts(cloud.contracts).length > 0 ||
         Object.keys(sanitizeDifficultyClears(cloud.difficultyClears)).length > 0 ||
         Object.keys(sanitizeClassicStars(cloud.classicStars)).length > 0 ||
-        Object.keys(sanitizeClassicHardClears(cloud.classicHardClears)).length > 0;
+        Object.keys(sanitizeClassicHardClears(cloud.classicHardClears)).length > 0 ||
+        getAdBonusStars(cloud.adBonusStars) > 0;
       return {
         merged: {
           stars: {},
@@ -1067,6 +1076,7 @@ export function mergeCampaignData(
       const cleanDiffClears = sanitizeDifficultyClears(local.difficultyClears);
       const cleanClassicStars = sanitizeClassicStars(local.classicStars);
       const cleanClassicHardClears = sanitizeClassicHardClears(local.classicHardClears);
+      const cleanAdBonusStars = getAdBonusStars(local.adBonusStars);
       return {
         merged: {
           stars: { ...local.stars },
@@ -1076,6 +1086,7 @@ export function mergeCampaignData(
           ...(Object.keys(cleanClassicHardClears).length > 0
             ? { classicHardClears: cleanClassicHardClears }
             : {}),
+          ...(cleanAdBonusStars > 0 ? { adBonusStars: cleanAdBonusStars } : {}),
           ...(local.lab
             ? {
                 lab: sanitizeLabAllocations(
@@ -1084,6 +1095,7 @@ export function mergeCampaignData(
                     stars: local.stars,
                     classicStars: cleanClassicStars,
                     contracts: cleanContracts,
+                    adBonusStars: cleanAdBonusStars,
                   })
                 ),
               }
@@ -1103,6 +1115,7 @@ export function mergeCampaignData(
       const cleanDiffClears = sanitizeDifficultyClears(cloud.difficultyClears);
       const cleanClassicStars = sanitizeClassicStars(cloud.classicStars);
       const cleanClassicHardClears = sanitizeClassicHardClears(cloud.classicHardClears);
+      const cleanAdBonusStars = getAdBonusStars(cloud.adBonusStars);
       return {
         merged: {
           stars: { ...cloud.stars },
@@ -1112,6 +1125,7 @@ export function mergeCampaignData(
           ...(Object.keys(cleanClassicHardClears).length > 0
             ? { classicHardClears: cleanClassicHardClears }
             : {}),
+          ...(cleanAdBonusStars > 0 ? { adBonusStars: cleanAdBonusStars } : {}),
           ...(cloud.lab
             ? {
                 lab: sanitizeLabAllocations(
@@ -1120,6 +1134,7 @@ export function mergeCampaignData(
                     stars: cloud.stars,
                     classicStars: cleanClassicStars,
                     contracts: cleanContracts,
+                    adBonusStars: cleanAdBonusStars,
                   })
                 ),
               }
@@ -1161,10 +1176,14 @@ export function mergeCampaignData(
 
   const mergedBest = Math.max(local.endlessBest || 1, cloud.endlessBest || 1);
   const mergedContracts = mergeContracts(local.contracts, cloud.contracts);
+  const localAdBonus = getAdBonusStars(local.adBonusStars);
+  const cloudAdBonus = getAdBonusStars(cloud.adBonusStars);
+  const mergedAdBonus = Math.max(localAdBonus, cloudAdBonus);
   const earnedTotal = getTotalLabStarBudget({
     stars: mergedStars,
     classicStars: mergedClassicStars,
     contracts: mergedContracts,
+    adBonusStars: mergedAdBonus,
   });
 
   const localLabTs = local.labUpdatedAt ?? 0;
@@ -1215,6 +1234,9 @@ export function mergeCampaignData(
   if (hasClassicHardClears) {
     merged.classicHardClears = mergedClassicHardClears;
   }
+  if (mergedAdBonus > 0) {
+    merged.adBonusStars = mergedAdBonus;
+  }
   if (hasAnyLab) {
     merged.lab = mergedLab;
     if (chosenLabTs > 0) merged.labUpdatedAt = chosenLabTs;
@@ -1233,6 +1255,7 @@ export function mergeCampaignData(
     !starsEqual(mergedStars, local.stars) ||
     !starsEqual(mergedClassicStars, localClassicStars) ||
     mergedBest !== (local.endlessBest || 1) ||
+    mergedAdBonus !== localAdBonus ||
     (hasAnyLab && (!labEqual(mergedLab, local.lab) || (chosenLabTs > 0 && chosenLabTs !== localLabTs))) ||
     !dailyBestEqual(mergedDaily, localDaily) ||
     !contractsEqual(mergedContracts, local.contracts) ||
@@ -1242,6 +1265,7 @@ export function mergeCampaignData(
       (Object.keys(mergedStars).length > 0 ||
         hasClassicStars ||
         mergedBest > 1 ||
+        mergedAdBonus > 0 ||
         getSpentStars(mergedLab) > 0 ||
         mergedDaily !== undefined ||
         mergedContracts.length > 0 ||
@@ -1251,6 +1275,7 @@ export function mergeCampaignData(
     !starsEqual(mergedStars, cloud.stars) ||
     !starsEqual(mergedClassicStars, cloudClassicStars) ||
     mergedBest !== (cloud.endlessBest || 1) ||
+    mergedAdBonus !== cloudAdBonus ||
     (hasAnyLab && (!labEqual(mergedLab, cloud.lab) || (chosenLabTs > 0 && chosenLabTs !== cloudLabTs))) ||
     !dailyBestEqual(mergedDaily, cloudDaily) ||
     !contractsEqual(mergedContracts, cloud.contracts) ||
@@ -1260,6 +1285,7 @@ export function mergeCampaignData(
       (Object.keys(mergedStars).length > 0 ||
         hasClassicStars ||
         mergedBest > 1 ||
+        mergedAdBonus > 0 ||
         getSpentStars(mergedLab) > 0 ||
         mergedDaily !== undefined ||
         mergedContracts.length > 0 ||
@@ -1378,7 +1404,105 @@ export function reconcileSavedMission(
 }
 
 // ------------------------------------------------------------------
-// Progress Store (localStorage-first + serialized Telegram CloudStorage sync)
+// CrazyGames Data Cloud Storage Adapter & Provider Resolution
+// ------------------------------------------------------------------
+export const BATTLES_COMPLETED_KEY = 'sector_zero_battles_completed_v1';
+
+export function getCompletedBattlesCount(storage?: StorageLike): number {
+  const store = resolveStorage(storage);
+  if (!store) return 0;
+  try {
+    const raw = store.getItem(BATTLES_COMPLETED_KEY);
+    if (!raw) return 0;
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch (_err) {
+    return 0;
+  }
+}
+
+export function incrementCompletedBattlesCount(storage?: StorageLike): number {
+  const next = getCompletedBattlesCount(storage) + 1;
+  const store = resolveStorage(storage);
+  if (store) {
+    try {
+      store.setItem(BATTLES_COMPLETED_KEY, String(next));
+    } catch (_err) {
+      // Ignore storage quota errors
+    }
+  }
+  return next;
+}
+
+export function createCrazyGamesCloudStorage(
+  windowObj?: AdsWindowLike | null
+): CloudStorageLike | null {
+  const win =
+    windowObj !== undefined
+      ? windowObj
+      : typeof window !== 'undefined'
+        ? (window as unknown as AdsWindowLike)
+        : null;
+  if (!isCrazyGamesSdkActive(win)) return null;
+  const sdk = win?.CrazyGames?.SDK;
+  const dataMod = sdk?.data;
+  if (!dataMod || typeof dataMod.getItem !== 'function' || typeof dataMod.setItem !== 'function') {
+    return null;
+  }
+
+  let initPromise: Promise<void> | null = null;
+  const ensureInit = (): Promise<void> => {
+    if (!sdk?.init) return Promise.resolve();
+    if (!initPromise) {
+      try {
+        initPromise = Promise.resolve(sdk.init()).catch(() => {});
+      } catch (_err) {
+        initPromise = Promise.resolve();
+      }
+    }
+    return initPromise;
+  };
+
+  return {
+    async getItems(keys: string[]): Promise<Record<string, string>> {
+      await ensureInit();
+      const result: Record<string, string> = {};
+      for (const key of keys) {
+        const val = await Promise.resolve(dataMod.getItem!(key));
+        if (typeof val === 'string' && val.length > 0) {
+          result[key] = val;
+        }
+      }
+      return result;
+    },
+    async setItem(key: string, value: string): Promise<boolean> {
+      await ensureInit();
+      await Promise.resolve(dataMod.setItem!(key, value));
+      return true;
+    },
+    async removeItems(keys: string[]): Promise<boolean> {
+      await ensureInit();
+      if (typeof dataMod.removeItem === 'function') {
+        for (const key of keys) {
+          await Promise.resolve(dataMod.removeItem(key));
+        }
+      }
+      return true;
+    },
+  };
+}
+
+export function resolveCloudStorage(options?: {
+  windowObj?: AdsWindowLike | null;
+  telegramCloud?: CloudStorageLike | null;
+}): CloudStorageLike | null {
+  const cgCloud = createCrazyGamesCloudStorage(options?.windowObj);
+  if (cgCloud) return cgCloud;
+  return options?.telegramCloud ?? null;
+}
+
+// ------------------------------------------------------------------
+// Progress Store (localStorage-first + serialized CloudStorage sync)
 // ------------------------------------------------------------------
 export interface ProgressStoreOptions {
   storage?: StorageLike;
@@ -1399,6 +1523,7 @@ export interface ProgressStore {
   saveEndlessBest(wave: number): void;
   saveDailyBest(record: DailyBestRecord): boolean;
   unlockContracts(ids: readonly ContractId[]): ContractId[];
+  addAdBonusStars(amount: number): CampaignData;
   upgradeLabPerk(perkId: LabPerkId): CampaignData | null;
   respecLab(): CampaignData;
   loadMission(): SavedMission | null;
@@ -1627,6 +1752,22 @@ export function createProgressStore(options: ProgressStoreOptions = {}): Progres
       campaignEpoch += 1;
       enqueueCampaign(JSON.stringify(data));
       return added;
+    },
+
+    addAdBonusStars(amount: number): CampaignData {
+      const data = loadCampaignData(storage);
+      const delta = Number.isFinite(amount) && amount > 0 ? Math.floor(amount) : 0;
+      if (delta <= 0) return data;
+      const nextBonus = getAdBonusStars((data.adBonusStars ?? 0) + delta);
+      if (nextBonus === getAdBonusStars(data.adBonusStars)) return data;
+      data.adBonusStars = nextBonus;
+      data.updatedAt = now();
+      delete data.resetAt;
+      writeLocalCampaign(data);
+      clearMetaResetIfNeeded();
+      campaignEpoch += 1;
+      enqueueCampaign(JSON.stringify(data));
+      return data;
     },
 
     upgradeLabPerk(perkId: LabPerkId): CampaignData | null {

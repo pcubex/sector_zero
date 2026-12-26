@@ -12,10 +12,12 @@ import {
   selectAbilityInLoadout,
 } from './abilities.ts';
 import {
-  REVIVE_LIVES_RESTORED,
+  canDoubleVictoryReward,
   canRerollDirectives,
   canUseRevive,
+  computeReviveLives,
   createAdsController,
+  filterEnemiesAfterRevive,
   rerollDirectiveChoices,
   type AdPlatform,
 } from './ads.ts';
@@ -128,6 +130,8 @@ import { createCanvasLayout, renderCanvas, resizeCanvas, screenToGrid } from './
 import { createAudioController, type MusicMode } from './audio.ts';
 import {
   createProgressStore,
+  getCompletedBattlesCount,
+  incrementCompletedBattlesCount,
   loadAbilityLoadout,
   loadAutoWavePref,
   loadDifficultyPref,
@@ -135,6 +139,7 @@ import {
   loadSeenThreats,
   loadTutorialDone,
   markThreatSeen,
+  resolveCloudStorage,
   saveAbilityLoadout,
   saveAutoWavePref,
   saveDifficultyPref,
@@ -318,10 +323,14 @@ export function bootGame(): void {
     },
   });
   const dom: GameDOM = queryGameDOM();
+  const cloudStorage = resolveCloudStorage({ telegramCloud: telegram.cloudStorage });
   const progress = createProgressStore({
-    cloud: telegram.cloudStorage,
+    cloud: cloudStorage,
     onStatusChange: (status) => updateCloudSyncUI(dom, status, progress.hasCloud),
   });
+  let doubleRewardUsed = false;
+  let lastVictoryStars = 0;
+  let exitingResultScreen = false;
   const layout = createCanvasLayout();
 
   // Pooled particles & floating text
@@ -516,12 +525,16 @@ export function bootGame(): void {
     return getMissionSectorConfig(id, state.mode, state.dailyDate);
   }
 
-  function getPrimaryExitPoint(): GridPoint {
+  function getActiveExitPoints(): GridPoint[] {
     if (state.mode === 'classic') {
       const exits = getUniqueClassicExits(getClassicMapConfig(state.classicSectorId));
-      return exits[0] ?? EXIT;
+      return exits.length > 0 ? exits : [EXIT];
     }
-    return EXIT;
+    return [EXIT];
+  }
+
+  function getPrimaryExitPoint(): GridPoint {
+    return getActiveExitPoints()[0] ?? EXIT;
   }
 
   function getPrimaryPortalPoint(): GridPoint {
@@ -2065,6 +2078,7 @@ export function bootGame(): void {
     }
     if (isBoss) {
       triggerScreenShake(4.2, 0.3);
+      ads.notifyHappyTime();
       if (dirMods.bossHealLives > 0 && state.lives < state.maxLives) {
         state.lives = Math.min(state.maxLives, state.lives + dirMods.bossHealLives);
         const primaryExit = getPrimaryExitPoint();
@@ -2398,7 +2412,19 @@ export function bootGame(): void {
       }
     }
     checkContracts('victory', stars);
-    updateVictoryModalUI(dom, sec, stars, state.lives, state.kills, state);
+    incrementCompletedBattlesCount();
+    lastVictoryStars = stars;
+    doubleRewardUsed = false;
+    updateVictoryModalUI(
+      dom,
+      sec,
+      stars,
+      state.lives,
+      state.kills,
+      state,
+      canDoubleVictoryReward(doubleRewardUsed, ads.isRewardedAvailable(), stars),
+      doubleRewardUsed
+    );
     haptic('success');
     audio.sfxVictory();
     ads.notifyHappyTime();
@@ -2407,6 +2433,7 @@ export function bootGame(): void {
 
   function triggerGameOver(): void {
     progress.clearMission();
+    incrementCompletedBattlesCount();
     const sec = getActiveSectorConfig();
     const pathLen = Math.max(0, state.currentPath.length - 1);
     if (state.mode !== 'classic') {
@@ -3060,22 +3087,35 @@ export function bootGame(): void {
 
   dom.btnGameOverRevive.addEventListener('click', () => {
     if (!canUseRevive(state.reviveUsed, ads.isRewardedAvailable())) return;
+    const reviveLives = computeReviveLives(state.maxLives);
     dom.btnGameOverRevive.disabled = true;
     dom.btnGameOverRevive.textContent = tr('ads.reviveLoading');
     void ads.showRewardedAd('revive').then((res) => {
       if (!res.rewarded) {
         dom.btnGameOverRevive.disabled = false;
-        dom.btnGameOverRevive.textContent = tr('ads.revive', { n: REVIVE_LIVES_RESTORED });
+        dom.btnGameOverRevive.textContent = tr('ads.revive', { n: reviveLives });
         return;
       }
       state.reviveUsed = true;
-      state.lives = Math.min(state.maxLives, REVIVE_LIVES_RESTORED);
-      state.enemies = [];
+      state.lives = Math.min(state.maxLives, reviveLives);
+      const exits = getActiveExitPoints();
+      const { kept, cleared } = filterEnemiesAfterRevive(state.enemies, exits);
+      for (let i = 0; i < cleared.length; i++) {
+        spawnParticles(cleared[i].x, cleared[i].y, '#4ade80', 10, 2.4);
+      }
+      for (let i = 0; i < exits.length; i++) {
+        state.effects.push({
+          type: 'ring',
+          x: exits[i].c + 0.5,
+          y: exits[i].r + 0.5,
+          maxRadius: 4.5,
+          color: '#4ade80',
+          life: 0.48,
+          maxLife: 0.48,
+        });
+      }
+      state.enemies = kept;
       pendingSpawns = null;
-      state.spawnQueue = [];
-      state.spawnTimer = 0;
-      classicSpawnCounter = 0;
-      state.projectiles = [];
       state.overclockTimer = 0;
       state.aegisShieldTimer = 0;
       state.aegisShieldCharges = 0;
@@ -3086,7 +3126,8 @@ export function bootGame(): void {
       for (let i = 0; i < state.towers.length; i++) {
         state.towers[i].stunTimer = 0;
       }
-      state.phase = 'BUILD_READY';
+      state.phase =
+        state.enemies.length > 0 || state.spawnQueue.length > 0 ? 'WAVE_COMBAT' : 'BUILD_READY';
       state.autoWaveTimer = 0;
       state.autoWaveCancelled = true;
       setScreen('playing');
@@ -3101,6 +3142,28 @@ export function bootGame(): void {
       haptic('success');
       audio.sfxUpgrade();
       updateUI();
+    });
+  });
+
+  dom.btnVictoryDouble.addEventListener('click', () => {
+    if (!canDoubleVictoryReward(doubleRewardUsed, ads.isRewardedAvailable(), lastVictoryStars)) {
+      return;
+    }
+    const bonusStars = lastVictoryStars;
+    dom.btnVictoryDouble.disabled = true;
+    dom.btnVictoryDouble.textContent = tr('ads.doubleRewardLoading');
+    void ads.showRewardedAd('double_reward').then((res) => {
+      if (!res.rewarded) {
+        dom.btnVictoryDouble.disabled = false;
+        dom.btnVictoryDouble.textContent = tr('ads.doubleReward', { n: bonusStars });
+        return;
+      }
+      doubleRewardUsed = true;
+      progress.addAdBonusStars(bonusStars);
+      dom.btnVictoryDouble.disabled = true;
+      dom.btnVictoryDouble.textContent = tr('ads.doubleRewardClaimed', { n: bonusStars });
+      haptic('success');
+      audio.sfxUpgrade();
     });
   });
 
@@ -3635,39 +3698,60 @@ export function bootGame(): void {
     haptic('light');
   });
 
+  function exitResultsWithMidgameAd(action: () => void): void {
+    if (exitingResultScreen) return;
+    exitingResultScreen = true;
+    const completedBattles = getCompletedBattlesCount();
+    void ads
+      .showMidgameAd(completedBattles)
+      .catch(() => {})
+      .finally(() => {
+        exitingResultScreen = false;
+        action();
+      });
+  }
+
   dom.btnVictoryNext.addEventListener('click', () => {
     haptic('medium');
-    if (state.mode === 'classic') {
-      const nextMap = getNextClassicMap(state.classicSectorId);
-      if (nextMap) {
-        startClassicMap(nextMap.id);
+    exitResultsWithMidgameAd(() => {
+      if (state.mode === 'classic') {
+        const nextMap = getNextClassicMap(state.classicSectorId);
+        if (nextMap) {
+          startClassicMap(nextMap.id);
+        } else {
+          activeSectorModeTab = 'classic';
+          setScreen('sectors');
+        }
+      } else if (state.sectorId === DAILY_SECTOR_ID) {
+        startSector(DAILY_SECTOR_ID);
+      } else if (state.sectorId > 0 && state.sectorId < SECTORS.length) {
+        startSector(state.sectorId + 1);
       } else {
-        activeSectorModeTab = 'classic';
-        setScreen('sectors');
+        startSector(0);
       }
-    } else if (state.sectorId === DAILY_SECTOR_ID) {
-      startSector(DAILY_SECTOR_ID);
-    } else if (state.sectorId > 0 && state.sectorId < SECTORS.length) {
-      startSector(state.sectorId + 1);
-    } else {
-      startSector(0);
-    }
+    });
   });
 
   dom.btnVictorySectors.addEventListener('click', () => {
-    setScreen('sectors');
     haptic('light');
+    exitResultsWithMidgameAd(() => {
+      setScreen('sectors');
+    });
   });
 
   dom.btnGameOverRetry.addEventListener('click', () => {
     haptic('medium');
-    if (state.mode === 'classic') startClassicMap(state.classicSectorId);
-    else startSector(state.sectorId);
+    exitResultsWithMidgameAd(() => {
+      if (state.mode === 'classic') startClassicMap(state.classicSectorId);
+      else startSector(state.sectorId);
+    });
   });
 
   dom.btnGameOverSectors.addEventListener('click', () => {
-    setScreen('sectors');
     haptic('light');
+    exitResultsWithMidgameAd(() => {
+      setScreen('sectors');
+    });
   });
 
   window.addEventListener('keydown', (e) => {
@@ -3985,13 +4069,16 @@ export function bootGame(): void {
     renderRecipesDrawer(dom, state);
     if (state.screen === 'victory') {
       const sec = getActiveSectorConfig();
+      const vicStars = lastVictoryStars || calculateStars(state.lives, state.maxLives);
       updateVictoryModalUI(
         dom,
         sec,
-        calculateStars(state.lives, state.maxLives),
+        vicStars,
         state.lives,
         state.kills,
-        state
+        state,
+        canDoubleVictoryReward(doubleRewardUsed, ads.isRewardedAvailable(), vicStars),
+        doubleRewardUsed
       );
     } else if (state.screen === 'gameover') {
       updateGameOverModalUI(

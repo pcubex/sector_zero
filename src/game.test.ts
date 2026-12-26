@@ -113,11 +113,17 @@ import {
   resolveMusicTrackUrl,
 } from './game/audio.ts';
 import {
+  MIDGAME_AD_COOLDOWN_MS,
   REVIVE_LIVES_RESTORED,
+  canDoubleVictoryReward,
   canRerollDirectives,
+  canShowMidgameAd,
   canUseRevive,
+  computeReviveLives,
   createAdsController,
   detectAdPlatform,
+  filterEnemiesAfterRevive,
+  isCrazyGamesSdkActive,
   isDebugAdsAllowed,
   rerollDirectiveChoices,
   type AdsWindowLike,
@@ -139,8 +145,11 @@ import {
 } from './game/abilities.ts';
 import {
   CLOUD_VALUE_LIMIT,
+  createCrazyGamesCloudStorage,
   createProgressStore,
   deserializeMissionEnvelope,
+  getCompletedBattlesCount,
+  incrementCompletedBattlesCount,
   loadAbilityLoadout,
   loadAutoWavePref,
   loadCampaignData,
@@ -153,6 +162,7 @@ import {
   mergeCampaignData,
   reconcileSavedMission,
   resetAllProgress,
+  resolveCloudStorage,
   saveAbilityLoadout,
   saveAutoWavePref,
   saveCampaignStar,
@@ -3602,6 +3612,223 @@ test('Sprint 8: First-encounter threat banner selection and seenThreats persiste
   assert.equal(mem.getItem(SEEN_THREATS_KEY), null);
   assert.equal(loadSeenThreats(mem).size, 0);
 });
+
+test('Sprint 9A: CrazyGames SDK v3 env gating, midgame 4-min cooldown, newcomer gate, and adError audio restore', async () => {
+  // Disabled or local CrazyGames SDK environment falls back cleanly to no-op
+  assert.equal(
+    isCrazyGamesSdkActive({ CrazyGames: { SDK: { environment: 'disabled' } } }),
+    false
+  );
+  assert.equal(
+    isCrazyGamesSdkActive({ CrazyGames: { SDK: { environment: 'local' } } }),
+    false
+  );
+  assert.equal(
+    isCrazyGamesSdkActive({ CrazyGames: { SDK: { environment: 'crazygames' } } }),
+    true
+  );
+  assert.equal(
+    detectAdPlatform({
+      windowObj: {
+        location: { hostname: 'itch.io', search: '' },
+        CrazyGames: { SDK: { environment: 'disabled', ad: { requestAd: () => {} } } },
+      },
+    }),
+    'none'
+  );
+
+  // Failed SDK init degrades gracefully to unavailable
+  const failingWin: AdsWindowLike = {
+    CrazyGames: {
+      SDK: {
+        environment: 'crazygames',
+        init: () => Promise.reject(new Error('offline')),
+        ad: { requestAd: () => {} },
+      },
+    },
+  };
+  const failingAds = createAdsController({ windowObj: failingWin });
+  const failRes = await failingAds.showRewardedAd('revive');
+  assert.equal(failRes.rewarded, false);
+  assert.equal(failingAds.isRewardedAvailable(), false);
+  assert.equal(failingAds.isMidgameAvailable(), false);
+
+  // Midgame ad: never after newcomer's 1st battle, enforced 4-minute hard cooldown
+  let nowMs = 1_000_000;
+  let shouldErrorNext = false;
+  const log: string[] = [];
+  const cgWin: AdsWindowLike = {
+    CrazyGames: {
+      SDK: {
+        environment: 'crazygames',
+        init: () => Promise.resolve(),
+        ad: {
+          requestAd: (type, cb) => {
+            log.push(`req:${type}`);
+            cb?.adStarted?.();
+            if (shouldErrorNext) {
+              cb?.adError?.('no_fill');
+            } else {
+              cb?.adFinished?.();
+            }
+          },
+        },
+        game: {
+          gameplayStart: () => log.push('start'),
+          gameplayStop: () => log.push('stop'),
+          happytime: () => log.push('happy'),
+        },
+      },
+    },
+  };
+  const ads = createAdsController({
+    windowObj: cgWin,
+    now: () => nowMs,
+    onAdStart: (p) => log.push(`mute:${p}`),
+    onAdEnd: (p, r) => log.push(`unmute:${p}:${r.rewarded}`),
+  });
+
+  assert.equal(
+    canShowMidgameAd({ available: true, completedBattles: 1, nowMs, lastMidgameAtMs: null }),
+    false
+  );
+  assert.equal(
+    canShowMidgameAd({ available: true, completedBattles: 2, nowMs, lastMidgameAtMs: null }),
+    true
+  );
+
+  // Battle #1: newcomer gate blocks midgame ad completely
+  const r1 = await ads.showMidgameAd(1);
+  assert.equal(r1.rewarded, false);
+  assert.deepEqual(log, []);
+
+  // Battle #2: midgame ad fires and records cooldown timestamp
+  const r2 = await ads.showMidgameAd(2);
+  assert.equal(r2.rewarded, true);
+  assert.deepEqual(log, ['mute:midgame', 'req:midgame', 'unmute:midgame:true']);
+
+  // 3 minutes later: still inside 4-minute hard cooldown
+  nowMs += MIDGAME_AD_COOLDOWN_MS - 60_000;
+  const r3 = await ads.showMidgameAd(3);
+  assert.equal(r3.rewarded, false);
+
+  // At 4 minutes: eligible again, and adError still restores audio via onAdEnd
+  nowMs += 60_000;
+  shouldErrorNext = true;
+  log.length = 0;
+  const r4 = await ads.showMidgameAd(4);
+  assert.equal(r4.rewarded, false);
+  assert.equal(r4.error, 'no_fill');
+  assert.deepEqual(log, ['mute:midgame', 'req:midgame', 'unmute:midgame:false']);
+});
+
+test('Sprint 9A: Revive restores 50% base lives, clears enemies near exit, and x2 Lab reward persists & merges', () => {
+  assert.equal(computeReviveLives(20), 10);
+  assert.equal(computeReviveLives(15), 8);
+  assert.equal(computeReviveLives(1), 1);
+
+  const enemies = [
+    { id: 'near', x: EXIT.c + 0.5 - 2, y: EXIT.r + 0.5 },
+    { id: 'edge', x: EXIT.c + 0.5 - 5, y: EXIT.r + 0.5 },
+    { id: 'far', x: 2.5, y: 2.5 },
+  ];
+  const { kept, cleared } = filterEnemiesAfterRevive(enemies, [EXIT], 5);
+  assert.deepEqual(
+    cleared.map((e) => e.id),
+    ['near', 'edge']
+  );
+  assert.deepEqual(
+    kept.map((e) => e.id),
+    ['far']
+  );
+
+  assert.equal(canDoubleVictoryReward(false, true, 3), true);
+  assert.equal(canDoubleVictoryReward(true, true, 3), false);
+  assert.equal(canDoubleVictoryReward(false, false, 3), false);
+  assert.equal(canDoubleVictoryReward(false, true, 0), false);
+
+  // Completed battles counter persists in storage
+  const mem = createMemStorage();
+  assert.equal(getCompletedBattlesCount(mem), 0);
+  assert.equal(incrementCompletedBattlesCount(mem), 1);
+  assert.equal(incrementCompletedBattlesCount(mem), 2);
+  assert.equal(getCompletedBattlesCount(mem), 2);
+
+  // x2 Lab reward adds adBonusStars to Command Lab budget & union-merges in cloud
+  const store = createProgressStore({ storage: mem, now: () => 5000 });
+  store.saveStar(1, 2);
+  const afterDouble = store.addAdBonusStars(2);
+  assert.equal(afterDouble.adBonusStars, 2);
+  assert.equal(getAvailableStars(afterDouble), 4);
+  assert.equal(loadCampaignData(mem).adBonusStars, 2);
+
+  const merged = mergeCampaignData(
+    { stars: { 1: 2 }, endlessBest: 1, adBonusStars: 2, updatedAt: 5000 },
+    { stars: { 1: 2 }, endlessBest: 1, adBonusStars: 5, updatedAt: 4000 }
+  );
+  assert.equal(merged.merged.adBonusStars, 5);
+  assert.equal(merged.writeToLocal, true);
+});
+
+test('Sprint 9A: CrazyGames Data cloud storage takes priority over Telegram CloudStorage and localStorage fallback', async () => {
+  const cgDataMap = new Map<string, string>();
+  const cgWin: AdsWindowLike = {
+    CrazyGames: {
+      SDK: {
+        environment: 'crazygames',
+        init: () => Promise.resolve(),
+        data: {
+          getItem: (k) => cgDataMap.get(k) ?? null,
+          setItem: (k, v) => {
+            cgDataMap.set(k, v);
+          },
+          removeItem: (k) => {
+            cgDataMap.delete(k);
+          },
+        },
+      },
+    },
+  };
+  const tgCloud: CloudStorageLike = {
+    getItems: async () => ({}),
+    setItem: async () => true,
+    removeItems: async () => true,
+  };
+
+  // Priority: CrazyGames Data > Telegram CloudStorage > null (localStorage fallback)
+  const resolvedCg = resolveCloudStorage({ windowObj: cgWin, telegramCloud: tgCloud });
+  assert.ok(resolvedCg !== null && resolvedCg !== tgCloud);
+
+  const disabledWin: AdsWindowLike = {
+    CrazyGames: {
+      SDK: {
+        environment: 'disabled',
+        data: { getItem: () => null, setItem: () => {} },
+      },
+    },
+  };
+  assert.equal(createCrazyGamesCloudStorage(disabledWin), null);
+  assert.equal(resolveCloudStorage({ windowObj: disabledWin, telegramCloud: tgCloud }), tgCloud);
+  assert.equal(resolveCloudStorage({ windowObj: disabledWin, telegramCloud: null }), null);
+
+  // Full ProgressStore round-trip with CrazyGames Data module
+  const localMem = createMemStorage();
+  const storeA = createProgressStore({ storage: localMem, cloud: resolvedCg, now: () => 10_000 });
+  storeA.saveStar(1, 3);
+  storeA.addAdBonusStars(3);
+  await storeA.flushPending();
+  assert.ok(cgDataMap.has(CAMPAIGN_KEY));
+
+  // Hydrate fresh device from CrazyGames Data cloud
+  const freshMem = createMemStorage();
+  const storeB = createProgressStore({ storage: freshMem, cloud: resolvedCg, now: () => 12_000 });
+  const syncRes = await storeB.syncFromCloud();
+  assert.equal(syncRes.campaignChanged, true);
+  const loaded = storeB.loadCampaign();
+  assert.equal(loaded.stars[1], 3);
+  assert.equal(loaded.adBonusStars, 3);
+});
+
 
 
 

@@ -47,7 +47,7 @@ import {
   getNextClassicMap,
   getUniqueClassicPortals,
 } from './classic.ts';
-import { REVIVE_LIVES_RESTORED } from './ads.ts';
+import { computeReviveLives } from './ads.ts';
 import {
   CONTRACT_CATEGORIES,
   CONTRACT_DEFS,
@@ -70,6 +70,7 @@ import {
   MAX_CONTRACT_BONUS_STARS,
   canUpgradeLabPerk,
   computeLabBonuses,
+  getAdBonusStars,
   getAvailableStars,
   getClassicStarsTotal,
   getContractBonusStars,
@@ -287,6 +288,7 @@ export interface GameDOM {
   vicFusions: HTMLElement;
   vicEarly: HTMLElement;
   vicDamage: HTMLElement;
+  btnVictoryDouble: HTMLButtonElement;
   btnVictoryNext: HTMLButtonElement;
   btnVictoryShare: HTMLButtonElement;
   btnVictorySectors: HTMLButtonElement;
@@ -508,6 +510,7 @@ export function queryGameDOM(): GameDOM {
     vicFusions: byId('vic-fusions'),
     vicEarly: byId('vic-early'),
     vicDamage: byId('vic-damage'),
+    btnVictoryDouble: byId<HTMLButtonElement>('btn-victory-double'),
     btnVictoryNext: byId<HTMLButtonElement>('btn-victory-next'),
     btnVictoryShare: byId<HTMLButtonElement>('btn-victory-share'),
     btnVictorySectors: byId<HTMLButtonElement>('btn-victory-sectors'),
@@ -1636,12 +1639,12 @@ function formatLabPerkValue(perkId: LabPerkId, level: number): string {
 export function renderLabModal(dom: GameDOM, campaign: CampaignData): void {
   const free = getAvailableStars(campaign);
   const spent = getSpentStars(campaign.lab);
-  const contractBonus = getContractBonusStars(campaign.contracts);
+  const bonusTotal = getContractBonusStars(campaign.contracts) + getAdBonusStars(campaign.adBonusStars);
   dom.labStarsFree.textContent = t('lab.free', { n: free });
   dom.labStarsSpent.textContent = t('lab.spent', { n: spent });
-  if (contractBonus > 0) {
+  if (bonusTotal > 0) {
     dom.labStarsBonus.style.display = 'inline-flex';
-    dom.labStarsBonus.textContent = t('lab.contractBonus', { n: contractBonus });
+    dom.labStarsBonus.textContent = t('lab.contractBonus', { n: bonusTotal });
   } else {
     dom.labStarsBonus.style.display = 'none';
   }
@@ -1841,7 +1844,9 @@ export function updateVictoryModalUI(
   stars: number,
   lives: number,
   kills: number,
-  state: GameState
+  state: GameState,
+  canDoubleReward = false,
+  doubleRewardClaimed = false
 ): void {
   let starStr = '';
   for (let i = 1; i <= 3; i++) {
@@ -1855,6 +1860,12 @@ export function updateVictoryModalUI(
   dom.vicWaves.textContent = String(sec.totalWaves);
   dom.btnVictoryShare.textContent = t('btn.share');
   dom.btnVictoryShare.classList.remove('copied');
+  const showDoubleBtn = canDoubleReward || doubleRewardClaimed;
+  dom.btnVictoryDouble.style.display = showDoubleBtn ? 'inline-flex' : 'none';
+  dom.btnVictoryDouble.disabled = !canDoubleReward || doubleRewardClaimed;
+  dom.btnVictoryDouble.textContent = doubleRewardClaimed
+    ? t('ads.doubleRewardClaimed', { n: stars })
+    : t('ads.doubleReward', { n: stars });
   renderRunSummary(
     dom.vicMvpIcon,
     dom.vicMvpName,
@@ -1898,7 +1909,7 @@ export function updateGameOverModalUI(
   dom.btnGameOverShare.classList.remove('copied');
   dom.btnGameOverRevive.style.display = canRevive ? 'inline-flex' : 'none';
   dom.btnGameOverRevive.disabled = !canRevive;
-  dom.btnGameOverRevive.textContent = t('ads.revive', { n: REVIVE_LIVES_RESTORED });
+  dom.btnGameOverRevive.textContent = t('ads.revive', { n: computeReviveLives(state.maxLives) });
   renderRunSummary(
     dom.goMvpIcon,
     dom.goMvpName,

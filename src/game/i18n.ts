@@ -621,6 +621,9 @@ const en = {
   'ads.reviveLoading': 'LOADING AD...',
   'ads.reroll': '↻ REROLL DIRECTIVES',
   'ads.rerollLoading': 'LOADING AD...',
+  'ads.doubleReward': '▶ 2× LAB REWARD (+{n} ★)',
+  'ads.doubleRewardLoading': 'LOADING AD...',
+  'ads.doubleRewardClaimed': '✓ LAB REWARD DOUBLED (+{n} ★)',
   'float.revive': 'BASE RESTORED +{n} ❤',
 
   // ---- sprint 5: classic TD mode
@@ -1315,6 +1318,9 @@ const uk: Record<TKey, string> & Record<string, string> = {
   'ads.reviveLoading': 'ЗАВАНТАЖЕННЯ...',
   'ads.reroll': '↻ ОНОВИТИ ДИРЕКТИВИ',
   'ads.rerollLoading': 'ЗАВАНТАЖЕННЯ...',
+  'ads.doubleReward': '▶ 2× НАГОРОДА ЛАБ (+{n} ★)',
+  'ads.doubleRewardLoading': 'ЗАВАНТАЖЕННЯ...',
+  'ads.doubleRewardClaimed': '✓ НАГОРОДУ ПОДВОЄНО (+{n} ★)',
   'float.revive': 'БАЗУ ВІДНОВЛЕНО +{n} ❤',
 
   'mode.aria': 'Режим гри',

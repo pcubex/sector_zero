@@ -520,6 +520,7 @@ export interface CampaignData {
   difficultyClears?: Record<number, HardClearTier>;
   classicStars?: Record<number, number>;
   classicHardClears?: Record<number, HardClearTier>;
+  adBonusStars?: number;
 }
 
 export interface CanvasLayout {

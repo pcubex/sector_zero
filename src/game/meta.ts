@@ -124,12 +124,20 @@ export function getContractBonusStars(contracts?: readonly ContractId[]): number
   return Math.min(MAX_CONTRACT_BONUS_STARS, Math.floor(count / CONTRACTS_PER_BONUS_STAR));
 }
 
+export const MAX_AD_BONUS_STARS = 99;
+
+export function getAdBonusStars(raw: unknown): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return 0;
+  return Math.min(MAX_AD_BONUS_STARS, Math.floor(raw));
+}
+
 export function getTotalLabStarBudget(
-  campaign: Pick<CampaignData, 'stars' | 'classicStars' | 'contracts'>
+  campaign: Pick<CampaignData, 'stars' | 'classicStars' | 'contracts' | 'adBonusStars'>
 ): number {
   return (
     getEarnedStarsTotal(campaign.stars, campaign.classicStars) +
-    getContractBonusStars(campaign.contracts)
+    getContractBonusStars(campaign.contracts) +
+    getAdBonusStars(campaign.adBonusStars)
   );
 }
 
@@ -227,6 +235,9 @@ export function upgradeLabPerk(
     ...(campaign.classicHardClears && Object.keys(campaign.classicHardClears).length > 0
       ? { classicHardClears: { ...campaign.classicHardClears } }
       : {}),
+    ...(getAdBonusStars(campaign.adBonusStars) > 0
+      ? { adBonusStars: getAdBonusStars(campaign.adBonusStars) }
+      : {}),
   };
   return result;
 }
@@ -250,6 +261,9 @@ export function respecLab(campaign: CampaignData, nowMs = Date.now()): CampaignD
       : {}),
     ...(campaign.classicHardClears && Object.keys(campaign.classicHardClears).length > 0
       ? { classicHardClears: { ...campaign.classicHardClears } }
+      : {}),
+    ...(getAdBonusStars(campaign.adBonusStars) > 0
+      ? { adBonusStars: getAdBonusStars(campaign.adBonusStars) }
       : {}),
   };
 }
