@@ -49,6 +49,7 @@ import {
   POWER_NODE_RATE_MUL,
   TARGET_PRIORITIES,
   getAdjacencyBuffs,
+  getEffectiveTotalWaves,
   getHpScale,
   getMissionSectorConfig,
   getMvpTower,
@@ -567,7 +568,8 @@ export function bootGame(): void {
       return;
     }
     const sec = getActiveSectorConfig();
-    const isBoss = sec.id !== 0 ? state.wave === sec.totalWaves : state.wave % 5 === 0;
+    const totalWaves = getEffectiveTotalWaves(sec, state.difficulty);
+    const isBoss = sec.id !== 0 ? state.wave === totalWaves : state.wave % 5 === 0;
     if (state.phase === 'WAVE_COMBAT' && isBoss) {
       audio.setMusicMode('boss', 0);
     } else {
@@ -677,14 +679,15 @@ export function bootGame(): void {
     const mvp = getMvpTower(state.towers);
     const stars = victory ? calculateStars(state.lives, state.maxLives) : 0;
     const pathLen = Math.max(0, state.currentPath.length - 1);
+    const totalWaves = getEffectiveTotalWaves(sec, state.difficulty);
     const text = formatShareResultText({
       mode: state.mode,
       sectorId: state.mode === 'classic' ? state.classicSectorId : state.sectorId,
       dailyDate: state.dailyDate,
       victory,
       stars,
-      wave: victory && (state.mode === 'classic' || sec.id !== 0) ? sec.totalWaves : state.wave,
-      totalWaves: sec.totalWaves,
+      wave: victory && (state.mode === 'classic' || sec.id !== 0) ? totalWaves : state.wave,
+      totalWaves,
       pathLen,
       mvpType: mvp?.type ?? null,
     });
@@ -1680,6 +1683,7 @@ export function bootGame(): void {
     const sec = getActiveSectorConfig();
     const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
     const aliveEnemies = state.enemies.filter((e) => !e.dead).length;
+    const totalWaves = getEffectiveTotalWaves(sec, state.difficulty);
     if (
       !canCallWaveEarly({
         phase: state.phase,
@@ -1687,7 +1691,7 @@ export function bootGame(): void {
         aliveEnemies,
         wave: state.wave,
         sectorId: effectiveId,
-        totalWaves: sec.totalWaves,
+        totalWaves,
         pendingDirectivesCount: state.pendingDirectives.length,
         takenDirectives: state.directives,
       })
@@ -1704,8 +1708,8 @@ export function bootGame(): void {
       ...buildWaveQueue(state.wave, effectiveId, state.difficulty, state.mode, state.dailyDate)
     );
     if (state.spawnTimer <= 0) state.spawnTimer = 0.25;
-    const isBoss = sec.id !== 0 ? state.wave === sec.totalWaves : state.wave % 5 === 0;
-    const isAir = isAirWave(state.wave, effectiveId, state.mode);
+    const isBoss = sec.id !== 0 ? state.wave === totalWaves : state.wave % 5 === 0;
+    const isAir = isAirWave(state.wave, effectiveId, state.mode, state.difficulty);
     const portal = getPrimaryPortalPoint();
     spawnFloatingText(portal.c + 0.5, portal.r + 0.6, tr('float.earlyWave', { n: bonus }), '#fbbf24');
     haptic(isBoss ? 'warning' : 'medium');
@@ -1731,8 +1735,9 @@ export function bootGame(): void {
     state.spawnQueue = buildWaveQueue(state.wave, effectiveId, state.difficulty, state.mode, state.dailyDate);
     state.spawnTimer = 0.25;
     const sec = getActiveSectorConfig();
-    const isBoss = sec.id !== 0 ? state.wave === sec.totalWaves : state.wave % 5 === 0;
-    const isAir = isAirWave(state.wave, effectiveId, state.mode);
+    const totalWaves = getEffectiveTotalWaves(sec, state.difficulty);
+    const isBoss = sec.id !== 0 ? state.wave === totalWaves : state.wave % 5 === 0;
+    const isAir = isAirWave(state.wave, effectiveId, state.mode, state.difficulty);
     haptic(isBoss ? 'warning' : 'medium');
     audio.sfxWaveStart(isAir, isBoss);
     syncMusicForState();
@@ -2445,7 +2450,7 @@ export function bootGame(): void {
     const stars = calculateStars(state.lives, state.maxLives);
     const pathLen = Math.max(0, state.currentPath.length - 1);
     if (state.mode === 'classic') {
-      progress.saveClassicStar(sec.id, stars);
+      progress.saveClassicStar(sec.id, stars, state.difficulty);
       if (state.difficulty !== 'normal') {
         progress.saveClassicHardClear(sec.id, state.difficulty);
       }
@@ -2457,7 +2462,7 @@ export function bootGame(): void {
         pathLen,
       });
     } else if (sec.id > 0) {
-      progress.saveStar(sec.id, stars);
+      progress.saveStar(sec.id, stars, state.difficulty);
       if (state.difficulty !== 'normal') {
         progress.saveDifficultyClear(sec.id, state.difficulty);
       }
@@ -2917,7 +2922,8 @@ export function bootGame(): void {
     if (state.spawnQueue.length === 0 && state.enemies.length === 0) {
       const sec = getActiveSectorConfig();
       const isClassic = state.mode === 'classic';
-      if ((isClassic || sec.id !== 0) && state.wave >= sec.totalWaves) {
+      const totalWaves = getEffectiveTotalWaves(sec, state.difficulty);
+      if ((isClassic || sec.id !== 0) && state.wave >= totalWaves) {
         triggerVictory();
         return;
       }
@@ -2961,7 +2967,7 @@ export function bootGame(): void {
         state.towers[i].recoil = 0;
         state.towers[i].stunTimer = 0;
       }
-      if (shouldOfferDirective(clearedWave, sec.id, sec.totalWaves, state.directives)) {
+      if (shouldOfferDirective(clearedWave, sec.id, totalWaves, state.directives)) {
         const isDaily = !isClassic && sec.id === DAILY_SECTOR_ID;
         const dailyDate = state.dailyDate ?? getUtcDateString();
         const dirRng = isDaily ? getDailyDirectiveRng(dailyDate, clearedWave) : undefined;
@@ -3727,7 +3733,7 @@ export function bootGame(): void {
       e.target instanceof Element ? e.target.closest('[data-classic-map]') : null;
     if (classicCard) {
       const mapId = parseInt(classicCard.getAttribute('data-classic-map') || '1', 10);
-      const lock = getClassicMapLockStatus(mapId, campaign, unlockAll);
+      const lock = getClassicMapLockStatus(mapId, campaign, unlockAll, selectedDifficulty);
       if (!lock.unlocked) {
         sectorLockHint = tr('lock.cardHint', { cond: formatLevelLockCondition(lock) });
         difficultyLockHint = '';
@@ -3745,7 +3751,7 @@ export function bootGame(): void {
     const card = e.target instanceof Element ? e.target.closest('[data-sector]') : null;
     if (!card) return;
     const id = parseInt(card.getAttribute('data-sector') || '1', 10);
-    const lock = getMazeSectorLockStatus(id, campaign, unlockAll);
+    const lock = getMazeSectorLockStatus(id, campaign, unlockAll, selectedDifficulty);
     if (!lock.unlocked) {
       sectorLockHint = tr('lock.cardHint', { cond: formatLevelLockCondition(lock) });
       difficultyLockHint = '';
@@ -4269,7 +4275,7 @@ export function bootGame(): void {
           aliveEnemies,
           wave: state.wave,
           sectorId: effectiveId,
-          totalWaves: sec.totalWaves,
+          totalWaves: getEffectiveTotalWaves(sec, state.difficulty),
           pendingDirectivesCount: state.pendingDirectives.length,
           takenDirectives: state.directives,
         }),

@@ -252,6 +252,8 @@ import {
   getClassicTowerCost,
   getClassicWavePortalPreviews,
   getDifficultyConfig,
+  getEffectiveTotalWaves,
+  getEffectiveWavesBeforeBoss,
   getFeaturedElite,
   getMvpTower,
   getNextUnclearedLevel,
@@ -285,9 +287,14 @@ import {
   shouldOfferDirective,
 } from './game/directives.ts';
 import {
+  DIFFICULTY_LAB_MULTIPLIERS,
   LAB_PERK_IDS,
   computeLabBonuses,
   getAvailableStars,
+  getDifficultyLabMultiplier,
+  getLabPointsFromDifficultyStars,
+  getMapStars,
+  getModeStarsTotalForDifficulty,
   getContractBonusStars,
   getEarnedStarsTotal,
   getEffectiveEmpCooldown,
@@ -681,7 +688,11 @@ test('storage module handles campaign stars, endless best, mission priority, leg
   legacyMem.setItem(LEGACY_CAMPAIGN_KEY, JSON.stringify({ stars: { 1: 3 }, endlessBest: 12 }));
   legacyMem.setItem(LEGACY_MISSION_SAVE_KEY, JSON.stringify(sampleMission));
   const migratedCampaign = loadCampaignData(legacyMem);
-  assert.deepEqual(migratedCampaign, { stars: { 1: 3 }, endlessBest: 12 });
+  assert.deepEqual(migratedCampaign, {
+    stars: { 1: 3 },
+    starsByDifficulty: { normal: { 1: 3 } },
+    endlessBest: 12,
+  });
   assert.equal(legacyMem.getItem(LEGACY_CAMPAIGN_KEY), null);
   assert.ok(legacyMem.getItem(CAMPAIGN_KEY));
 
@@ -3142,25 +3153,15 @@ test('Sprint 7: Classic C1–C15 helpers, active portal previews, progression lo
   assert.ok(w20Previews.some((p) => p.hasBoss), 'Boss wave must mark portal with hasBoss');
   assert.ok(w20Previews.some((p) => p.hasAir), 'Boss wave must mark portal with hasAir');
 
-  // Progression lock thresholds (difficulty)
-  assert.deepEqual(DIFFICULTY_UNLOCK_STARS, { normal: 0, hard: 9, insane: 21 });
+  // Progression lock thresholds (difficulty tabs unlocked globally; gating is per-map in Sprint 12)
+  assert.deepEqual(DIFFICULTY_UNLOCK_STARS, { normal: 0, hard: 0, insane: 0 });
   const emptyCamp: CampaignData = { stars: {}, classicStars: {}, endlessBest: 1 };
   assert.equal(getDifficultyLockStatus('normal', emptyCamp).unlocked, true);
-  const hardLocked = getDifficultyLockStatus('hard', emptyCamp);
-  assert.equal(hardLocked.unlocked, false);
-  assert.equal(hardLocked.requiredStars, 9);
-  assert.equal(hardLocked.missingStars, 9);
-  assert.equal(resolveUnlockedDifficulty('insane', emptyCamp, false), 'normal');
-
-  const camp8: CampaignData = { stars: { 1: 3, 2: 3 }, classicStars: { 1: 2 }, endlessBest: 1 };
-  assert.equal(getDifficultyLockStatus('hard', camp8).missingStars, 1);
-  const camp9: CampaignData = { stars: { 1: 3, 2: 3 }, classicStars: { 1: 3 }, endlessBest: 1 };
-  assert.equal(getDifficultyLockStatus('hard', camp9).unlocked, true);
-  assert.equal(getDifficultyLockStatus('insane', camp9).unlocked, false);
-  assert.equal(getDifficultyLockStatus('insane', camp9).missingStars, 12);
-  assert.equal(resolveUnlockedDifficulty('hard', camp9, false), 'hard');
-  assert.equal(resolveUnlockedDifficulty('insane', camp9, false), 'normal');
-  assert.equal(resolveUnlockedDifficulty('insane', camp9, true), 'insane');
+  assert.equal(getDifficultyLockStatus('hard', emptyCamp).unlocked, true);
+  assert.equal(getDifficultyLockStatus('insane', emptyCamp).unlocked, true);
+  assert.equal(resolveUnlockedDifficulty('hard', emptyCamp, false), 'hard');
+  assert.equal(resolveUnlockedDifficulty('insane', emptyCamp, false), 'insane');
+  assert.equal(resolveUnlockedDifficulty('insane', emptyCamp, true), 'insane');
 
   // Classic & Maze sequential + star-bypass + legacy preservation locks
   assert.equal(getClassicMapLockStatus(1, emptyCamp).unlocked, true); // C1
@@ -4385,6 +4386,289 @@ test('Sprint 11: Audio controller works headless without AudioContext, throttles
     });
   }
 });
+
+test('Sprint 12: Legacy migration into normal, independent per-difficulty stars, CloudStorage merge & budget', () => {
+  // 1. Automatic safe migration of legacy save into normal without losing progress
+  const mem = createMemStorage();
+  mem.setItem(
+    CAMPAIGN_KEY,
+    JSON.stringify({
+      stars: { 1: 3, 2: 2, 5: 1 },
+      classicStars: { 1: 3, 6: 2 },
+      endlessBest: 15,
+    })
+  );
+  const migrated = loadCampaignData(mem);
+  assert.deepEqual(migrated.stars, { 1: 3, 2: 2, 5: 1 });
+  assert.deepEqual(migrated.starsByDifficulty?.normal, { 1: 3, 2: 2, 5: 1 });
+  assert.equal(migrated.starsByDifficulty?.hard, undefined);
+  assert.equal(migrated.starsByDifficulty?.insane, undefined);
+  assert.deepEqual(migrated.classicStars, { 1: 3, 6: 2 });
+  assert.deepEqual(migrated.classicStarsByDifficulty?.normal, { 1: 3, 6: 2 });
+  assert.equal(getMapStars(migrated, 'maze', 1, 'normal'), 3);
+  assert.equal(getMapStars(migrated, 'maze', 1, 'hard'), 0);
+  assert.equal(getModeStarsTotalForDifficulty(migrated, 'maze', 'normal'), 6);
+  assert.equal(getModeStarsTotalForDifficulty(migrated, 'maze', 'hard'), 0);
+  assert.equal(getModeStarsTotalForDifficulty(migrated, 'classic', 'normal'), 5);
+
+  // 2. Independent recording of stars for normal / hard / insane in ProgressStore
+  const store = createProgressStore({ storage: mem });
+  store.saveStar(1, 2, 'hard');
+  store.saveStar(1, 3, 'insane');
+  store.saveStar(1, 1, 'hard'); // lower star must not overwrite higher star
+  store.saveClassicStar(1, 1, 'hard');
+  store.saveClassicStar(1, 3, 'insane');
+  store.saveClassicStar(2, 2, 'normal');
+
+  const updated = store.loadCampaign();
+  assert.equal(getMapStars(updated, 'maze', 1, 'normal'), 3);
+  assert.equal(getMapStars(updated, 'maze', 1, 'hard'), 2);
+  assert.equal(getMapStars(updated, 'maze', 1, 'insane'), 3);
+  assert.equal(getModeStarsTotalForDifficulty(updated, 'maze', 'normal'), 6);
+  assert.equal(getModeStarsTotalForDifficulty(updated, 'maze', 'hard'), 2);
+  assert.equal(getModeStarsTotalForDifficulty(updated, 'maze', 'insane'), 3);
+
+  assert.equal(getMapStars(updated, 'classic', 1, 'normal'), 3);
+  assert.equal(getMapStars(updated, 'classic', 1, 'hard'), 1);
+  assert.equal(getMapStars(updated, 'classic', 1, 'insane'), 3);
+  assert.equal(getModeStarsTotalForDifficulty(updated, 'classic', 'normal'), 7);
+  assert.equal(getModeStarsTotalForDifficulty(updated, 'classic', 'hard'), 1);
+  assert.equal(getModeStarsTotalForDifficulty(updated, 'classic', 'insane'), 3);
+
+  // 3. Union-max merge across devices preserves per-difficulty stars independently
+  const localCamp: CampaignData = {
+    stars: { 1: 3 },
+    starsByDifficulty: { normal: { 1: 3 }, hard: { 1: 2 } },
+    classicStars: { 1: 2 },
+    classicStarsByDifficulty: { normal: { 1: 2 }, hard: { 1: 3 } },
+    endlessBest: 1,
+    updatedAt: 1000,
+  };
+  const cloudCamp: CampaignData = {
+    stars: { 1: 2, 2: 3 },
+    starsByDifficulty: { normal: { 1: 2, 2: 3 }, hard: { 1: 3 }, insane: { 1: 1 } },
+    classicStars: { 1: 3 },
+    classicStarsByDifficulty: { normal: { 1: 3 }, insane: { 1: 2 } },
+    endlessBest: 1,
+    updatedAt: 2000,
+  };
+  const merged = mergeCampaignData(localCamp, cloudCamp);
+  assert.deepEqual(merged.merged.starsByDifficulty, {
+    normal: { 1: 3, 2: 3 },
+    hard: { 1: 3 },
+    insane: { 1: 1 },
+  });
+  assert.deepEqual(merged.merged.classicStarsByDifficulty, {
+    normal: { 1: 3 },
+    hard: { 1: 3 },
+    insane: { 1: 2 },
+  });
+  assert.equal(merged.writeToLocal, true);
+  assert.equal(merged.pushToCloud, true);
+
+  // 4. Full 15x3 Maze + 15x3 Classic campaign still fits Telegram CloudStorage <= 4096 bytes
+  const fullBucket: Record<number, number> = {};
+  for (let i = 1; i <= 15; i++) fullBucket[i] = 3;
+  const maxCampaign: CampaignData = {
+    stars: { ...fullBucket },
+    classicStars: { ...fullBucket },
+    starsByDifficulty: {
+      normal: { ...fullBucket },
+      hard: { ...fullBucket },
+      insane: { ...fullBucket },
+    },
+    classicStarsByDifficulty: {
+      normal: { ...fullBucket },
+      hard: { ...fullBucket },
+      insane: { ...fullBucket },
+    },
+    endlessBest: 50,
+    contracts: CONTRACT_IDS.slice(),
+    lab: {
+      starting_gold: 3,
+      pod_veteran: 3,
+      emp_overclock: 3,
+      salvage_ops: 3,
+      outpost_armor: 3,
+      fusion_yield: 3,
+    },
+    dailyBest: { date: '2026-12-26', wave: 12, stars: 3, pathLen: 60 },
+    updatedAt: 1700000999000,
+  };
+  const encoded = JSON.stringify(maxCampaign);
+  assert.ok(
+    encoded.length <= CLOUD_VALUE_LIMIT,
+    `Full 3-difficulty campaign exceeded ${CLOUD_VALUE_LIMIT}: ${encoded.length}`
+  );
+  assert.equal(getModeStarsTotalForDifficulty(maxCampaign, 'maze', 'hard'), 45);
+  assert.equal(getModeStarsTotalForDifficulty(maxCampaign, 'classic', 'insane'), 45);
+});
+
+test('Sprint 12: Step-by-step progression (normal -> hard -> insane) without global 21★ gate', () => {
+  const empty: CampaignData = { stars: {}, classicStars: {}, endlessBest: 1 };
+
+  // Global difficulty thresholds removed (all difficulty tabs accessible)
+  assert.deepEqual(DIFFICULTY_UNLOCK_STARS, { normal: 0, hard: 0, insane: 0 });
+  assert.equal(getDifficultyLockStatus('hard', empty).unlocked, true);
+  assert.equal(getDifficultyLockStatus('insane', empty).unlocked, true);
+
+  // Hard & Insane maps are locked until the SAME map is cleared on the previous difficulty
+  const c1HardLocked = getClassicMapLockStatus(1, empty, false, 'hard');
+  assert.equal(c1HardLocked.unlocked, false);
+  assert.equal(c1HardLocked.requiredDifficulty, 'normal');
+  assert.equal(c1HardLocked.mapCode, 'C1');
+
+  const s1HardLocked = getMazeSectorLockStatus(1, empty, false, 'hard');
+  assert.equal(s1HardLocked.unlocked, false);
+  assert.equal(s1HardLocked.requiredDifficulty, 'normal');
+  assert.equal(s1HardLocked.mapCode, 'S1');
+
+  // Clearing C1 on normal (1★) unlocks C1 on hard, NOT C2 on hard, and NOT C1 on insane
+  const afterC1Normal: CampaignData = {
+    stars: {},
+    classicStars: { 1: 1 },
+    classicStarsByDifficulty: { normal: { 1: 1 } },
+    endlessBest: 1,
+  };
+  assert.equal(getClassicMapLockStatus(1, afterC1Normal, false, 'hard').unlocked, true);
+  assert.equal(getClassicMapLockStatus(6, afterC1Normal, false, 'hard').unlocked, false);
+  const c1InsaneLocked = getClassicMapLockStatus(1, afterC1Normal, false, 'insane');
+  assert.equal(c1InsaneLocked.unlocked, false);
+  assert.equal(c1InsaneLocked.requiredDifficulty, 'hard');
+  assert.equal(c1InsaneLocked.mapCode, 'C1');
+
+  // Clearing C1 on hard (1★) immediately unlocks C1 on insane even with only 2 total stars (no 21★ gate!)
+  const afterC1Hard: CampaignData = {
+    stars: {},
+    classicStars: { 1: 1 },
+    classicStarsByDifficulty: { normal: { 1: 1 }, hard: { 1: 1 } },
+    endlessBest: 1,
+  };
+  assert.equal(getClassicMapLockStatus(1, afterC1Hard, false, 'insane').unlocked, true);
+  assert.equal(getClassicMapLockStatus(6, afterC1Hard, false, 'insane').unlocked, false);
+
+  // Same step-by-step progression for Maze S1 -> S1 hard -> S1 insane
+  const afterS1Normal: CampaignData = {
+    stars: { 1: 1 },
+    starsByDifficulty: { normal: { 1: 1 } },
+    endlessBest: 1,
+  };
+  assert.equal(getMazeSectorLockStatus(1, afterS1Normal, false, 'hard').unlocked, true);
+  assert.equal(getMazeSectorLockStatus(2, afterS1Normal, false, 'hard').unlocked, false);
+  assert.equal(getMazeSectorLockStatus(1, afterS1Normal, false, 'insane').unlocked, false);
+
+  const afterS1Hard: CampaignData = {
+    stars: { 1: 1 },
+    starsByDifficulty: { normal: { 1: 1 }, hard: { 1: 1 } },
+    endlessBest: 1,
+  };
+  assert.equal(getMazeSectorLockStatus(1, afterS1Hard, false, 'insane').unlocked, true);
+
+  // Normal unlock curve uses ONLY normal stars (hard/insane stars do not bypass normal map locks)
+  const onlyHardStars: CampaignData = {
+    stars: { 1: 2 },
+    starsByDifficulty: { normal: { 1: 2 }, hard: { 1: 3, 2: 3 }, insane: { 1: 3 } },
+    endlessBest: 1,
+  };
+  // S3 requires S2 cleared or 5 normal stars; player only has 2 normal stars -> locked on normal
+  assert.equal(getMazeSectorLockStatus(3, onlyHardStars, false, 'normal').unlocked, false);
+});
+
+test('Sprint 12: Long waves (+5 hard / +10 insane) and Command Lab multipliers (1.0x / 1.5x / 2.2x)', () => {
+  // 1. Extra waves config
+  assert.equal(getDifficultyConfig('normal').extraWaves, 0);
+  assert.equal(getDifficultyConfig('hard').extraWaves, 5);
+  assert.equal(getDifficultyConfig('insane').extraWaves, 10);
+
+  // Maze S1 (base 10 waves) -> 10 / 15 / 20
+  const s1 = SECTORS[0];
+  assert.equal(getEffectiveTotalWaves(s1, 'normal'), s1.totalWaves);
+  assert.equal(getEffectiveTotalWaves(s1, 'hard'), s1.totalWaves + 5);
+  assert.equal(getEffectiveTotalWaves(s1, 'insane'), s1.totalWaves + 10);
+  assert.equal(getEffectiveWavesBeforeBoss(s1, 'hard'), s1.wavesBeforeBoss + 5);
+  assert.equal(getEffectiveWavesBeforeBoss(s1, 'insane'), s1.wavesBeforeBoss + 10);
+
+  // Classic C1 (base 12 waves) -> 12 / 17 / 22
+  const c1 = CLASSIC_MAPS[0];
+  assert.equal(getEffectiveTotalWaves(c1, 'normal'), c1.totalWaves);
+  assert.equal(getEffectiveTotalWaves(c1, 'hard'), c1.totalWaves + 5);
+  assert.equal(getEffectiveTotalWaves(c1, 'insane'), c1.totalWaves + 10);
+
+  // Endless & Daily remain unaffected by extraWaves
+  assert.equal(getEffectiveTotalWaves({ id: 0, totalWaves: Infinity }, 'insane'), Infinity);
+  assert.equal(getEffectiveTotalWaves({ id: DAILY_SECTOR_ID, totalWaves: 12 }, 'insane'), 12);
+
+  // 2. Wave generator scales all extra waves safely (non-empty, boss only on final wave, elites on extra waves)
+  for (const diff of ['hard', 'insane'] as const) {
+    const mazeTotal = getEffectiveTotalWaves(s1, diff);
+    for (let w = 1; w <= mazeTotal; w++) {
+      const q = buildWaveQueue(w, s1.id, diff, 'maze');
+      assert.ok(q.length > 0, `Maze S1 ${diff} wave ${w} must be non-empty`);
+      const hasBoss = q.some((e) => isBossKind(e.kind));
+      assert.equal(hasBoss, w === mazeTotal, `Maze S1 ${diff} boss must spawn only on wave ${mazeTotal}`);
+    }
+    // Check an extra non-boss wave on S1 has elites even though S1 is Band 1
+    const extraWave = s1.totalWaves + 1;
+    const extraPreview = getNextWavePreview({
+      wave: extraWave,
+      sectorId: s1.id,
+      phase: 'BUILD_READY',
+      mode: 'maze',
+      difficulty: diff,
+    });
+    assert.ok(extraPreview && !extraPreview.isBoss);
+    if (!extraPreview.isPureAir) {
+      assert.equal(extraPreview.hasElite, true, `Extra wave ${extraWave} on ${diff} must feature elites`);
+    }
+
+    const classicTotal = getEffectiveTotalWaves(c1, diff);
+    for (let w = 1; w <= classicTotal; w++) {
+      const q = buildWaveQueue(w, c1.id, diff, 'classic');
+      assert.ok(q.length > 0, `Classic C1 ${diff} wave ${w} must be non-empty`);
+      const hasBoss = q.some((e) => isBossKind(e.kind));
+      assert.equal(hasBoss, w === classicTotal, `Classic C1 ${diff} boss must spawn only on wave ${classicTotal}`);
+    }
+  }
+
+  // 3. Command Lab multipliers: 1.0x (normal), 1.5x (hard), 2.2x (insane)
+  assert.deepEqual(DIFFICULTY_LAB_MULTIPLIERS, { normal: 1.0, hard: 1.5, insane: 2.2 });
+  assert.equal(getDifficultyLabMultiplier('normal'), 1.0);
+  assert.equal(getDifficultyLabMultiplier('hard'), 1.5);
+  assert.equal(getDifficultyLabMultiplier('insane'), 2.2);
+
+  const labCamp: CampaignData = {
+    stars: { 1: 3 },
+    starsByDifficulty: {
+      normal: { 1: 3 }, // 3 * 1.0 = 3.0
+      hard: { 1: 2 }, // 2 * 1.5 = 3.0
+      insane: { 1: 3 }, // 3 * 2.2 = 6.6
+    },
+    classicStars: { 1: 2 },
+    classicStarsByDifficulty: {
+      normal: { 1: 2 }, // 2 * 1.0 = 2.0
+      hard: { 1: 2 }, // 2 * 1.5 = 3.0
+      insane: { 1: 2 }, // 2 * 2.2 = 4.4
+    },
+    endlessBest: 1,
+  };
+  // Total = 5*1.0 + 4*1.5 + 5*2.2 = 5 + 6 + 11 = 22
+  assert.equal(getLabPointsFromDifficultyStars(labCamp), 22);
+  assert.equal(getTotalLabStarBudget(labCamp), 22);
+  assert.equal(getAvailableStars(labCamp), 22);
+
+  // upgradeLabPerk & respecLab preserve starsByDifficulty & classicStarsByDifficulty
+  const upgraded = upgradeLabPerk(labCamp, 'starting_gold', 5000);
+  assert.ok(upgraded);
+  assert.deepEqual(upgraded.starsByDifficulty, labCamp.starsByDifficulty);
+  assert.deepEqual(upgraded.classicStarsByDifficulty, labCamp.classicStarsByDifficulty);
+  assert.equal(getAvailableStars(upgraded), 21);
+
+  const respecced = respecLab(upgraded, 6000);
+  assert.deepEqual(respecced.starsByDifficulty, labCamp.starsByDifficulty);
+  assert.deepEqual(respecced.classicStarsByDifficulty, labCamp.classicStarsByDifficulty);
+  assert.equal(getAvailableStars(respecced), 22);
+});
+
 
 
 

@@ -6,6 +6,9 @@ import {
   WALL_REMOVE_COST,
   type CampaignData,
   type ContractId,
+  type DifficultyId,
+  type DifficultyStarsMap,
+  type GameMode,
   type LabAllocations,
   type LabPerkId,
 } from './types.ts';
@@ -14,6 +17,16 @@ export const LAB_MAX_LEVEL = 3;
 export const LAB_LEVEL_COSTS = [1, 2, 3] as const;
 export const CONTRACTS_PER_BONUS_STAR = 4;
 export const MAX_CONTRACT_BONUS_STARS = 5;
+
+export const DIFFICULTY_LAB_MULTIPLIERS: Record<DifficultyId, number> = {
+  normal: 1.0,
+  hard: 1.5,
+  insane: 2.2,
+};
+
+export function getDifficultyLabMultiplier(difficulty: DifficultyId = 'normal'): number {
+  return DIFFICULTY_LAB_MULTIPLIERS[difficulty] ?? 1.0;
+}
 
 export const LAB_PERK_IDS: readonly LabPerkId[] = [
   'starting_gold',
@@ -131,11 +144,131 @@ export function getAdBonusStars(raw: unknown): number {
   return Math.min(MAX_AD_BONUS_STARS, Math.floor(raw));
 }
 
+export function getMazeStarsForDifficulty(
+  campaign: Pick<CampaignData, 'stars' | 'starsByDifficulty'>,
+  difficulty: DifficultyId = 'normal'
+): Record<number, number> {
+  const fromDiff = campaign.starsByDifficulty?.[difficulty];
+  if (difficulty === 'normal') {
+    const out: Record<number, number> = {};
+    for (let id = 1; id <= CAMPAIGN_SECTOR_COUNT; id++) {
+      const a = campaign.stars?.[id];
+      const b = fromDiff?.[id];
+      const best = Math.max(
+        typeof a === 'number' && Number.isFinite(a) && a > 0 ? Math.min(3, Math.floor(a)) : 0,
+        typeof b === 'number' && Number.isFinite(b) && b > 0 ? Math.min(3, Math.floor(b)) : 0
+      );
+      if (best > 0) out[id] = best;
+    }
+    return out;
+  }
+  const out: Record<number, number> = {};
+  if (fromDiff && typeof fromDiff === 'object') {
+    for (let id = 1; id <= CAMPAIGN_SECTOR_COUNT; id++) {
+      const raw = fromDiff[id];
+      if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+        out[id] = Math.min(3, Math.floor(raw));
+      }
+    }
+  }
+  return out;
+}
+
+export function getClassicStarsForDifficulty(
+  campaign: Pick<CampaignData, 'classicStars' | 'classicStarsByDifficulty'>,
+  difficulty: DifficultyId = 'normal'
+): Record<number, number> {
+  const fromDiff = campaign.classicStarsByDifficulty?.[difficulty];
+  if (difficulty === 'normal') {
+    const out: Record<number, number> = {};
+    for (let id = 1; id <= CLASSIC_SECTOR_COUNT; id++) {
+      const a = campaign.classicStars?.[id];
+      const b = fromDiff?.[id];
+      const best = Math.max(
+        typeof a === 'number' && Number.isFinite(a) && a > 0 ? Math.min(3, Math.floor(a)) : 0,
+        typeof b === 'number' && Number.isFinite(b) && b > 0 ? Math.min(3, Math.floor(b)) : 0
+      );
+      if (best > 0) out[id] = best;
+    }
+    return out;
+  }
+  const out: Record<number, number> = {};
+  if (fromDiff && typeof fromDiff === 'object') {
+    for (let id = 1; id <= CLASSIC_SECTOR_COUNT; id++) {
+      const raw = fromDiff[id];
+      if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+        out[id] = Math.min(3, Math.floor(raw));
+      }
+    }
+  }
+  return out;
+}
+
+export function getMapStars(
+  campaign: Pick<
+    CampaignData,
+    'stars' | 'classicStars' | 'starsByDifficulty' | 'classicStarsByDifficulty'
+  >,
+  mode: GameMode,
+  mapId: number,
+  difficulty: DifficultyId = 'normal'
+): number {
+  const map =
+    mode === 'classic'
+      ? getClassicStarsForDifficulty(campaign, difficulty)
+      : getMazeStarsForDifficulty(campaign, difficulty);
+  return map[mapId] ?? 0;
+}
+
+export function getModeStarsTotalForDifficulty(
+  campaign: Pick<
+    CampaignData,
+    'stars' | 'classicStars' | 'starsByDifficulty' | 'classicStarsByDifficulty'
+  >,
+  mode: GameMode,
+  difficulty: DifficultyId = 'normal'
+): number {
+  if (mode === 'classic') {
+    return getClassicStarsTotal(getClassicStarsForDifficulty(campaign, difficulty));
+  }
+  return getMazeStarsTotal(getMazeStarsForDifficulty(campaign, difficulty));
+}
+
+export function getLabPointsFromDifficultyStars(
+  campaign: Pick<
+    CampaignData,
+    'stars' | 'classicStars' | 'starsByDifficulty' | 'classicStarsByDifficulty'
+  >
+): number {
+  const normalStars =
+    getModeStarsTotalForDifficulty(campaign, 'maze', 'normal') +
+    getModeStarsTotalForDifficulty(campaign, 'classic', 'normal');
+  const hardStars =
+    getModeStarsTotalForDifficulty(campaign, 'maze', 'hard') +
+    getModeStarsTotalForDifficulty(campaign, 'classic', 'hard');
+  const insaneStars =
+    getModeStarsTotalForDifficulty(campaign, 'maze', 'insane') +
+    getModeStarsTotalForDifficulty(campaign, 'classic', 'insane');
+  return Math.round(
+    normalStars * DIFFICULTY_LAB_MULTIPLIERS.normal +
+      hardStars * DIFFICULTY_LAB_MULTIPLIERS.hard +
+      insaneStars * DIFFICULTY_LAB_MULTIPLIERS.insane
+  );
+}
+
 export function getTotalLabStarBudget(
-  campaign: Pick<CampaignData, 'stars' | 'classicStars' | 'contracts' | 'adBonusStars'>
+  campaign: Pick<
+    CampaignData,
+    | 'stars'
+    | 'classicStars'
+    | 'starsByDifficulty'
+    | 'classicStarsByDifficulty'
+    | 'contracts'
+    | 'adBonusStars'
+  >
 ): number {
   return (
-    getEarnedStarsTotal(campaign.stars, campaign.classicStars) +
+    getLabPointsFromDifficultyStars(campaign) +
     getContractBonusStars(campaign.contracts) +
     getAdBonusStars(campaign.adBonusStars)
   );
@@ -206,6 +339,18 @@ export function canUpgradeLabPerk(campaign: CampaignData, perkId: LabPerkId): bo
   return getAvailableStars(campaign) >= cost;
 }
 
+function cloneDifficultyStarsMap(map: DifficultyStarsMap | undefined): DifficultyStarsMap | undefined {
+  if (!map) return undefined;
+  const out: DifficultyStarsMap = {};
+  for (const diff of ['normal', 'hard', 'insane'] as const) {
+    const entry = map[diff];
+    if (entry && Object.keys(entry).length > 0) {
+      out[diff] = { ...entry };
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 export function upgradeLabPerk(
   campaign: CampaignData,
   perkId: LabPerkId,
@@ -216,6 +361,8 @@ export function upgradeLabPerk(
   const nextLab = sanitizeLabAllocations(campaign.lab, totalBudget);
   const nextLv = getPerkLevel(nextLab, perkId) + 1;
   nextLab[perkId] = nextLv;
+  const starsByDifficulty = cloneDifficultyStarsMap(campaign.starsByDifficulty);
+  const classicStarsByDifficulty = cloneDifficultyStarsMap(campaign.classicStarsByDifficulty);
   const result: CampaignData = {
     stars: { ...campaign.stars },
     endlessBest: campaign.endlessBest || 1,
@@ -235,6 +382,8 @@ export function upgradeLabPerk(
     ...(campaign.classicHardClears && Object.keys(campaign.classicHardClears).length > 0
       ? { classicHardClears: { ...campaign.classicHardClears } }
       : {}),
+    ...(starsByDifficulty ? { starsByDifficulty } : {}),
+    ...(classicStarsByDifficulty ? { classicStarsByDifficulty } : {}),
     ...(getAdBonusStars(campaign.adBonusStars) > 0
       ? { adBonusStars: getAdBonusStars(campaign.adBonusStars) }
       : {}),
@@ -243,6 +392,8 @@ export function upgradeLabPerk(
 }
 
 export function respecLab(campaign: CampaignData, nowMs = Date.now()): CampaignData {
+  const starsByDifficulty = cloneDifficultyStarsMap(campaign.starsByDifficulty);
+  const classicStarsByDifficulty = cloneDifficultyStarsMap(campaign.classicStarsByDifficulty);
   return {
     stars: { ...campaign.stars },
     endlessBest: campaign.endlessBest || 1,
@@ -262,6 +413,8 @@ export function respecLab(campaign: CampaignData, nowMs = Date.now()): CampaignD
     ...(campaign.classicHardClears && Object.keys(campaign.classicHardClears).length > 0
       ? { classicHardClears: { ...campaign.classicHardClears } }
       : {}),
+    ...(starsByDifficulty ? { starsByDifficulty } : {}),
+    ...(classicStarsByDifficulty ? { classicStarsByDifficulty } : {}),
     ...(getAdBonusStars(campaign.adBonusStars) > 0
       ? { adBonusStars: getAdBonusStars(campaign.adBonusStars) }
       : {}),

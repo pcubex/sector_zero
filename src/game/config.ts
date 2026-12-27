@@ -978,6 +978,7 @@ export interface DifficultyConfig {
   clearGoldMul: number;
   baseLives: number;
   maxLivesCap: number | null;
+  extraWaves: number;
 }
 
 export const DIFFICULTY_IDS: readonly DifficultyId[] = ['normal', 'hard', 'insane'];
@@ -990,6 +991,7 @@ export const DIFFICULTY_CONFIGS: Record<DifficultyId, DifficultyConfig> = {
     clearGoldMul: 1.0,
     baseLives: MAX_LIVES,
     maxLivesCap: null,
+    extraWaves: 0,
   },
   hard: {
     id: 'hard',
@@ -998,6 +1000,7 @@ export const DIFFICULTY_CONFIGS: Record<DifficultyId, DifficultyConfig> = {
     clearGoldMul: 0.85,
     baseLives: MAX_LIVES,
     maxLivesCap: null,
+    extraWaves: 5,
   },
   insane: {
     id: 'insane',
@@ -1006,6 +1009,7 @@ export const DIFFICULTY_CONFIGS: Record<DifficultyId, DifficultyConfig> = {
     clearGoldMul: 0.75,
     baseLives: 10,
     maxLivesCap: 12,
+    extraWaves: 10,
   },
 };
 
@@ -1015,6 +1019,26 @@ export function isDifficultyId(val: unknown): val is DifficultyId {
 
 export function getDifficultyConfig(difficulty: DifficultyId = 'normal'): DifficultyConfig {
   return DIFFICULTY_CONFIGS[difficulty] ?? DIFFICULTY_CONFIGS.normal;
+}
+
+export function getEffectiveTotalWaves(
+  sector: Pick<SectorConfig, 'id' | 'totalWaves'>,
+  difficulty: DifficultyId = 'normal'
+): number {
+  if (!Number.isFinite(sector.totalWaves) || sector.id === 0 || sector.id === DAILY_SECTOR_ID) {
+    return sector.totalWaves;
+  }
+  return sector.totalWaves + getDifficultyConfig(difficulty).extraWaves;
+}
+
+export function getEffectiveWavesBeforeBoss(
+  sector: Pick<SectorConfig, 'id' | 'wavesBeforeBoss' | 'totalWaves'>,
+  difficulty: DifficultyId = 'normal'
+): number {
+  if (!Number.isFinite(sector.totalWaves) || sector.id === 0 || sector.id === DAILY_SECTOR_ID) {
+    return sector.wavesBeforeBoss;
+  }
+  return sector.wavesBeforeBoss + getDifficultyConfig(difficulty).extraWaves;
 }
 
 export function getStartingMaxLives(difficulty: DifficultyId, maxLivesBonus: number): number {
@@ -1135,10 +1159,16 @@ export function getHpScale(
   return Math.pow(growth, wave - 1) * sector.hpMult * getDifficultyConfig(difficulty).hpMul;
 }
 
-export function isAirWave(wave: number, sectorId: number, mode: GameMode = 'maze'): boolean {
+export function isAirWave(
+  wave: number,
+  sectorId: number,
+  mode: GameMode = 'maze',
+  difficulty: DifficultyId = 'normal'
+): boolean {
   const sector = getMissionSectorConfig(sectorId, mode);
   const isFiniteSector = sector.id !== 0;
-  const isBossWave = isFiniteSector ? wave === sector.totalWaves : wave % 5 === 0;
+  const totalWaves = getEffectiveTotalWaves(sector, difficulty);
+  const isBossWave = isFiniteSector ? wave === totalWaves : wave % 5 === 0;
   if (isBossWave) return false;
   if (mode === 'classic') {
     const classicRank = getClassicMapOrderIndex(sectorId) + 1;
@@ -1160,31 +1190,48 @@ export function isMixedAirSector(sectorId: number, mode: GameMode = 'maze'): boo
 export function isMixedAirWave(
   wave: number,
   sectorId: number,
-  mode: GameMode = 'maze'
+  mode: GameMode = 'maze',
+  difficulty: DifficultyId = 'normal'
 ): boolean {
   if (!isMixedAirSector(sectorId, mode)) return false;
   const sector = getMissionSectorConfig(sectorId, mode);
   const isFiniteSector = sector.id !== 0;
-  const isBossWave = isFiniteSector ? wave === sector.totalWaves : wave % 5 === 0;
+  const totalWaves = getEffectiveTotalWaves(sector, difficulty);
+  const isBossWave = isFiniteSector ? wave === totalWaves : wave % 5 === 0;
   if (isBossWave) return true;
-  if (isAirWave(wave, sectorId, mode)) return false;
+  if (isAirWave(wave, sectorId, mode, difficulty)) return false;
   if (mode !== 'classic' && sectorId >= 11) {
     return wave >= 6 && wave % 3 === 0;
   }
   return wave > 6 && wave % 3 === 0;
 }
 
+const EXTRA_WAVE_FALLBACK_ELITES: readonly EnemyKind[] = ['armored', 'regen', 'burrower'];
+
 /** Which elite is the "featured" one for this wave (debut on its unlock wave, then rotating). */
 export function getFeaturedElite(
   wave: number,
   sectorId = 1,
-  mode: GameMode = 'maze'
+  mode: GameMode = 'maze',
+  difficulty: DifficultyId = 'normal'
 ): { kind: EnemyKind; every: number } | null {
   const unlocked = getUnlockedElitesForContext(wave, sectorId, mode);
-  if (unlocked.length === 0) return null;
+  const sector = getMissionSectorConfig(sectorId, mode);
+  const isFiniteCampaign = sector.id > 0 && Number.isFinite(sector.totalWaves);
+  const isExtraEliteWave =
+    isFiniteCampaign && difficulty !== 'normal' && wave >= sector.totalWaves;
+
+  if (unlocked.length === 0) {
+    if (!isExtraEliteWave) return null;
+    const fallbackKind = EXTRA_WAVE_FALLBACK_ELITES[wave % EXTRA_WAVE_FALLBACK_ELITES.length];
+    return { kind: fallbackKind, every: difficulty === 'insane' ? 3 : 4 };
+  }
   const debut = unlocked.find((e) => e.unlockWave === wave);
   const pick = debut ?? unlocked[wave % unlocked.length];
-  return { kind: pick.kind, every: pick.every };
+  const every = isExtraEliteWave
+    ? Math.max(2, pick.every - (difficulty === 'insane' ? 2 : 1))
+    : pick.every;
+  return { kind: pick.kind, every };
 }
 
 export interface NextWavePreview {
@@ -1204,24 +1251,27 @@ export function getNextWavePreview(
   state: Pick<GameState, 'wave' | 'sectorId' | 'phase' | 'dailyDate'> & {
     mode?: GameMode;
     classicSectorId?: number;
+    difficulty?: DifficultyId;
   }
 ): NextWavePreview | null {
   const mode: GameMode = state.mode ?? 'maze';
+  const difficulty: DifficultyId = state.difficulty ?? 'normal';
   const effectiveId = mode === 'classic' ? state.classicSectorId ?? state.sectorId : state.sectorId;
   const sec = getMissionSectorConfig(effectiveId, mode, state.dailyDate);
+  const totalWaves = getEffectiveTotalWaves(sec, difficulty);
   const targetWave = state.phase === 'WAVE_COMBAT' ? state.wave + 1 : state.wave;
   if (targetWave <= 0) return null;
-  if (sec.id !== 0 && targetWave > sec.totalWaves) return null;
+  if (sec.id !== 0 && targetWave > totalWaves) return null;
 
-  const isBoss = sec.id !== 0 ? targetWave === sec.totalWaves : targetWave % 5 === 0;
+  const isBoss = sec.id !== 0 ? targetWave === totalWaves : targetWave % 5 === 0;
   const bossKind = isBoss ? getBossKindForLevel(effectiveId, targetWave, mode, state.dailyDate) : null;
   const doubleBoss = isBoss && sec.id !== 0 && sec.doubleBoss;
-  const isPureAir = isAirWave(targetWave, effectiveId, mode);
-  const hasMixedAir = !isPureAir && isMixedAirWave(targetWave, effectiveId, mode);
+  const isPureAir = isAirWave(targetWave, effectiveId, mode, difficulty);
+  const hasMixedAir = !isPureAir && isMixedAirWave(targetWave, effectiveId, mode, difficulty);
   const classicRank = mode === 'classic' ? getClassicMapOrderIndex(effectiveId) + 1 : 0;
   const drakeWave =
     mode === 'classic' ? (classicRank >= 7 ? 8 : classicRank >= 4 ? 9 : 12) : effectiveId >= 11 ? 8 : 12;
-  const featured = isPureAir ? null : getFeaturedElite(targetWave, effectiveId, mode);
+  const featured = isPureAir ? null : getFeaturedElite(targetWave, effectiveId, mode, difficulty);
   const carrierInWave =
     featured?.kind === 'drop_carrier' ||
     ((isPureAir || hasMixedAir) &&
@@ -1307,8 +1357,9 @@ export function buildWaveQueue(
   const hpScale = getHpScale(wave, sectorId, difficulty, mode);
   const speedScale = getSectorSpeedScale(sectorId, difficulty, mode);
   const isCampaign = sector.id !== 0;
-  const isBossWave = isCampaign ? wave === sector.totalWaves : wave % 5 === 0;
-  const featured = getFeaturedElite(wave, sectorId, mode);
+  const totalWaves = getEffectiveTotalWaves(sector, difficulty);
+  const isBossWave = isCampaign ? wave === totalWaves : wave % 5 === 0;
+  const featured = getFeaturedElite(wave, sectorId, mode, difficulty);
   const unlockedElites = getUnlockedElitesForContext(wave, sectorId, mode);
   const canCarrier = unlockedElites.some((e) => e.kind === 'drop_carrier');
   const classicRank = mode === 'classic' ? getClassicMapOrderIndex(sectorId) + 1 : 0;
@@ -1384,7 +1435,7 @@ export function buildWaveQueue(
     return stampClassicPaths();
   }
 
-  if (isAirWave(wave, sectorId, mode)) {
+  if (isAirWave(wave, sectorId, mode, difficulty)) {
     const count = 8 + Math.min(16, Math.floor(wave * 1.1));
     for (let i = 0; i < count; i++) {
       let kind: EnemyKind = 'wasp';
@@ -1397,7 +1448,7 @@ export function buildWaveQueue(
   }
 
   const count = 8 + Math.min(20, wave * 2);
-  const mixedAir = isMixedAirWave(wave, sectorId, mode);
+  const mixedAir = isMixedAirWave(wave, sectorId, mode, difficulty);
   const airCount = mixedAir ? (wave >= drakeWave ? 4 : 3) : 0;
   const airStep = airCount > 0 ? Math.max(1, Math.floor(count / airCount)) : 0;
   let airAdded = 0;

@@ -1,11 +1,17 @@
 import { CLASSIC_MAPS } from './classic.ts';
-import { getClassicStarsTotal, getEarnedStarsTotal, getMazeStarsTotal } from './meta.ts';
+import {
+  getClassicStarsForDifficulty,
+  getEarnedStarsTotal,
+  getMapStars,
+  getMazeStarsForDifficulty,
+  getModeStarsTotalForDifficulty,
+} from './meta.ts';
 import type { CampaignData, DifficultyId } from './types.ts';
 
 export const DIFFICULTY_UNLOCK_STARS: Record<DifficultyId, number> = {
   normal: 0,
-  hard: 9,
-  insane: 21,
+  hard: 0,
+  insane: 0,
 };
 
 /**
@@ -64,6 +70,8 @@ export interface LevelLockStatus {
   prevCode: string | null;
   requiredModeStars: number | null;
   earnedModeStars: number;
+  requiredDifficulty?: DifficultyId | null;
+  mapCode?: string;
 }
 
 export function isUnlockAllEnabled(search?: string): boolean {
@@ -84,15 +92,14 @@ export function isUnlockAllEnabled(search?: string): boolean {
 export function getDifficultyLockStatus(
   difficulty: DifficultyId,
   campaign: CampaignData,
-  unlockAll = false
+  _unlockAll = false
 ): DifficultyLockStatus {
   const earnedStars = getEarnedStarsTotal(campaign.stars, campaign.classicStars);
   const requiredStars = DIFFICULTY_UNLOCK_STARS[difficulty] ?? 0;
-  const unlocked = unlockAll || earnedStars >= requiredStars;
   return {
-    unlocked,
+    unlocked: true,
     requiredStars,
-    missingStars: unlocked ? 0 : Math.max(0, requiredStars - earnedStars),
+    missingStars: 0,
     earnedStars,
   };
 }
@@ -108,55 +115,99 @@ export function resolveUnlockedDifficulty(
 export function getClassicMapLockStatus(
   mapId: number,
   campaign: CampaignData,
-  unlockAll = false
+  unlockAll = false,
+  difficulty: DifficultyId = 'normal'
 ): LevelLockStatus {
   const idx = CLASSIC_MAPS.findIndex((m) => m.id === mapId);
-  const earnedModeStars = getClassicStarsTotal(campaign.classicStars);
+  const mapCode = idx >= 0 ? CLASSIC_MAPS[idx].code : `C${mapId}`;
+  const earnedModeStars = getModeStarsTotalForDifficulty(campaign, 'classic', difficulty);
+
+  if (difficulty === 'hard' || difficulty === 'insane') {
+    const requiredDifficulty: DifficultyId = difficulty === 'hard' ? 'normal' : 'hard';
+    const prevDiffCleared = getMapStars(campaign, 'classic', mapId, requiredDifficulty) >= 1;
+    const alreadyCleared = getMapStars(campaign, 'classic', mapId, difficulty) >= 1;
+    return {
+      unlocked: unlockAll || prevDiffCleared || alreadyCleared,
+      prevCode: null,
+      requiredModeStars: null,
+      earnedModeStars,
+      requiredDifficulty,
+      mapCode,
+    };
+  }
+
   if (idx <= 0) {
     return {
       unlocked: true,
       prevCode: null,
       requiredModeStars: 0,
       earnedModeStars,
+      requiredDifficulty: null,
+      mapCode,
     };
   }
+  const normalStars = getClassicStarsForDifficulty(campaign, 'normal');
   const prev = CLASSIC_MAPS[idx - 1];
   const requiredModeStars = CLASSIC_STAR_UNLOCK_THRESHOLDS[idx] ?? null;
-  const alreadyCleared = (campaign.classicStars?.[mapId] ?? 0) > 0;
-  const prevCleared = (campaign.classicStars?.[prev.id] ?? 0) > 0;
+  const alreadyCleared = (normalStars[mapId] ?? 0) > 0;
+  const prevCleared = (normalStars[prev.id] ?? 0) > 0;
   const starBypass = requiredModeStars !== null && earnedModeStars >= requiredModeStars;
   return {
     unlocked: unlockAll || alreadyCleared || prevCleared || starBypass,
     prevCode: prev.code,
     requiredModeStars,
     earnedModeStars,
+    requiredDifficulty: null,
+    mapCode,
   };
 }
 
 export function getMazeSectorLockStatus(
   sectorId: number,
   campaign: CampaignData,
-  unlockAll = false
+  unlockAll = false,
+  difficulty: DifficultyId = 'normal'
 ): LevelLockStatus {
-  const earnedModeStars = getMazeStarsTotal(campaign.stars);
+  const mapCode = `S${sectorId}`;
+  const earnedModeStars = getModeStarsTotalForDifficulty(campaign, 'maze', difficulty);
+
+  if (difficulty === 'hard' || difficulty === 'insane') {
+    const requiredDifficulty: DifficultyId = difficulty === 'hard' ? 'normal' : 'hard';
+    const prevDiffCleared = getMapStars(campaign, 'maze', sectorId, requiredDifficulty) >= 1;
+    const alreadyCleared = getMapStars(campaign, 'maze', sectorId, difficulty) >= 1;
+    return {
+      unlocked: unlockAll || prevDiffCleared || alreadyCleared,
+      prevCode: null,
+      requiredModeStars: null,
+      earnedModeStars,
+      requiredDifficulty,
+      mapCode,
+    };
+  }
+
   if (sectorId <= 1) {
     return {
       unlocked: true,
       prevCode: null,
       requiredModeStars: 0,
       earnedModeStars,
+      requiredDifficulty: null,
+      mapCode,
     };
   }
+  const normalStars = getMazeStarsForDifficulty(campaign, 'normal');
   const prevId = sectorId - 1;
   const prevCode = `S${prevId}`;
   const requiredModeStars = MAZE_STAR_UNLOCK_THRESHOLDS[sectorId - 1] ?? null;
-  const alreadyCleared = (campaign.stars[sectorId] ?? 0) > 0;
-  const prevCleared = (campaign.stars[prevId] ?? 0) > 0;
+  const alreadyCleared = (normalStars[sectorId] ?? 0) > 0;
+  const prevCleared = (normalStars[prevId] ?? 0) > 0;
   const starBypass = requiredModeStars !== null && earnedModeStars >= requiredModeStars;
   return {
     unlocked: unlockAll || alreadyCleared || prevCleared || starBypass,
     prevCode,
     requiredModeStars,
     earnedModeStars,
+    requiredDifficulty: null,
+    mapCode,
   };
 }

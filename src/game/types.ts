@@ -513,6 +513,8 @@ export interface SavedMission {
   classicEvolutionsCount?: number;
 }
 
+export type DifficultyStarsMap = Partial<Record<DifficultyId, Record<number, number>>>;
+
 export interface CampaignData {
   stars: Record<number, number>;
   endlessBest: number;
@@ -526,6 +528,8 @@ export interface CampaignData {
   classicStars?: Record<number, number>;
   classicHardClears?: Record<number, HardClearTier>;
   adBonusStars?: number;
+  starsByDifficulty?: DifficultyStarsMap;
+  classicStarsByDifficulty?: DifficultyStarsMap;
 }
 
 export interface CanvasLayout {

@@ -935,6 +935,20 @@ button:disabled {
   white-space: nowrap;
 }
 
+.sector-star-total[data-diff='normal'] {
+  color: #fbbf24;
+}
+
+.sector-star-total[data-diff='hard'] {
+  color: #ff6b1a;
+  text-shadow: 0 0 8px rgba(249, 115, 22, 0.45);
+}
+
+.sector-star-total[data-diff='insane'] {
+  color: #c084fc;
+  text-shadow: 0 0 8px rgba(192, 132, 252, 0.55);
+}
+
 #sector-resume-wrap {
   flex-shrink: 0;
   padding: 10px 14px 0;
@@ -1060,8 +1074,19 @@ button:disabled {
   color: #475569;
 }
 
-.sector-stars .earned {
+.sector-stars .earned,
+.sector-stars[data-diff='normal'] .earned {
   color: #fbbf24;
+}
+
+.sector-stars[data-diff='hard'] .earned {
+  color: #ff6b1a;
+  text-shadow: 0 0 7px rgba(249, 115, 22, 0.55);
+}
+
+.sector-stars[data-diff='insane'] .earned {
+  color: #c084fc;
+  text-shadow: 0 0 8px rgba(192, 132, 252, 0.65);
 }
 
 .sector-deploy-tag {
@@ -1148,8 +1173,19 @@ button:disabled {
   color: #334155;
 }
 
-.victory-stars .earned {
+.victory-stars .earned,
+.victory-stars[data-diff='normal'] .earned {
   color: #fbbf24;
+}
+
+.victory-stars[data-diff='hard'] .earned {
+  color: #ff6b1a;
+  text-shadow: 0 0 12px rgba(249, 115, 22, 0.55);
+}
+
+.victory-stars[data-diff='insane'] .earned {
+  color: #c084fc;
+  text-shadow: 0 0 14px rgba(192, 132, 252, 0.7);
 }
 
 .modal-stats-grid {

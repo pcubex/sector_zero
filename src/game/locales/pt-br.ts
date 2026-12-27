@@ -77,9 +77,9 @@ export const ptBr: Record<TKey, string> = {
   'diff.normal': 'NORMAL',
   'diff.hard': 'DIFÍCIL',
   'diff.insane': 'INSANO',
-  'diff.normal.desc': '1.0× PV · 20 vidas',
-  'diff.hard.desc': '1.4× PV · +12% VEL · -15% ouro por onda',
-  'diff.insane.desc': '1.9× PV · +20% VEL · -25% ouro · 10 vidas',
+  'diff.normal.desc': '1.0× PV · 20 vidas · 1.0× Lab.',
+  'diff.hard.desc': '1.4× PV · +5 ondas · -15% ouro · 1.5× Lab.',
+  'diff.insane.desc': '1.9× PV · +10 ondas · 10 vidas · 2.2× Lab.',
 
   // ---- orbital modules
   'ability.loadout': 'MÓDULOS ORBITAIS (2/4)',
@@ -702,6 +702,7 @@ export const ptBr: Record<TKey, string> = {
   'prep.maze.sub': 'Crie sua rota · 5 cápsulas (S1–S15)',
   'lock.clearPrev': 'Conclua {prev}',
   'lock.clearOrStars': '{prev} ou ★ {stars}',
+  'lock.clearDiff': 'Conclua {code} em {diff}',
   'lock.cardHint': 'Bloqueado: {cond}',
   'lock.diffNeed': '{diff} em ★ {req} (faltam {miss})',
   'lock.devAll': 'LIBERAR TUDO',

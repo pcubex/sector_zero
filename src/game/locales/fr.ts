@@ -77,9 +77,9 @@ export const fr: Record<TKey, string> = {
   'diff.normal': 'NORMAL',
   'diff.hard': 'DIFFICILE',
   'diff.insane': 'INFERNAL',
-  'diff.normal.desc': '1.0× PV · 20 vies',
-  'diff.hard.desc': '1.4× PV · +12% VIT · -15% or de vague',
-  'diff.insane.desc': '1.9× PV · +20% VIT · -25% or · 10 vies',
+  'diff.normal.desc': '1.0× PV · 20 vies · 1.0× Labo',
+  'diff.hard.desc': '1.4× PV · +5 vagues · -15% or · 1.5× Labo',
+  'diff.insane.desc': '1.9× PV · +10 vagues · 10 vies · 2.2× Labo',
 
   // ---- orbital modules
   'ability.loadout': 'MODULES ORBITAUX (2/4)',
@@ -702,6 +702,7 @@ export const fr: Record<TKey, string> = {
   'prep.maze.sub': 'Créez le trajet · 5 capsules (S1–S15)',
   'lock.clearPrev': 'Terminer {prev}',
   'lock.clearOrStars': '{prev} ou ★ {stars}',
+  'lock.clearDiff': 'Terminer {code} en {diff}',
   'lock.cardHint': 'Verrouillé : {cond}',
   'lock.diffNeed': '{diff} dès ★ {req} (encore {miss})',
   'lock.devAll': 'TOUT OUVRIR',

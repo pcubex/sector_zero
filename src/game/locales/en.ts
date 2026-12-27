@@ -75,9 +75,9 @@ export const en = {
   'diff.normal': 'NORMAL',
   'diff.hard': 'HARD',
   'diff.insane': 'INSANE',
-  'diff.normal.desc': '1.0× HP · 20 Lives',
-  'diff.hard.desc': '1.4× HP · +12% SPD · -15% Clear Gold',
-  'diff.insane.desc': '1.9× HP · +20% SPD · -25% Gold · 10 Lives',
+  'diff.normal.desc': '1.0× HP · 20 Lives · 1.0× Lab',
+  'diff.hard.desc': '1.4× HP · +5 Waves · -15% Gold · 1.5× Lab',
+  'diff.insane.desc': '1.9× HP · +10 Waves · 10 Lives · 2.2× Lab',
 
   // ---- orbital modules
   'ability.loadout': 'ORBITAL MODULES (2/4)',
@@ -721,6 +721,7 @@ export const en = {
   'prep.maze.sub': 'Build your maze · 5 drop-pods (S1–S15)',
   'lock.clearPrev': 'Clear {prev}',
   'lock.clearOrStars': 'Clear {prev} or ★ {stars}',
+  'lock.clearDiff': 'Clear {code} on {diff}',
   'lock.cardHint': 'Locked: {cond}',
   'lock.diffNeed': '{diff} unlocks at ★ {req} ({miss} more needed)',
   'lock.devAll': 'UNLOCK ALL',

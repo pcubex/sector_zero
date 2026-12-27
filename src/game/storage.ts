@@ -40,6 +40,7 @@ import {
   type ContractId,
   type DailyBestRecord,
   type DifficultyId,
+  type DifficultyStarsMap,
   type DirectiveId,
   type GameMode,
   type GamePhase,
@@ -167,6 +168,19 @@ export function sanitizeDifficultyClears(raw: unknown): Record<number, HardClear
   return out;
 }
 
+export function sanitizeMazeStars(raw: unknown): Record<number, number> {
+  const out: Record<number, number> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const id = Number(k);
+    if (!Number.isInteger(id) || id < 1 || id > CAMPAIGN_SECTOR_COUNT) continue;
+    if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+      out[id] = Math.min(3, Math.floor(v));
+    }
+  }
+  return out;
+}
+
 export function sanitizeClassicStars(raw: unknown): Record<number, number> {
   const out: Record<number, number> = {};
   if (!raw || typeof raw !== 'object') return out;
@@ -178,6 +192,99 @@ export function sanitizeClassicStars(raw: unknown): Record<number, number> {
     }
   }
   return out;
+}
+
+const STAR_DIFFICULTIES: readonly DifficultyId[] = ['normal', 'hard', 'insane'];
+
+export function sanitizeDifficultyStarsMap(
+  raw: unknown,
+  legacyNormal: Record<number, number> | undefined,
+  maxId: number
+): DifficultyStarsMap {
+  const sanitizeBucket = (bucket: unknown): Record<number, number> => {
+    const out: Record<number, number> = {};
+    if (!bucket || typeof bucket !== 'object') return out;
+    for (const [k, v] of Object.entries(bucket as Record<string, unknown>)) {
+      const id = Number(k);
+      if (!Number.isInteger(id) || id < 1 || id > maxId) continue;
+      if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+        out[id] = Math.min(3, Math.floor(v));
+      }
+    }
+    return out;
+  };
+
+  const out: DifficultyStarsMap = {};
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const normalBucket = sanitizeBucket(src.normal);
+  const legacyBucket = sanitizeBucket(legacyNormal);
+  for (const [k, v] of Object.entries(legacyBucket)) {
+    const id = Number(k);
+    normalBucket[id] = Math.max(normalBucket[id] || 0, v);
+  }
+  if (Object.keys(normalBucket).length > 0) {
+    out.normal = normalBucket;
+  }
+  for (const diff of ['hard', 'insane'] as const) {
+    const bucket = sanitizeBucket(src[diff]);
+    if (Object.keys(bucket).length > 0) {
+      out[diff] = bucket;
+    }
+  }
+  return out;
+}
+
+export function mergeDifficultyStarsMaps(
+  a: DifficultyStarsMap | undefined,
+  b: DifficultyStarsMap | undefined,
+  maxId: number
+): DifficultyStarsMap {
+  const ca = sanitizeDifficultyStarsMap(a, undefined, maxId);
+  const cb = sanitizeDifficultyStarsMap(b, undefined, maxId);
+  const out: DifficultyStarsMap = {};
+  for (const diff of STAR_DIFFICULTIES) {
+    const ba = ca[diff] ?? {};
+    const bb = cb[diff] ?? {};
+    const merged: Record<number, number> = {};
+    const ids = new Set([...Object.keys(ba), ...Object.keys(bb)]);
+    for (const k of ids) {
+      const id = Number(k);
+      const best = Math.max(ba[id] || 0, bb[id] || 0);
+      if (best > 0) merged[id] = best;
+    }
+    if (Object.keys(merged).length > 0) {
+      out[diff] = merged;
+    }
+  }
+  return out;
+}
+
+function hasAnyDifficultyStars(map: DifficultyStarsMap | undefined): boolean {
+  if (!map) return false;
+  for (const diff of STAR_DIFFICULTIES) {
+    const bucket = map[diff];
+    if (bucket && Object.keys(bucket).length > 0) return true;
+  }
+  return false;
+}
+
+function difficultyStarsEqual(
+  a: DifficultyStarsMap | undefined,
+  b: DifficultyStarsMap | undefined,
+  maxId: number
+): boolean {
+  const ca = sanitizeDifficultyStarsMap(a, undefined, maxId);
+  const cb = sanitizeDifficultyStarsMap(b, undefined, maxId);
+  for (const diff of STAR_DIFFICULTIES) {
+    const ba = ca[diff] ?? {};
+    const bb = cb[diff] ?? {};
+    const keys = new Set([...Object.keys(ba), ...Object.keys(bb)]);
+    for (const k of keys) {
+      const id = Number(k);
+      if ((ba[id] || 0) !== (bb[id] || 0)) return false;
+    }
+  }
+  return true;
 }
 
 export function sanitizeClassicHardClears(raw: unknown): Record<number, HardClearTier> {
@@ -254,8 +361,24 @@ function classicHardClearsEqual(
 }
 
 function sanitizeCampaignObject(parsed: Partial<CampaignData>): CampaignData {
-  const stars = parsed.stars && typeof parsed.stars === 'object' ? { ...parsed.stars } : {};
-  const cleanClassicStars = sanitizeClassicStars(parsed.classicStars);
+  const legacyStars = sanitizeMazeStars(parsed.stars);
+  const cleanStarsByDiff = sanitizeDifficultyStarsMap(
+    parsed.starsByDifficulty,
+    legacyStars,
+    CAMPAIGN_SECTOR_COUNT
+  );
+  const stars = cleanStarsByDiff.normal ? { ...cleanStarsByDiff.normal } : {};
+
+  const legacyClassicStars = sanitizeClassicStars(parsed.classicStars);
+  const cleanClassicStarsByDiff = sanitizeDifficultyStarsMap(
+    parsed.classicStarsByDifficulty,
+    legacyClassicStars,
+    CLASSIC_SECTOR_COUNT
+  );
+  const cleanClassicStars = cleanClassicStarsByDiff.normal
+    ? { ...cleanClassicStarsByDiff.normal }
+    : {};
+
   const cleanClassicHardClears = sanitizeClassicHardClears(parsed.classicHardClears);
   const result: CampaignData = {
     stars,
@@ -269,6 +392,12 @@ function sanitizeCampaignObject(parsed: Partial<CampaignData>): CampaignData {
   }
   if (Object.keys(cleanClassicStars).length > 0) {
     result.classicStars = cleanClassicStars;
+  }
+  if (hasAnyDifficultyStars(cleanStarsByDiff)) {
+    result.starsByDifficulty = cleanStarsByDiff;
+  }
+  if (hasAnyDifficultyStars(cleanClassicStarsByDiff)) {
+    result.classicStarsByDifficulty = cleanClassicStarsByDiff;
   }
   if (Object.keys(cleanClassicHardClears).length > 0) {
     result.classicHardClears = cleanClassicHardClears;
@@ -287,6 +416,8 @@ function sanitizeCampaignObject(parsed: Partial<CampaignData>): CampaignData {
       getTotalLabStarBudget({
         stars,
         classicStars: cleanClassicStars,
+        starsByDifficulty: cleanStarsByDiff,
+        classicStarsByDifficulty: cleanClassicStarsByDiff,
         contracts: cleanContracts,
         adBonusStars: cleanAdBonusStars,
       })
@@ -374,16 +505,30 @@ export function loadCampaignData(storage?: StorageLike): CampaignData {
 export function saveCampaignStar(
   sectorId: number,
   starsEarned: number,
-  storage?: StorageLike
+  storage?: StorageLike,
+  difficulty: DifficultyId = 'normal'
 ): void {
-  if (!sectorId || sectorId <= 0) return;
+  if (!Number.isInteger(sectorId) || sectorId < 1 || sectorId > CAMPAIGN_SECTOR_COUNT) return;
+  const clamped = Math.max(0, Math.min(3, Math.floor(starsEarned)));
+  if (clamped <= 0) return;
   const store = resolveStorage(storage);
   if (!store) return;
   try {
     const data = loadCampaignData(store);
-    const prev = data.stars[sectorId] || 0;
-    if (starsEarned > prev) {
-      data.stars[sectorId] = starsEarned;
+    const byDiff = sanitizeDifficultyStarsMap(
+      data.starsByDifficulty,
+      data.stars,
+      CAMPAIGN_SECTOR_COUNT
+    );
+    const bucket = byDiff[difficulty] ? { ...byDiff[difficulty] } : {};
+    const prev = bucket[sectorId] || 0;
+    if (clamped > prev) {
+      bucket[sectorId] = clamped;
+      byDiff[difficulty] = bucket;
+      data.starsByDifficulty = byDiff;
+      if (difficulty === 'normal') {
+        data.stars[sectorId] = clamped;
+      }
       data.updatedAt = Date.now();
       delete data.resetAt;
       store.setItem(CAMPAIGN_KEY, JSON.stringify(data));
@@ -1018,6 +1163,8 @@ export function mergeCampaignData(
   if (cloud === null) {
     const hasLocalProgress =
       Object.keys(local.stars).length > 0 ||
+      hasAnyDifficultyStars(local.starsByDifficulty) ||
+      hasAnyDifficultyStars(local.classicStarsByDifficulty) ||
       local.endlessBest > 1 ||
       getSpentStars(local.lab) > 0 ||
       (local.labUpdatedAt ?? 0) > 0 ||
@@ -1041,6 +1188,8 @@ export function mergeCampaignData(
     if (!localHasNewer && !cloudHasNewer) {
       const localHasData =
         Object.keys(local.stars).length > 0 ||
+        hasAnyDifficultyStars(local.starsByDifficulty) ||
+        hasAnyDifficultyStars(local.classicStarsByDifficulty) ||
         (local.endlessBest || 1) > 1 ||
         getSpentStars(local.lab) > 0 ||
         local.dailyBest !== undefined ||
@@ -1051,6 +1200,8 @@ export function mergeCampaignData(
         getAdBonusStars(local.adBonusStars) > 0;
       const cloudHasData =
         Object.keys(cloud.stars).length > 0 ||
+        hasAnyDifficultyStars(cloud.starsByDifficulty) ||
+        hasAnyDifficultyStars(cloud.classicStarsByDifficulty) ||
         (cloud.endlessBest || 1) > 1 ||
         getSpentStars(cloud.lab) > 0 ||
         cloud.dailyBest !== undefined ||
@@ -1074,15 +1225,32 @@ export function mergeCampaignData(
       const cleanDaily = sanitizeDailyBest(local.dailyBest);
       const cleanContracts = sanitizeContracts(local.contracts);
       const cleanDiffClears = sanitizeDifficultyClears(local.difficultyClears);
-      const cleanClassicStars = sanitizeClassicStars(local.classicStars);
+      const cleanStarsByDiff = sanitizeDifficultyStarsMap(
+        local.starsByDifficulty,
+        local.stars,
+        CAMPAIGN_SECTOR_COUNT
+      );
+      const cleanClassicStarsByDiff = sanitizeDifficultyStarsMap(
+        local.classicStarsByDifficulty,
+        local.classicStars,
+        CLASSIC_SECTOR_COUNT
+      );
+      const cleanStars = cleanStarsByDiff.normal ? { ...cleanStarsByDiff.normal } : {};
+      const cleanClassicStars = cleanClassicStarsByDiff.normal
+        ? { ...cleanClassicStarsByDiff.normal }
+        : {};
       const cleanClassicHardClears = sanitizeClassicHardClears(local.classicHardClears);
       const cleanAdBonusStars = getAdBonusStars(local.adBonusStars);
       return {
         merged: {
-          stars: { ...local.stars },
+          stars: cleanStars,
           endlessBest: local.endlessBest || 1,
           updatedAt: localUpdated,
           ...(Object.keys(cleanClassicStars).length > 0 ? { classicStars: cleanClassicStars } : {}),
+          ...(hasAnyDifficultyStars(cleanStarsByDiff) ? { starsByDifficulty: cleanStarsByDiff } : {}),
+          ...(hasAnyDifficultyStars(cleanClassicStarsByDiff)
+            ? { classicStarsByDifficulty: cleanClassicStarsByDiff }
+            : {}),
           ...(Object.keys(cleanClassicHardClears).length > 0
             ? { classicHardClears: cleanClassicHardClears }
             : {}),
@@ -1092,8 +1260,10 @@ export function mergeCampaignData(
                 lab: sanitizeLabAllocations(
                   local.lab,
                   getTotalLabStarBudget({
-                    stars: local.stars,
+                    stars: cleanStars,
                     classicStars: cleanClassicStars,
+                    starsByDifficulty: cleanStarsByDiff,
+                    classicStarsByDifficulty: cleanClassicStarsByDiff,
                     contracts: cleanContracts,
                     adBonusStars: cleanAdBonusStars,
                   })
@@ -1113,15 +1283,32 @@ export function mergeCampaignData(
       const cleanDaily = sanitizeDailyBest(cloud.dailyBest);
       const cleanContracts = sanitizeContracts(cloud.contracts);
       const cleanDiffClears = sanitizeDifficultyClears(cloud.difficultyClears);
-      const cleanClassicStars = sanitizeClassicStars(cloud.classicStars);
+      const cleanStarsByDiff = sanitizeDifficultyStarsMap(
+        cloud.starsByDifficulty,
+        cloud.stars,
+        CAMPAIGN_SECTOR_COUNT
+      );
+      const cleanClassicStarsByDiff = sanitizeDifficultyStarsMap(
+        cloud.classicStarsByDifficulty,
+        cloud.classicStars,
+        CLASSIC_SECTOR_COUNT
+      );
+      const cleanStars = cleanStarsByDiff.normal ? { ...cleanStarsByDiff.normal } : {};
+      const cleanClassicStars = cleanClassicStarsByDiff.normal
+        ? { ...cleanClassicStarsByDiff.normal }
+        : {};
       const cleanClassicHardClears = sanitizeClassicHardClears(cloud.classicHardClears);
       const cleanAdBonusStars = getAdBonusStars(cloud.adBonusStars);
       return {
         merged: {
-          stars: { ...cloud.stars },
+          stars: cleanStars,
           endlessBest: cloud.endlessBest || 1,
           updatedAt: cloudUpdated,
           ...(Object.keys(cleanClassicStars).length > 0 ? { classicStars: cleanClassicStars } : {}),
+          ...(hasAnyDifficultyStars(cleanStarsByDiff) ? { starsByDifficulty: cleanStarsByDiff } : {}),
+          ...(hasAnyDifficultyStars(cleanClassicStarsByDiff)
+            ? { classicStarsByDifficulty: cleanClassicStarsByDiff }
+            : {}),
           ...(Object.keys(cleanClassicHardClears).length > 0
             ? { classicHardClears: cleanClassicHardClears }
             : {}),
@@ -1131,8 +1318,10 @@ export function mergeCampaignData(
                 lab: sanitizeLabAllocations(
                   cloud.lab,
                   getTotalLabStarBudget({
-                    stars: cloud.stars,
+                    stars: cleanStars,
                     classicStars: cleanClassicStars,
+                    starsByDifficulty: cleanStarsByDiff,
+                    classicStarsByDifficulty: cleanClassicStarsByDiff,
                     contracts: cleanContracts,
                     adBonusStars: cleanAdBonusStars,
                   })
@@ -1152,27 +1341,48 @@ export function mergeCampaignData(
 
   // Case 4: union-max stars merge across devices; newer labUpdatedAt wins for Command Lab;
   // dailyBest picks newer date then best stats; contracts union-merge; difficultyClears union-max (insane > hard)
-  const mergedStars: Record<number, number> = {};
-  const allIds = new Set([...Object.keys(local.stars), ...Object.keys(cloud.stars)]);
-  for (const k of allIds) {
-    const id = Number(k);
-    const best = Math.max(local.stars[id] || 0, cloud.stars[id] || 0);
-    if (best > 0) mergedStars[id] = best;
-  }
+  const localStarsByDiff = sanitizeDifficultyStarsMap(
+    local.starsByDifficulty,
+    local.stars,
+    CAMPAIGN_SECTOR_COUNT
+  );
+  const cloudStarsByDiff = sanitizeDifficultyStarsMap(
+    cloud.starsByDifficulty,
+    cloud.stars,
+    CAMPAIGN_SECTOR_COUNT
+  );
+  const mergedStarsByDiff = mergeDifficultyStarsMaps(
+    localStarsByDiff,
+    cloudStarsByDiff,
+    CAMPAIGN_SECTOR_COUNT
+  );
+  const mergedStars: Record<number, number> = mergedStarsByDiff.normal
+    ? { ...mergedStarsByDiff.normal }
+    : {};
+  const hasStarsByDiff = hasAnyDifficultyStars(mergedStarsByDiff);
 
+  const localClassicStarsByDiff = sanitizeDifficultyStarsMap(
+    local.classicStarsByDifficulty,
+    local.classicStars,
+    CLASSIC_SECTOR_COUNT
+  );
+  const cloudClassicStarsByDiff = sanitizeDifficultyStarsMap(
+    cloud.classicStarsByDifficulty,
+    cloud.classicStars,
+    CLASSIC_SECTOR_COUNT
+  );
+  const mergedClassicStarsByDiff = mergeDifficultyStarsMaps(
+    localClassicStarsByDiff,
+    cloudClassicStarsByDiff,
+    CLASSIC_SECTOR_COUNT
+  );
+  const mergedClassicStars: Record<number, number> = mergedClassicStarsByDiff.normal
+    ? { ...mergedClassicStarsByDiff.normal }
+    : {};
+  const hasClassicStars = Object.keys(mergedClassicStars).length > 0;
+  const hasClassicStarsByDiff = hasAnyDifficultyStars(mergedClassicStarsByDiff);
   const localClassicStars = sanitizeClassicStars(local.classicStars);
   const cloudClassicStars = sanitizeClassicStars(cloud.classicStars);
-  const mergedClassicStars: Record<number, number> = {};
-  const allClassicIds = new Set([
-    ...Object.keys(localClassicStars),
-    ...Object.keys(cloudClassicStars),
-  ]);
-  for (const k of allClassicIds) {
-    const id = Number(k);
-    const best = Math.max(localClassicStars[id] || 0, cloudClassicStars[id] || 0);
-    if (best > 0) mergedClassicStars[id] = best;
-  }
-  const hasClassicStars = Object.keys(mergedClassicStars).length > 0;
 
   const mergedBest = Math.max(local.endlessBest || 1, cloud.endlessBest || 1);
   const mergedContracts = mergeContracts(local.contracts, cloud.contracts);
@@ -1182,6 +1392,8 @@ export function mergeCampaignData(
   const earnedTotal = getTotalLabStarBudget({
     stars: mergedStars,
     classicStars: mergedClassicStars,
+    starsByDifficulty: mergedStarsByDiff,
+    classicStarsByDifficulty: mergedClassicStarsByDiff,
     contracts: mergedContracts,
     adBonusStars: mergedAdBonus,
   });
@@ -1231,6 +1443,12 @@ export function mergeCampaignData(
   if (hasClassicStars) {
     merged.classicStars = mergedClassicStars;
   }
+  if (hasStarsByDiff) {
+    merged.starsByDifficulty = mergedStarsByDiff;
+  }
+  if (hasClassicStarsByDiff) {
+    merged.classicStarsByDifficulty = mergedClassicStarsByDiff;
+  }
   if (hasClassicHardClears) {
     merged.classicHardClears = mergedClassicHardClears;
   }
@@ -1254,6 +1472,8 @@ export function mergeCampaignData(
   const writeToLocal =
     !starsEqual(mergedStars, local.stars) ||
     !starsEqual(mergedClassicStars, localClassicStars) ||
+    !difficultyStarsEqual(mergedStarsByDiff, localStarsByDiff, CAMPAIGN_SECTOR_COUNT) ||
+    !difficultyStarsEqual(mergedClassicStarsByDiff, localClassicStarsByDiff, CLASSIC_SECTOR_COUNT) ||
     mergedBest !== (local.endlessBest || 1) ||
     mergedAdBonus !== localAdBonus ||
     (hasAnyLab && (!labEqual(mergedLab, local.lab) || (chosenLabTs > 0 && chosenLabTs !== localLabTs))) ||
@@ -1263,7 +1483,9 @@ export function mergeCampaignData(
     !classicHardClearsEqual(mergedClassicHardClears, local.classicHardClears) ||
     (Boolean(local.resetAt) &&
       (Object.keys(mergedStars).length > 0 ||
+        hasStarsByDiff ||
         hasClassicStars ||
+        hasClassicStarsByDiff ||
         mergedBest > 1 ||
         mergedAdBonus > 0 ||
         getSpentStars(mergedLab) > 0 ||
@@ -1274,6 +1496,8 @@ export function mergeCampaignData(
   const pushToCloud =
     !starsEqual(mergedStars, cloud.stars) ||
     !starsEqual(mergedClassicStars, cloudClassicStars) ||
+    !difficultyStarsEqual(mergedStarsByDiff, cloudStarsByDiff, CAMPAIGN_SECTOR_COUNT) ||
+    !difficultyStarsEqual(mergedClassicStarsByDiff, cloudClassicStarsByDiff, CLASSIC_SECTOR_COUNT) ||
     mergedBest !== (cloud.endlessBest || 1) ||
     mergedAdBonus !== cloudAdBonus ||
     (hasAnyLab && (!labEqual(mergedLab, cloud.lab) || (chosenLabTs > 0 && chosenLabTs !== cloudLabTs))) ||
@@ -1283,7 +1507,9 @@ export function mergeCampaignData(
     !classicHardClearsEqual(mergedClassicHardClears, cloud.classicHardClears) ||
     (Boolean(cloud.resetAt) &&
       (Object.keys(mergedStars).length > 0 ||
+        hasStarsByDiff ||
         hasClassicStars ||
+        hasClassicStarsByDiff ||
         mergedBest > 1 ||
         mergedAdBonus > 0 ||
         getSpentStars(mergedLab) > 0 ||
@@ -1516,9 +1742,9 @@ export interface ProgressStore {
   readonly hasCloud: boolean;
   readonly status: CloudSyncState;
   loadCampaign(): CampaignData;
-  saveStar(sectorId: number, starsEarned: number): void;
+  saveStar(sectorId: number, starsEarned: number, difficulty?: DifficultyId): void;
   saveDifficultyClear(sectorId: number, difficulty: DifficultyId): void;
-  saveClassicStar(mapId: number, starsEarned: number): void;
+  saveClassicStar(mapId: number, starsEarned: number, difficulty?: DifficultyId): void;
   saveClassicHardClear(mapId: number, difficulty: DifficultyId): void;
   saveEndlessBest(wave: number): void;
   saveDailyBest(record: DailyBestRecord): boolean;
@@ -1636,12 +1862,25 @@ export function createProgressStore(options: ProgressStoreOptions = {}): Progres
       return loadCampaignData(storage);
     },
 
-    saveStar(sectorId: number, starsEarned: number): void {
-      if (!sectorId || sectorId <= 0) return;
+    saveStar(sectorId: number, starsEarned: number, difficulty: DifficultyId = 'normal'): void {
+      if (!Number.isInteger(sectorId) || sectorId < 1 || sectorId > CAMPAIGN_SECTOR_COUNT) return;
+      const clamped = Math.max(0, Math.min(3, Math.floor(starsEarned)));
+      if (clamped <= 0) return;
       const data = loadCampaignData(storage);
-      const prev = data.stars[sectorId] || 0;
-      if (starsEarned > prev) {
-        data.stars[sectorId] = starsEarned;
+      const byDiff = sanitizeDifficultyStarsMap(
+        data.starsByDifficulty,
+        data.stars,
+        CAMPAIGN_SECTOR_COUNT
+      );
+      const bucket = byDiff[difficulty] ? { ...byDiff[difficulty] } : {};
+      const prev = bucket[sectorId] || 0;
+      if (clamped > prev) {
+        bucket[sectorId] = clamped;
+        byDiff[difficulty] = bucket;
+        data.starsByDifficulty = byDiff;
+        if (difficulty === 'normal') {
+          data.stars[sectorId] = clamped;
+        }
         data.updatedAt = now();
         delete data.resetAt;
         writeLocalCampaign(data);
@@ -1667,16 +1906,25 @@ export function createProgressStore(options: ProgressStoreOptions = {}): Progres
       enqueueCampaign(JSON.stringify(data));
     },
 
-    saveClassicStar(mapId: number, starsEarned: number): void {
+    saveClassicStar(mapId: number, starsEarned: number, difficulty: DifficultyId = 'normal'): void {
       if (!Number.isInteger(mapId) || mapId < 1 || mapId > CLASSIC_SECTOR_COUNT) return;
       const clamped = Math.max(0, Math.min(3, Math.floor(starsEarned)));
       if (clamped <= 0) return;
       const data = loadCampaignData(storage);
-      const cStars = sanitizeClassicStars(data.classicStars);
-      const prev = cStars[mapId] || 0;
+      const byDiff = sanitizeDifficultyStarsMap(
+        data.classicStarsByDifficulty,
+        data.classicStars,
+        CLASSIC_SECTOR_COUNT
+      );
+      const bucket = byDiff[difficulty] ? { ...byDiff[difficulty] } : {};
+      const prev = bucket[mapId] || 0;
       if (clamped > prev) {
-        cStars[mapId] = clamped;
-        data.classicStars = cStars;
+        bucket[mapId] = clamped;
+        byDiff[difficulty] = bucket;
+        data.classicStarsByDifficulty = byDiff;
+        if (difficulty === 'normal') {
+          data.classicStars = { ...bucket };
+        }
         data.updatedAt = now();
         delete data.resetAt;
         writeLocalCampaign(data);

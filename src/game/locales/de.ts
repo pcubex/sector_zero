@@ -77,9 +77,9 @@ export const de: Record<TKey, string> = {
   'diff.normal': 'NORMAL',
   'diff.hard': 'SCHWER',
   'diff.insane': 'WAHNSINN',
-  'diff.normal.desc': '1.0× LP · 20 Leben',
-  'diff.hard.desc': '1.4× LP · +12% TMP · -15% Wellen-Gold',
-  'diff.insane.desc': '1.9× LP · +20% TMP · -25% Gold · 10 Leben',
+  'diff.normal.desc': '1.0× LP · 20 Leben · 1.0× Labor',
+  'diff.hard.desc': '1.4× LP · +5 Wellen · -15% Gold · 1.5× Labor',
+  'diff.insane.desc': '1.9× LP · +10 Wellen · 10 Leben · 2.2× Labor',
 
   // ---- orbital modules
   'ability.loadout': 'ORBITALMODULE (2/4)',
@@ -702,6 +702,7 @@ export const de: Record<TKey, string> = {
   'prep.maze.sub': 'Eigenes Labyrinth · 5 Kapseln (S1–S15)',
   'lock.clearPrev': '{prev} abschließen',
   'lock.clearOrStars': '{prev} oder ★ {stars}',
+  'lock.clearDiff': '{code} auf {diff} abschließen',
   'lock.cardHint': 'Gesperrt: {cond}',
   'lock.diffNeed': '{diff} ab ★ {req} (noch {miss})',
   'lock.devAll': 'ALLE FREI',

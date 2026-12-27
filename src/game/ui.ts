@@ -16,6 +16,8 @@ import {
   getClassicEvolutionCost,
   getClassicEvolutions,
   getClassicTowerCost,
+  getEffectiveTotalWaves,
+  getEffectiveWavesBeforeBoss,
   getMissionSectorConfig,
   getMvpTower,
   getNextWavePreview,
@@ -78,7 +80,9 @@ import {
   getClassicStarsTotal,
   getContractBonusStars,
   getEffectiveWallRemoveCost,
+  getMapStars,
   getMazeStarsTotal,
+  getModeStarsTotalForDifficulty,
   getPerkLevel,
   getPerkNextCost,
   getSpentStars,
@@ -784,6 +788,12 @@ const LOCK_ICON_SVG =
   '<svg class="lock-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 
 export function formatLevelLockCondition(status: LevelLockStatus): string {
+  if (status.requiredDifficulty && status.mapCode) {
+    return t('lock.clearDiff', {
+      code: status.mapCode,
+      diff: t(`diff.${status.requiredDifficulty}` as TKey),
+    });
+  }
   if (status.prevCode && status.requiredModeStars !== null && status.requiredModeStars > 0) {
     return t('lock.clearOrStars', { prev: status.prevCode, stars: status.requiredModeStars });
   }
@@ -879,15 +889,14 @@ export function renderSectorScreen(
   sectorLockHintText = ''
 ): void {
   const isClassic = activeMode === 'classic';
-  const modeEarned = isClassic
-    ? getClassicStarsTotal(campaign.classicStars)
-    : getMazeStarsTotal(campaign.stars);
+  const modeEarned = getModeStarsTotalForDifficulty(campaign, activeMode, selectedDifficulty);
   const modeMax = (isClassic ? CLASSIC_MAPS.length : SECTORS.length) * 3;
 
   dom.sectorModeTitle.textContent = t(isClassic ? 'prep.classic.title' : 'prep.maze.title');
   dom.sectorModeSub.textContent = t(isClassic ? 'prep.classic.sub' : 'prep.maze.sub');
   dom.sectorDevPill.style.display = unlockAll ? 'inline-flex' : 'none';
   dom.totalStarsLabel.textContent = `★ ${modeEarned}/${modeMax}`;
+  dom.totalStarsLabel.dataset.diff = selectedDifficulty;
 
   dom.difficultySelector.querySelectorAll<HTMLButtonElement>('[data-diff]').forEach((btn) => {
     const diff = btn.dataset.diff as DifficultyId | undefined;
@@ -942,8 +951,8 @@ export function renderSectorScreen(
   if (isClassic) {
     for (let i = 0; i < CLASSIC_MAPS.length; i++) {
       const m = CLASSIC_MAPS[i];
-      const st = campaign.classicStars?.[m.id] || 0;
-      const lock = getClassicMapLockStatus(m.id, campaign, unlockAll);
+      const st = getMapStars(campaign, 'classic', m.id, selectedDifficulty);
+      const lock = getClassicMapLockStatus(m.id, campaign, unlockAll, selectedDifficulty);
       const locked = !lock.unlocked;
       const lockCond = locked ? formatLevelLockCondition(lock) : '';
       const diffClear = campaign.classicHardClears?.[m.id];
@@ -953,6 +962,7 @@ export function renderSectorScreen(
           : '';
       const portalCount = getUniqueClassicPortals(m).length;
       const portalTag = `<span class="classic-card-portals">${tn('classic.portals', portalCount)}</span>`;
+      const wavesBeforeBoss = getEffectiveWavesBeforeBoss(m, selectedDifficulty);
       let starHtml = '';
       for (let k = 1; k <= 3; k++) {
         starHtml += `<span class="${k <= st ? 'earned' : ''}">★</span>`;
@@ -982,11 +992,11 @@ export function renderSectorScreen(
                 ${portalTag}
                 ${diffBadge}
               </div>
-              <div class="sector-detail">${locked ? `<span class="sector-lock-cond">${lockCond}</span>` : `${tn('sector.waves', m.wavesBeforeBoss)} + ${m.doubleBoss ? t('sector.dualBoss') : t('sector.boss')} · ${classicMapSub(m.id)}`}</div>
+              <div class="sector-detail">${locked ? `<span class="sector-lock-cond">${lockCond}</span>` : `${tn('sector.waves', wavesBeforeBoss)} + ${m.doubleBoss ? t('sector.dualBoss') : t('sector.boss')} · ${classicMapSub(m.id)}`}</div>
             </div>
           </div>
           <div class="sector-right">
-            ${locked ? `<span class="sector-deploy-tag locked-tag">${t('lock.tag')}</span>` : `<div class="sector-stars" aria-label="${t('sector.stars.aria', { n: st })}">${starHtml}</div><span class="sector-deploy-tag">${t('deploy.tag')}</span>`}
+            ${locked ? `<span class="sector-deploy-tag locked-tag">${t('lock.tag')}</span>` : `<div class="sector-stars" data-diff="${selectedDifficulty}" aria-label="${t('sector.stars.aria', { n: st })}">${starHtml}</div><span class="sector-deploy-tag">${t('deploy.tag')}</span>`}
           </div>
         </button>
       `;
@@ -994,8 +1004,8 @@ export function renderSectorScreen(
   } else {
     for (let i = 0; i < SECTORS.length; i++) {
       const s = SECTORS[i];
-      const st = campaign.stars[s.id] || 0;
-      const lock = getMazeSectorLockStatus(s.id, campaign, unlockAll);
+      const st = getMapStars(campaign, 'maze', s.id, selectedDifficulty);
+      const lock = getMazeSectorLockStatus(s.id, campaign, unlockAll, selectedDifficulty);
       const locked = !lock.unlocked;
       const lockCond = locked ? formatLevelLockCondition(lock) : '';
       const diffClear = campaign.difficultyClears?.[s.id];
@@ -1003,6 +1013,7 @@ export function renderSectorScreen(
         diffClear === 'insane' || diffClear === 'hard'
           ? `<span class="diff-clear-badge ${diffClear}">${t(`diff.${diffClear}` as TKey)}</span>`
           : '';
+      const wavesBeforeBoss = getEffectiveWavesBeforeBoss(s, selectedDifficulty);
       let starHtml = '';
       for (let k = 1; k <= 3; k++) {
         starHtml += `<span class="${k <= st ? 'earned' : ''}">★</span>`;
@@ -1028,11 +1039,11 @@ export function renderSectorScreen(
                 <div class="sector-name">${sectorName(s.id)}</div>
                 ${diffBadge}
               </div>
-              <div class="sector-detail">${locked ? `<span class="sector-lock-cond">${lockCond}</span>` : `${tn('sector.waves', s.wavesBeforeBoss)} + ${s.doubleBoss ? t('sector.dualBoss') : t('sector.boss')} · ${sectorSub(s.id)}`}</div>
+              <div class="sector-detail">${locked ? `<span class="sector-lock-cond">${lockCond}</span>` : `${tn('sector.waves', wavesBeforeBoss)} + ${s.doubleBoss ? t('sector.dualBoss') : t('sector.boss')} · ${sectorSub(s.id)}`}</div>
             </div>
           </div>
           <div class="sector-right">
-            ${locked ? `<span class="sector-deploy-tag locked-tag">${t('lock.tag')}</span>` : `<div class="sector-stars" aria-label="${t('sector.stars.aria', { n: st })}">${starHtml}</div><span class="sector-deploy-tag">${t('deploy.tag')}</span>`}
+            ${locked ? `<span class="sector-deploy-tag locked-tag">${t('lock.tag')}</span>` : `<div class="sector-stars" data-diff="${selectedDifficulty}" aria-label="${t('sector.stars.aria', { n: st })}">${starHtml}</div><span class="sector-deploy-tag">${t('deploy.tag')}</span>`}
           </div>
         </button>
       `;
@@ -2011,11 +2022,12 @@ export function updateVictoryModalUI(
     starStr += `<span class="${i <= stars ? 'earned' : ''}">★</span>`;
   }
   dom.victoryStars.innerHTML = starStr;
+  dom.victoryStars.dataset.diff = state.difficulty;
   const displayName = state.mode === 'classic' ? classicMapName(sec.id) : sectorName(sec.id);
   dom.victorySub.textContent = t('victory.cleared', { name: displayName });
   dom.vicLives.textContent = String(lives);
   dom.vicKills.textContent = String(kills);
-  dom.vicWaves.textContent = String(sec.totalWaves);
+  dom.vicWaves.textContent = String(getEffectiveTotalWaves(sec, state.difficulty));
   dom.btnVictoryShare.textContent = t('btn.share');
   dom.btnVictoryShare.classList.remove('copied');
   const showDoubleBtn = canDoubleReward || doubleRewardClaimed;
@@ -2087,11 +2099,12 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
   const effectiveId = isClassic ? state.classicSectorId || state.sectorId : state.sectorId;
   const classicMap = isClassic ? getClassicMapConfig(effectiveId) : null;
   const sec = getMissionSectorConfig(effectiveId, state.mode, state.dailyDate);
+  const totalWaves = getEffectiveTotalWaves(sec, state.difficulty);
 
   dom.appShell.classList.toggle('classic-mode', isClassic);
   dom.sidebarHotkeys.textContent = t(isClassic ? 'classic.sidebar.hotkeys' : 'sidebar.hotkeys');
 
-  dom.hudWave.textContent = sec.id !== 0 ? `${state.wave}/${sec.totalWaves}` : String(state.wave);
+  dom.hudWave.textContent = sec.id !== 0 ? `${state.wave}/${totalWaves}` : String(state.wave);
   dom.hudLives.textContent = String(Math.max(0, state.lives));
   dom.hudLives.classList.toggle('lives-low', state.lives <= 5);
   const shieldActive = state.aegisShieldCharges > 0 && state.aegisShieldTimer > 0;
@@ -2168,7 +2181,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     aliveEnemies,
     wave: state.wave,
     sectorId: effectiveId,
-    totalWaves: sec.totalWaves,
+    totalWaves,
     pendingDirectivesCount: state.pendingDirectives.length,
     takenDirectives: state.directives,
   });
@@ -2181,8 +2194,8 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
 
   dom.phaseSub.classList.remove('phase-air-warn');
   dom.phaseSub.style.display = '';
-  const nextIsAir = isAirWave(state.wave, effectiveId, state.mode);
-  const nextIsMixedAir = !nextIsAir && isMixedAirWave(state.wave, effectiveId, state.mode);
+  const nextIsAir = isAirWave(state.wave, effectiveId, state.mode, state.difficulty);
+  const nextIsMixedAir = !nextIsAir && isMixedAirWave(state.wave, effectiveId, state.mode, state.difficulty);
   const preview = state.phase === 'WAVE_COMBAT' ? null : getNextWavePreview(state);
 
   const previewPills: string[] = [];
@@ -2233,7 +2246,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     dom.phaseSub.style.display = 'none';
   } else if (state.phase === 'WAVE_COMBAT') {
     const alive = aliveEnemies + state.spawnQueue.length;
-    const isBoss = sec.id !== 0 ? state.wave === sec.totalWaves : state.wave % 5 === 0;
+    const isBoss = sec.id !== 0 ? state.wave === totalWaves : state.wave % 5 === 0;
     const bossLabel = isBoss
       ? enemyName(getBossKindForLevel(effectiveId, state.wave, state.mode, state.dailyDate)).toUpperCase()
       : '';
