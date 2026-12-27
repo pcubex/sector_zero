@@ -320,7 +320,7 @@ export const ptBr: Record<TKey, string> = {
   'settings.sfx': 'EFEITOS SONOROS',
   'settings.sfxSub': 'Tiros, fusões, alarmes e impactos',
   'settings.autowave': 'AUTO-ONDA',
-  'settings.autowaveSub': 'Inicia a onda 1,2s após implantação',
+  'settings.autowaveSub': 'Inicia a onda 15s após implantação',
   'settings.lang': 'IDIOMA',
   'settings.cloud': 'PROGRESSO NA NUVEM',
   'settings.cloudLocalSub': 'Salvo localmente neste aparelho',

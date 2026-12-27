@@ -320,7 +320,7 @@ export const es: Record<TKey, string> = {
   'settings.sfx': 'EFECTOS DE SONIDO',
   'settings.sfxSub': 'Disparos, fusiones, alarmas e impactos',
   'settings.autowave': 'AUTO-OLEADA',
-  'settings.autowaveSub': 'Lanza la oleada 1,2s tras desplegar',
+  'settings.autowaveSub': 'Lanza la oleada 15s tras desplegar',
   'settings.lang': 'IDIOMA',
   'settings.cloud': 'PROGRESO EN LA NUBE',
   'settings.cloudLocalSub': 'Guardado localmente en este dispositivo',

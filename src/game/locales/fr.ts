@@ -320,7 +320,7 @@ export const fr: Record<TKey, string> = {
   'settings.sfx': 'EFFETS SONORES',
   'settings.sfxSub': 'Tirs, fusions, alertes & impacts',
   'settings.autowave': 'VAGUE AUTO',
-  'settings.autowaveSub': 'Lance la vague 1,2s après déploiement',
+  'settings.autowaveSub': 'Lance la vague 15s après déploiement',
   'settings.lang': 'LANGUE',
   'settings.cloud': 'PROGRESSION CLOUD',
   'settings.cloudLocalSub': 'Enregistrée localement sur cet appareil',

@@ -320,7 +320,7 @@ export const en = {
   'settings.sfx': 'SOUND EFFECTS',
   'settings.sfxSub': 'Turret fire, fusions, alarms & impacts',
   'settings.autowave': 'AUTO-WAVE',
-  'settings.autowaveSub': 'Auto-launch next wave 1.2s after deployment',
+  'settings.autowaveSub': 'Auto-launch next wave 15s after deployment',
   'settings.lang': 'INTERFACE LANGUAGE',
   'settings.cloud': 'CLOUD PROGRESS',
   'settings.cloudLocalSub': 'Saved locally on this device',

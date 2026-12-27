@@ -320,7 +320,7 @@ export const de: Record<TKey, string> = {
   'settings.sfx': 'SOUNDEFFEKTE',
   'settings.sfxSub': 'Turmfeuer, Fusionen, Alarme & Treffer',
   'settings.autowave': 'AUTO-WELLE',
-  'settings.autowaveSub': 'Nächste Welle 1,2s nach Aufbau starten',
+  'settings.autowaveSub': 'Nächste Welle 15s nach Aufbau starten',
   'settings.lang': 'SPRACHE',
   'settings.cloud': 'CLOUD-FORTSCHRITT',
   'settings.cloudLocalSub': 'Lokal auf diesem Gerät gespeichert',

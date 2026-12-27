@@ -308,7 +308,7 @@ export const uk: Record<TKey, string> = {
   'settings.sfx': 'ЗВУКОВІ ЕФЕКТИ',
   'settings.sfxSub': 'Постріли, злиття, сирени та вибухи',
   'settings.autowave': 'АВТО-ХВИЛЯ',
-  'settings.autowaveSub': 'Автозапуск наступної хвилі через 1.2с після вибору',
+  'settings.autowaveSub': 'Автозапуск наступної хвилі через 15с після вибору',
   'settings.lang': 'МОВА ІНТЕРФЕЙСУ',
   'settings.cloud': 'ХМАРНЕ ЗБЕРЕЖЕННЯ',
   'settings.cloudLocalSub': 'Зберігається локально на пристрої',
