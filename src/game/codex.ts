@@ -79,6 +79,11 @@ import {
   getTowerSpriteUrl,
 } from './sprites.ts';
 import {
+  SYNERGY_LIST,
+  type SynergyId,
+  type SynergyStatusId,
+} from './synergies.ts';
+import {
   BASE_ELEMENTS,
   PODS_PER_DRAFT,
   type AbilityId,
@@ -569,3 +574,42 @@ export function getCodexMechanicsData(): CodexMechanicsData {
     insaneUnlockStars: DIFFICULTY_UNLOCK_STARS.insane,
   };
 }
+
+export interface CodexSynergyEntry {
+  id: SynergyId;
+  icon: string;
+  color: string;
+  status: SynergyStatusId;
+  statusTowers: readonly TowerId[];
+  detonators: readonly TowerId[];
+  damageBonusPct: number;
+  extraChains: number;
+  armorIgnorePct: number;
+  burnExtendSec: number;
+  maxBurnTimer: number;
+  aoeRadius: number;
+  aoeDamagePct: number;
+  requiresSplash: boolean;
+  requiresArmor: boolean;
+}
+
+export function buildCodexSynergyEntries(): CodexSynergyEntry[] {
+  return SYNERGY_LIST.map((def) => ({
+    id: def.id,
+    icon: def.icon,
+    color: def.color,
+    status: def.status,
+    statusTowers: def.statusTowers,
+    detonators: def.detonators,
+    damageBonusPct: Math.round((def.damageMul - 1) * 100),
+    extraChains: def.extraChains,
+    armorIgnorePct: Math.round(def.armorIgnorePct * 100),
+    burnExtendSec: def.burnExtendSec,
+    maxBurnTimer: def.maxBurnTimer,
+    aoeRadius: def.aoeRadius,
+    aoeDamagePct: Math.round(def.aoeDamageMul * 100),
+    requiresSplash: Boolean(def.requiresSplash),
+    requiresArmor: Boolean(def.requiresArmor),
+  }));
+}
+

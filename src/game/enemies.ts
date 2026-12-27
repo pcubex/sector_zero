@@ -387,7 +387,8 @@ export interface ShieldedDamageResult {
 export function applyShieldedDamage(
   enemy: Enemy,
   rawDmg: number,
-  isBurn = false
+  isBurn = false,
+  armorIgnorePct = 0
 ): ShieldedDamageResult {
   const out: ShieldedDamageResult = {
     totalDealt: 0,
@@ -423,8 +424,11 @@ export function applyShieldedDamage(
   // 2. Direct hit damage reduction via armor / armorPct (burn bypasses carapace & armor).
   let effectiveHit = remaining;
   if (!isBurn) {
-    const clampedPct = Math.max(0, Math.min(0.9, enemy.armorPct));
-    effectiveHit = Math.max(1, Math.round(remaining * (1 - clampedPct) - Math.max(0, enemy.armor)));
+    const basePct = Math.max(0, Math.min(0.9, enemy.armorPct));
+    const armorFactor = armorIgnorePct > 0 ? 1 - Math.max(0, Math.min(1, armorIgnorePct)) : 1;
+    const clampedPct = basePct * armorFactor;
+    const effArmor = Math.max(0, enemy.armor) * armorFactor;
+    effectiveHit = Math.max(1, Math.round(remaining * (1 - clampedPct) - effArmor));
   }
 
   // 3. Breakable outer carapace shell (Armored Husk) absorbs direct hits before HP.

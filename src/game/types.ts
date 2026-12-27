@@ -325,6 +325,9 @@ export interface Enemy {
   burnTimer: number;
   burnDps: number;
   burnSource?: Tower;
+  acidTimer?: number;
+  gravityTimer?: number;
+  synergyFloatCd?: number;
   hitFlash: number;
   dead: boolean;
   armor: number;
@@ -593,5 +596,6 @@ export interface GameState {
   directiveRerollUsed: boolean;
   abilitiesUsed: number;
   classicEvolutionsCount: number;
+  synergyTriggers: number;
   activeThreatBanner: ThreatKind | null;
 }

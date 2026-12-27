@@ -1037,6 +1037,46 @@ function drawEnemyOverheadBars(
   ctx.restore();
 }
 
+function drawSynergyStatusOverlays(
+  ctx: CanvasRenderingContext2D,
+  e: Enemy,
+  ex: number,
+  ey: number,
+  er: number,
+  animTime: number
+): void {
+  if ((e.acidTimer ?? 0) > 0) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(132, 204, 22, 0.72)';
+    ctx.fillStyle = '#84cc16';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(ex, ey, er + 1.4, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let k = 0; k < 3; k++) {
+      const ang = animTime * 2.4 + e.id * 1.1 + k * ((Math.PI * 2) / 3);
+      const dx = ex + Math.cos(ang) * (er + 2.2);
+      const dy = ey + Math.sin(ang) * (er + 2.2) + Math.sin(animTime * 5 + k) * 0.9;
+      ctx.beginPath();
+      ctx.arc(dx, dy, 1.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  if ((e.gravityTimer ?? 0) > 0) {
+    const phase = (animTime * 2.2 + e.id * 0.17) % 1;
+    const pullR = er + 2.4 + (1 - phase) * 3.4;
+    ctx.save();
+    ctx.strokeStyle = `rgba(168, 85, 247, ${(0.35 + phase * 0.5).toFixed(2)})`;
+    ctx.lineWidth = 1.3;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.arc(ex, ey, pullR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 function drawXenosEnemy(
   ctx: CanvasRenderingContext2D,
   e: Enemy,
@@ -1112,6 +1152,7 @@ function drawXenosEnemy(
       ctx.stroke();
       ctx.restore();
     }
+    drawSynergyStatusOverlays(ctx, e, ex, ey, er, animTime);
     if (isBoss && (e.enrageTimer ?? 0) > 0) {
       const auraPulse = 0.55 + 0.45 * Math.sin(animTime * 14);
       ctx.save();
@@ -1351,6 +1392,7 @@ function drawXenosEnemy(
     ctx.stroke();
     ctx.restore();
   }
+  drawSynergyStatusOverlays(ctx, e, ex, ey, er, animTime);
 
   // Boss Phase 2 enrage aura
   if (isBoss && (e.enrageTimer ?? 0) > 0) {

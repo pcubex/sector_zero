@@ -50,12 +50,24 @@ import {
   buildCodexBossEntries,
   buildCodexDirectiveEntries,
   buildCodexEnemyEntries,
+  buildCodexSynergyEntries,
   buildCodexTowerEntries,
   getCodexBossResist,
   getCodexDirectiveSchedule,
   getCodexMechanicsData,
   isCodexTab,
 } from './game/codex.ts';
+import {
+  ACID_STATUS_DURATION,
+  GRAVITY_STATUS_DURATION,
+  OVERHEAT_MAX_BURN_TIMER,
+  SYNERGY_DEFS,
+  SYNERGY_LIST,
+  applyOverheatBurnExtension,
+  evaluateTowerSynergy,
+  resolveConductiveChainLimit,
+  type SynergyTargetSnapshot,
+} from './game/synergies.ts';
 import {
   ALL_ENEMY_VARIANT_KEYS,
   ENEMY_SPRITE_FRAMES,
@@ -4669,11 +4681,256 @@ test('Sprint 12: Long waves (+5 hard / +10 insane) and Command Lab multipliers (
   assert.equal(getAvailableStars(respecced), 22);
 });
 
+function makeSynergySnapshot(overrides: Partial<SynergyTargetSnapshot> = {}): SynergyTargetSnapshot {
+  return {
+    slowTimer: 0,
+    freezeTimer: 0,
+    burnTimer: 0,
+    acidTimer: 0,
+    gravityTimer: 0,
+    armor: 0,
+    armorPct: 0,
+    armorHp: 0,
+    ...overrides,
+  };
+}
 
+function makeArmorTestEnemy(overrides: Partial<Enemy> = {}): Enemy {
+  return {
+    id: 1,
+    kind: 'armored',
+    x: 5,
+    y: 5,
+    heading: 0,
+    hp: 500,
+    maxHp: 500,
+    speed: 1,
+    reward: 10,
+    lifeCost: 1,
+    radius: 0.3,
+    flying: false,
+    slowTimer: 0,
+    slowFactor: 0,
+    freezeTimer: 0,
+    burnTimer: 0,
+    burnDps: 0,
+    acidTimer: 0,
+    gravityTimer: 0,
+    synergyFloatCd: 0,
+    hitFlash: 0,
+    dead: false,
+    armor: 10,
+    armorPct: 0.4,
+    regen: 0,
+    heal: 0,
+    splits: 0,
+    splitHp: 0,
+    armorHp: 0,
+    maxArmorHp: 0,
+    shield: 0,
+    maxShield: 0,
+    shieldDelayTimer: 0,
+    shieldRegenDelay: 0,
+    shieldRegenRate: 0,
+    dropCount: 0,
+    dropHp: 0,
+    ...overrides,
+  };
+}
 
+test('synergies: evaluateTowerSynergy covers all 6 elemental combos and negative guards', () => {
+  assert.equal(SYNERGY_LIST.length, 6);
+  assert.equal(ACID_STATUS_DURATION, 4.0);
+  assert.equal(GRAVITY_STATUS_DURATION, 3.0);
 
+  // 1. Conductive (Frost + tesla_coil / ion_beam)
+  const chilled = makeSynergySnapshot({ slowTimer: 1.2 });
+  const frozen = makeSynergySnapshot({ freezeTimer: 0.6 });
+  const condTesla = evaluateTowerSynergy('tesla_coil', chilled);
+  assert.ok(condTesla);
+  assert.equal(condTesla.id, 'conductive');
+  assert.equal(condTesla.damageMul, 1.15);
+  assert.equal(condTesla.extraChains, 1);
 
+  const condIon = evaluateTowerSynergy('ion_beam', frozen);
+  assert.ok(condIon);
+  assert.equal(condIon.id, 'conductive');
+  assert.equal(condIon.damageMul, 1.15);
+  assert.equal(condIon.extraChains, 0);
+  assert.equal(evaluateTowerSynergy('tesla_coil', makeSynergySnapshot()), null);
 
+  // 2. Brittle (Frost + railgun / mortar on armored enemy)
+  assert.equal(evaluateTowerSynergy('railgun', chilled), null, 'brittle requires armor');
+  const brittleRail = evaluateTowerSynergy('railgun', makeSynergySnapshot({ slowTimer: 1, armor: 5 }));
+  assert.ok(brittleRail);
+  assert.equal(brittleRail.id, 'brittle');
+  assert.equal(brittleRail.damageMul, 1.2);
 
+  const brittleMortarPct = evaluateTowerSynergy(
+    'mortar',
+    makeSynergySnapshot({ freezeTimer: 0.5, armorPct: 0.25 }),
+    true
+  );
+  assert.ok(brittleMortarPct);
+  assert.equal(brittleMortarPct.id, 'brittle');
 
+  const brittleShell = evaluateTowerSynergy('railgun', makeSynergySnapshot({ slowTimer: 0.5, armorHp: 40 }));
+  assert.ok(brittleShell);
+  assert.equal(brittleShell.id, 'brittle');
 
+  // 3. Thermal Reaction (Burn + acid_mist)
+  const burning = makeSynergySnapshot({ burnTimer: 2.5 });
+  const thermal = evaluateTowerSynergy('acid_mist', burning, true);
+  assert.ok(thermal);
+  assert.equal(thermal.id, 'thermal_reaction');
+  assert.equal(thermal.damageMul, 1);
+  assert.equal(thermal.aoeRadius, 1.35);
+  assert.equal(thermal.aoeDamageMul, 0.35);
+  assert.equal(thermal.aoeColor, '#fb923c');
+  assert.equal(evaluateTowerSynergy('acid_mist', makeSynergySnapshot(), true), null);
+
+  // 4. Overheat (Burn + plasma / laser)
+  for (const id of ['plasma', 'laser'] as const) {
+    const ov = evaluateTowerSynergy(id, burning);
+    assert.ok(ov);
+    assert.equal(ov.id, 'overheat');
+    assert.equal(ov.damageMul, 1.15);
+    assert.equal(ov.burnExtendSec, 1.5);
+    assert.equal(ov.maxBurnTimer, 6.0);
+  }
+
+  // 5. Corrosion (Acid + gatling / flak_storm / sam)
+  const acidEnemy = makeSynergySnapshot({ acidTimer: 3.0 });
+  for (const id of ['gatling', 'flak_storm', 'sam'] as const) {
+    const corr = evaluateTowerSynergy(id, acidEnemy);
+    assert.ok(corr);
+    assert.equal(corr.id, 'corrosion');
+    assert.equal(corr.armorIgnorePct, 0.5);
+    assert.equal(corr.damageMul, 1.15);
+  }
+  assert.equal(evaluateTowerSynergy('gatling', makeSynergySnapshot()), null);
+
+  // 6. Singularity (Gravity + mortar / orbital_strike / napalm_siege on splash only)
+  const gravEnemy = makeSynergySnapshot({ gravityTimer: 2.0 });
+  for (const id of ['mortar', 'orbital_strike', 'napalm_siege'] as const) {
+    assert.equal(evaluateTowerSynergy(id, gravEnemy, false), null, `${id} singularity requires splash`);
+    const sing = evaluateTowerSynergy(id, gravEnemy, true);
+    assert.ok(sing);
+    assert.equal(sing.id, 'singularity');
+    assert.equal(sing.damageMul, 1.15);
+  }
+});
+
+test('synergies: applyShieldedDamage ignores 50% armor when armorIgnorePct = 0.5 and preserves default behavior', () => {
+  const eDefault = makeArmorTestEnemy();
+  const eZero = makeArmorTestEnemy();
+  const eIgnore = makeArmorTestEnemy();
+
+  // Base hit: raw=100, armorPct=0.4, armor=10 => round(100 * 0.6 - 10) = 50
+  const rDefault = applyShieldedDamage(eDefault, 100, false);
+  const rZero = applyShieldedDamage(eZero, 100, false, 0);
+  assert.equal(rDefault.hpDealt, 50);
+  assert.equal(rZero.hpDealt, 50);
+
+  // 50% armor ignore: effPct=0.2, effArmor=5 => round(100 * 0.8 - 5) = 75
+  const rIgnore = applyShieldedDamage(eIgnore, 100, false, 0.5);
+  assert.equal(rIgnore.hpDealt, 75);
+  assert.equal(eIgnore.hp, 425);
+
+  // Burn still bypasses armor regardless of armorIgnorePct
+  const eBurn = makeArmorTestEnemy();
+  const rBurn = applyShieldedDamage(eBurn, 30, true, 0.5);
+  assert.equal(rBurn.hpDealt, 30);
+});
+
+test('synergies: overheat caps burnTimer at 6.0s and thermal_reaction skipSynergy prevents recursion', () => {
+  assert.equal(OVERHEAT_MAX_BURN_TIMER, 6.0);
+  let burn = 2.0;
+  burn = applyOverheatBurnExtension(burn, 1.5, 6.0);
+  assert.equal(burn, 3.5);
+  burn = applyOverheatBurnExtension(burn, 1.5, 6.0);
+  assert.equal(burn, 5.0);
+  burn = applyOverheatBurnExtension(burn, 1.5, 6.0);
+  assert.equal(burn, 6.0);
+  burn = applyOverheatBurnExtension(burn, 1.5, 6.0);
+  assert.equal(burn, 6.0, 'rapid laser hits must never exceed maxBurnTimer cap');
+  assert.equal(applyOverheatBurnExtension(0, 1.5, 6.0), 0);
+
+  // Simulate thermal_reaction blast dispatching to burning neighbors with skipSynergy=true
+  const e1 = makeArmorTestEnemy({ id: 1, x: 5, y: 5, burnTimer: 3, armor: 0, armorPct: 0 });
+  const e2 = makeArmorTestEnemy({ id: 2, x: 5.5, y: 5, burnTimer: 3, armor: 0, armorPct: 0 });
+  const enemies = [e1, e2];
+  let synergyCalls = 0;
+
+  function simDamage(target: Enemy, dmg: number, skipSynergy = false): void {
+    const syn = !skipSynergy ? evaluateTowerSynergy('acid_mist', target, true) : null;
+    applyShieldedDamage(target, dmg, false);
+    if (syn && syn.aoeRadius > 0 && syn.aoeDamageMul > 0) {
+      synergyCalls += 1;
+      const blastDmg = Math.max(1, Math.round(dmg * syn.aoeDamageMul));
+      for (const other of enemies) {
+        if (other === target || other.dead) continue;
+        if (Math.hypot(other.x - target.x, other.y - target.y) <= syn.aoeRadius) {
+          simDamage(other, blastDmg, true);
+        }
+      }
+    }
+  }
+
+  simDamage(e1, 40, false);
+  assert.equal(synergyCalls, 1, 'thermal_reaction must not recurse when splashing burning neighbors');
+  assert.equal(e1.hp, 460);
+  assert.equal(e2.hp, 486, 'neighbor takes 35% of 40 = 14 blast damage');
+});
+
+test('synergies: conductive grants +1 extra chain jump to tesla_coil once per shot', () => {
+  const plain = makeSynergySnapshot();
+  const chilled = makeSynergySnapshot({ slowTimer: 1.5 });
+  const frozen = makeSynergySnapshot({ freezeTimer: 0.8 });
+
+  assert.equal(resolveConductiveChainLimit(3, 'tesla_coil', [plain, plain, plain]), 3);
+  assert.equal(resolveConductiveChainLimit(3, 'tesla_coil', [chilled, plain, plain]), 4);
+  assert.equal(resolveConductiveChainLimit(3, 'tesla_coil', [plain, frozen, plain]), 4);
+  assert.equal(
+    resolveConductiveChainLimit(3, 'tesla_coil', [chilled, frozen, chilled]),
+    4,
+    'extra chain jump must apply at most once per shot'
+  );
+  assert.equal(resolveConductiveChainLimit(3, 'ion_beam', [chilled]), 3);
+});
+
+test('synergies: Codex synergy entries and 6-locale translation parity', () => {
+  const entries = buildCodexSynergyEntries();
+  assert.equal(entries.length, 6);
+  assert.deepEqual(
+    entries.map((e) => e.id),
+    SYNERGY_LIST.map((s) => s.id)
+  );
+  assert.equal(entries.find((e) => e.id === 'conductive')?.extraChains, 1);
+  assert.equal(entries.find((e) => e.id === 'brittle')?.damageBonusPct, 20);
+  assert.equal(entries.find((e) => e.id === 'thermal_reaction')?.aoeDamagePct, 35);
+  assert.equal(entries.find((e) => e.id === 'overheat')?.maxBurnTimer, 6.0);
+  assert.equal(entries.find((e) => e.id === 'corrosion')?.armorIgnorePct, 50);
+  assert.equal(entries.find((e) => e.id === 'singularity')?.requiresSplash, true);
+
+  const synergyKeys = getTranslationKeys('en').filter(
+    (k) => k.startsWith('synergy.') || k.startsWith('codex.synergies.')
+  );
+  assert.ok(synergyKeys.length >= 26, 'all Sprint 13 synergy keys must be registered in en.ts');
+  for (const def of SYNERGY_LIST) {
+    assert.ok(synergyKeys.includes(def.floatKey), `missing floatKey ${def.floatKey}`);
+    assert.ok(synergyKeys.includes(`synergy.${def.id}.name`), `missing name key for ${def.id}`);
+    assert.ok(synergyKeys.includes(`synergy.${def.id}.effect`), `missing effect key for ${def.id}`);
+    assert.equal(SYNERGY_DEFS[def.id], def);
+  }
+
+  for (const lang of LANGS) {
+    for (const key of synergyKeys) {
+      const val = getRawTranslation(lang, key);
+      assert.ok(typeof val === 'string' && val.trim().length > 0, `${lang}:${key} must be non-empty`);
+    }
+  }
+  // Verify UK translations are localized rather than left as English
+  assert.notEqual(getRawTranslation('uk', 'codex.synergies.title'), getRawTranslation('en', 'codex.synergies.title'));
+  assert.notEqual(getRawTranslation('uk', 'synergy.conductive.name'), getRawTranslation('en', 'synergy.conductive.name'));
+});

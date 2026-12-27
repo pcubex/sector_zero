@@ -29,6 +29,13 @@ import {
   trackLevelWin,
 } from './analytics.ts';
 import {
+  ACID_STATUS_DURATION,
+  GRAVITY_STATUS_DURATION,
+  SYNERGY_FLOAT_COOLDOWN,
+  applyOverheatBurnExtension,
+  evaluateTowerSynergy,
+} from './synergies.ts';
+import {
   TOWER_DEFS,
   applyFreezeToEnemy,
   applyFusion,
@@ -290,6 +297,7 @@ declare global {
         contractBonusStars: number;
         abilitiesUsed: number;
         classicEvolutionsCount: number;
+        synergyTriggers: number;
         unlockAll: boolean;
       };
       debugTriggerGameOver?: () => void;
@@ -458,6 +466,7 @@ export function bootGame(): void {
     soldTowersCount: 0,
     abilitiesUsed: 0,
     classicEvolutionsCount: 0,
+    synergyTriggers: 0,
     tutorialDone: loadTutorialDone(),
     autoWave: loadAutoWavePref(),
     autoWaveTimer: 0,
@@ -997,6 +1006,7 @@ export function bootGame(): void {
     state.soldTowersCount = 0;
     state.abilitiesUsed = 0;
     state.classicEvolutionsCount = 0;
+    state.synergyTriggers = 0;
     tutorialSawStep3 = false;
     state.autoWaveTimer = 0;
     state.autoWaveCancelled = false;
@@ -1066,6 +1076,7 @@ export function bootGame(): void {
     state.soldTowersCount = 0;
     state.abilitiesUsed = 0;
     state.classicEvolutionsCount = 0;
+    state.synergyTriggers = 0;
     tutorialSawStep3 = false;
     state.autoWaveTimer = 0;
     state.autoWaveCancelled = false;
@@ -1196,6 +1207,7 @@ export function bootGame(): void {
       typeof saved.classicEvolutionsCount === 'number' && Number.isFinite(saved.classicEvolutionsCount)
         ? Math.max(0, Math.round(saved.classicEvolutionsCount))
         : 0;
+    state.synergyTriggers = 0;
     tutorialSawStep3 = false;
     state.autoWaveTimer = 0;
     state.autoWaveCancelled = true;
@@ -2203,7 +2215,13 @@ export function bootGame(): void {
     updateUI();
   }
 
-  function damageEnemy(enemy: Enemy, dmg: number, color?: string, sourceTower?: Tower): void {
+  function damageEnemy(
+    enemy: Enemy,
+    dmg: number,
+    color?: string,
+    sourceTower?: Tower,
+    opts?: { isSplash?: boolean; skipSynergy?: boolean }
+  ): void {
     if (enemy.dead) return;
     const dirMods = getDirectiveMods();
     let effDmg = dmg;
@@ -2213,7 +2231,30 @@ export function bootGame(): void {
     if (enemy.flying && dirMods.airDamageMul > 1) {
       effDmg *= dirMods.airDamageMul;
     }
-    const res = applyShieldedDamage(enemy, effDmg, false);
+    const synergy =
+      !opts?.skipSynergy && sourceTower
+        ? evaluateTowerSynergy(sourceTower.type, enemy, opts?.isSplash)
+        : null;
+    let armorIgnorePct = 0;
+    if (synergy) {
+      if (synergy.damageMul !== 1) {
+        effDmg *= synergy.damageMul;
+      }
+      armorIgnorePct = synergy.armorIgnorePct;
+      if (synergy.burnExtendSec > 0 && enemy.burnTimer > 0) {
+        enemy.burnTimer = applyOverheatBurnExtension(
+          enemy.burnTimer,
+          synergy.burnExtendSec,
+          synergy.maxBurnTimer
+        );
+      }
+      state.synergyTriggers += 1;
+      if ((enemy.synergyFloatCd ?? 0) <= 0) {
+        spawnFloatingText(enemy.x, enemy.y - 0.56, tr(synergy.floatKey), synergy.color);
+        enemy.synergyFloatCd = SYNERGY_FLOAT_COOLDOWN;
+      }
+    }
+    const res = applyShieldedDamage(enemy, effDmg, false, armorIgnorePct);
     enemy.hitFlash = 0.08;
     state.totalDamageDealt += res.totalDealt;
     if (sourceTower) {
@@ -2238,6 +2279,31 @@ export function bootGame(): void {
     spawnFloatingText(enemy.x, enemy.y - 0.22, `-${Math.round(res.totalDealt)}`, shownColor);
     if (res.killed) killEnemy(enemy, '#84cc16', 0.45);
     else checkBossPhase2(enemy);
+
+    if (synergy && synergy.aoeRadius > 0 && synergy.aoeDamageMul > 0) {
+      const blastColor = synergy.aoeColor ?? synergy.color;
+      const blastDmg = Math.max(1, Math.round(dmg * synergy.aoeDamageMul));
+      state.effects.push({
+        type: 'ring',
+        x: enemy.x,
+        y: enemy.y,
+        maxRadius: synergy.aoeRadius,
+        color: blastColor,
+        life: 0.3,
+        maxLife: 0.3,
+      });
+      spawnParticles(enemy.x, enemy.y, blastColor, 10, 2.6);
+      for (let j = 0; j < state.enemies.length; j++) {
+        const other = state.enemies[j];
+        if (other === enemy || other.dead) continue;
+        if (Math.hypot(other.x - enemy.x, other.y - enemy.y) <= synergy.aoeRadius) {
+          damageEnemy(other, blastDmg, blastColor, sourceTower, {
+            isSplash: true,
+            skipSynergy: true,
+          });
+        }
+      }
+    }
   }
 
   function applyTowerEffects(towerStats: TowerStats, target: Enemy, sourceTower?: Tower): void {
@@ -2261,6 +2327,12 @@ export function bootGame(): void {
         target.burnSource = sourceTower;
       }
       target.burnTimer = Math.max(target.burnTimer, burnDur);
+    }
+    if (towerStats.id === 'acid_mist' || sourceTower?.type === 'acid_mist') {
+      target.acidTimer = Math.max(target.acidTimer ?? 0, ACID_STATUS_DURATION);
+    }
+    if (towerStats.id === 'gravity_well' || sourceTower?.type === 'gravity_well') {
+      target.gravityTimer = Math.max(target.gravityTimer ?? 0, GRAVITY_STATUS_DURATION);
     }
   }
 
@@ -2317,11 +2389,18 @@ export function bootGame(): void {
         { x: muzzleX, y: muzzleY },
         { x: primary.x, y: primary.y },
       ];
+      let maxChains = stats.chains;
+      let chainBonusApplied = false;
+      const primarySynergy = evaluateTowerSynergy(tower.type, primary, false);
+      if (primarySynergy && primarySynergy.extraChains > 0) {
+        maxChains += primarySynergy.extraChains;
+        chainBonusApplied = true;
+      }
       damageEnemy(primary, stats.damage, stats.color, tower);
       let cur = primary;
       let dmg = stats.damage * 0.75;
 
-      for (let b = 1; b < stats.chains; b++) {
+      for (let b = 1; b < maxChains; b++) {
         let bestNext: Enemy | null = null;
         let bestDist = 2.6;
         for (let j = 0; j < state.enemies.length; j++) {
@@ -2336,6 +2415,13 @@ export function bootGame(): void {
         if (!bestNext) break;
         hitSet.add(bestNext);
         points.push({ x: bestNext.x, y: bestNext.y });
+        if (!chainBonusApplied) {
+          const nextSynergy = evaluateTowerSynergy(tower.type, bestNext, false);
+          if (nextSynergy && nextSynergy.extraChains > 0) {
+            maxChains += nextSynergy.extraChains;
+            chainBonusApplied = true;
+          }
+        }
         damageEnemy(bestNext, dmg, stats.color, tower);
         cur = bestNext;
         dmg *= 0.75;
@@ -2364,7 +2450,7 @@ export function bootGame(): void {
         const e = state.enemies[j];
         if (e.dead || !canTargetEnemy(stats.targets, e.flying)) continue;
         if (Math.hypot(e.x - primary.x, e.y - primary.y) <= stats.splash) {
-          damageEnemy(e, stats.damage, stats.color, tower);
+          damageEnemy(e, stats.damage, stats.color, tower, { isSplash: true });
           applyTowerEffects(stats, e, tower);
         }
       }
@@ -2415,7 +2501,7 @@ export function bootGame(): void {
         const e = state.enemies[j];
         if (e.dead || !canTargetEnemy(stats.targets, e.flying)) continue;
         if (Math.hypot(e.x - primary.x, e.y - primary.y) <= stats.splash) {
-          damageEnemy(e, stats.damage, stats.color, tower);
+          damageEnemy(e, stats.damage, stats.color, tower, { isSplash: true });
           applyTowerEffects(stats, e, tower);
         }
       }
@@ -2628,6 +2714,18 @@ export function bootGame(): void {
       if (e.slowTimer > 0) {
         e.slowTimer -= simDt;
         if (e.slowTimer <= 0) e.slowFactor = 0;
+      }
+
+      if ((e.acidTimer ?? 0) > 0) {
+        e.acidTimer = Math.max(0, (e.acidTimer ?? 0) - simDt);
+      }
+
+      if ((e.gravityTimer ?? 0) > 0) {
+        e.gravityTimer = Math.max(0, (e.gravityTimer ?? 0) - simDt);
+      }
+
+      if ((e.synergyFloatCd ?? 0) > 0) {
+        e.synergyFloatCd = Math.max(0, (e.synergyFloatCd ?? 0) - simDt);
       }
 
       if (e.freezeTimer > 0) {
@@ -2893,7 +2991,7 @@ export function bootGame(): void {
             const e = state.enemies[j];
             if (e.dead || !canTargetEnemy(p.stats.targets, e.flying)) continue;
             if (Math.hypot(e.x - p.lastX, e.y - p.lastY) <= p.stats.splash) {
-              damageEnemy(e, p.stats.damage, p.stats.color, p.sourceTower);
+              damageEnemy(e, p.stats.damage, p.stats.color, p.sourceTower, { isSplash: true });
               applyTowerEffects(p.stats, e, p.sourceTower);
             }
           }
@@ -4300,6 +4398,7 @@ export function bootGame(): void {
         contractBonusStars: getContractBonusStars(campaign.contracts),
         abilitiesUsed: state.abilitiesUsed,
         classicEvolutionsCount: state.classicEvolutionsCount,
+        synergyTriggers: state.synergyTriggers,
         unlockAll,
       };
     },

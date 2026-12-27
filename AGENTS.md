@@ -23,7 +23,7 @@ Go directly to the relevant module instead of exploring the repo:
 - **Save compatibility:** Never break backward compatibility of saved data in `storage.ts` (including Telegram CloudStorage).
 - **Audio protection:** Do NOT modify `src/game/audio.ts` or `public/assets/audio/*` unless the task is specifically about audio.
 - **Monetization & Platforms:** No pay-to-win mechanics. Preserve mobile-first UX (no layout shifts on modals/tower menus), desktop hotkeys (CrazyGames), and Telegram Mini App compatibility (`telegram.ts`, `ads.ts`).
-- **Localization:** Put all new user-facing strings into `src/game/i18n.ts` rather than hardcoding text in `ui.ts` or `engine.ts`.
+- **Localization:** Put all new user-facing strings into `src/game/locales/*.ts` rather than hardcoding text in `ui.ts` or `engine.ts`.
 
 ## 4. Verification & Reporting
 - **Typecheck:** `npm run lint` (`tsc --noEmit`).

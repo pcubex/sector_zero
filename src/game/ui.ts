@@ -33,6 +33,7 @@ import {
   buildCodexBossEntries,
   buildCodexDirectiveEntries,
   buildCodexEnemyEntries,
+  buildCodexSynergyEntries,
   buildCodexTowerEntries,
   getCodexBossResist,
   getCodexDirectiveSchedule,
@@ -1464,6 +1465,56 @@ export function renderCodexModal(dom: GameDOM, tab: CodexTab): void {
     }
   } else {
     const mech = getCodexMechanicsData();
+    const synergies = buildCodexSynergyEntries();
+    const synergyRows = synergies
+      .map((syn) => {
+        const statusLabel = t(`synergy.status.${syn.status}` as TKey);
+        const statusAppliers = syn.statusTowers.map((id) => towerShort(id)).join(', ');
+        const detonators = syn.detonators.map((id) => towerShort(id)).join(', ');
+        let effect = '';
+        switch (syn.id) {
+          case 'conductive':
+            effect = t('synergy.conductive.effect', { dmg: syn.damageBonusPct, chains: syn.extraChains });
+            break;
+          case 'brittle':
+            effect = t('synergy.brittle.effect', { dmg: syn.damageBonusPct });
+            break;
+          case 'thermal_reaction':
+            effect = t('synergy.thermal_reaction.effect', { r: syn.aoeRadius, dmg: syn.aoeDamagePct });
+            break;
+          case 'overheat':
+            effect = t('synergy.overheat.effect', {
+              dmg: syn.damageBonusPct,
+              sec: syn.burnExtendSec,
+              cap: syn.maxBurnTimer,
+            });
+            break;
+          case 'corrosion':
+            effect = t('synergy.corrosion.effect', {
+              armor: syn.armorIgnorePct,
+              dmg: syn.damageBonusPct,
+            });
+            break;
+          case 'singularity':
+            effect = t('synergy.singularity.effect', { dmg: syn.damageBonusPct });
+            break;
+        }
+        return `
+          <div class="codex-synergy-row" style="--syn-accent:${syn.color};">
+            <div class="codex-synergy-head">
+              <span class="codex-synergy-icon" aria-hidden="true">${syn.icon}</span>
+              <span class="codex-synergy-name">${t(`synergy.${syn.id}.name` as TKey)}</span>
+            </div>
+            <div class="codex-synergy-meta">
+              <span class="codex-synergy-tag is-status">${t('codex.synergies.status')}: ${statusLabel} (${statusAppliers})</span>
+              <span class="codex-synergy-arrow" aria-hidden="true">+</span>
+              <span class="codex-synergy-tag">${t('codex.synergies.detonators')}: ${detonators}</span>
+            </div>
+            <div class="codex-synergy-effect">${effect}</div>
+          </div>
+        `;
+      })
+      .join('');
     html += `
       <article class="codex-card codex-mech-card" style="--card-accent:#f59e0b;">
         <div class="codex-mech-title">${t('codex.mech.modes.title')}</div>
@@ -1478,6 +1529,11 @@ export function renderCodexModal(dom: GameDOM, tab: CodexTab): void {
           stars: mech.mazeMaxStars,
           pods: mech.podsPerDraft,
         })}</div>
+      </article>
+      <article class="codex-card codex-mech-card codex-synergy-card" style="--card-accent:#fb923c;">
+        <div class="codex-mech-title">${t('codex.synergies.title')}</div>
+        <div class="codex-item-desc">${t('codex.synergies.intro')}</div>
+        <div class="codex-synergy-list">${synergyRows}</div>
       </article>
       <article class="codex-card codex-mech-card" style="--card-accent:#34d399;">
         <div class="codex-mech-title">${t('codex.mech.pads.title')}</div>
