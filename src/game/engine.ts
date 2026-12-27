@@ -4053,11 +4053,11 @@ export function bootGame(): void {
             autoWaveCancelled: state.autoWaveCancelled,
           })
         ) {
-          const prevTenth = Math.ceil(state.autoWaveTimer * 10);
+          const prevSec = Math.ceil(state.autoWaveTimer);
           state.autoWaveTimer = Math.max(0, state.autoWaveTimer - rawDt);
           if (state.autoWaveTimer <= 0) {
             startWave();
-          } else if (Math.ceil(state.autoWaveTimer * 10) !== prevTenth) {
+          } else if (Math.ceil(state.autoWaveTimer) !== prevSec) {
             updateUI();
           }
         }

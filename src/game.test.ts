@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ABILITY_LOADOUT_KEY,
+  AUTO_WAVE_DELAY_SEC,
   AUTO_WAVE_KEY,
   BASE_ELEMENTS,
   CAMPAIGN_KEY,
@@ -1178,6 +1179,27 @@ test('speed cycles 1x -> 2x -> 3x -> 1x and Auto-Wave preference/gating work cor
   assert.equal(canAutoStartWave({ ...base, drawerOpen: true }), false);
   assert.equal(canAutoStartWave({ ...base, modalOpen: true }), false);
   assert.equal(canAutoStartWave({ ...base, autoWaveCancelled: true }), false);
+
+  assert.equal(AUTO_WAVE_DELAY_SEC, 15);
+  assert.equal(Math.ceil(AUTO_WAVE_DELAY_SEC), 15);
+  assert.equal(Math.ceil(AUTO_WAVE_DELAY_SEC - 0.1), 15);
+  assert.equal(Math.ceil(AUTO_WAVE_DELAY_SEC - 1.0), 14);
+  assert.equal(Math.ceil(0.05), 1);
+  // Instant early call remains available whenever a wave is in combat with surviving enemies
+  assert.equal(
+    canCallWaveEarly({
+      phase: 'WAVE_COMBAT',
+      spawnQueueLength: 0,
+      aliveEnemies: 2,
+      wave: 2,
+      sectorId: 1,
+      totalWaves: 10,
+      pendingDirectivesCount: 0,
+    }),
+    true
+  );
+  // Early wave bonus does not scale with AUTO_WAVE_DELAY_SEC
+  assert.equal(computeEarlyWaveBonus(2), 8);
 });
 
 test('tower telemetry accumulates, transfers on fusion, selects MVP, and serializes in compact v2', () => {

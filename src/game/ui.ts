@@ -1605,7 +1605,7 @@ function updateIdlePrimaryCta(dom: GameDOM, state: GameState): void {
       dom.btnPrimaryCta.classList.add('cta-auto');
       dom.btnPrimaryCta.textContent = t('cta.sendAuto', {
         n: state.wave,
-        s: state.autoWaveTimer.toFixed(1),
+        s: String(Math.ceil(state.autoWaveTimer)),
       });
     } else {
       dom.btnPrimaryCta.textContent = t('cta.send', { n: state.wave });

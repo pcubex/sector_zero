@@ -34,7 +34,7 @@ export const DIFFICULTY_KEY = 'sector_zero_difficulty_v1';
 export const ABILITY_LOADOUT_KEY = 'sector_zero_abilities_v1';
 export const PREFERRED_MODE_KEY = 'sector_zero_mode_v1';
 export const SEEN_THREATS_KEY = 'sector_zero_seen_threats_v1';
-export const AUTO_WAVE_DELAY_SEC = 1.2;
+export const AUTO_WAVE_DELAY_SEC = 15;
 export const MAX_SIM_STEP = 1 / 60;
 
 export type HubTab = 'play' | 'lab' | 'contracts' | 'codex';
