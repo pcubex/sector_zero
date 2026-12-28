@@ -48,6 +48,7 @@ import {
   type HardClearTier,
   type LabAllocations,
   type LabPerkId,
+  type SavedBarricade,
   type SavedMission,
   type SavedTower,
   type TargetPriority,
@@ -105,6 +106,8 @@ interface CompactMissionV2 {
   rv?: 1;
   au?: number;
   ce?: number;
+  br?: Array<[number, number, 0 | 1 | 2, number]>;
+  bc?: number;
 }
 
 function resolveStorage(storage?: StorageLike): StorageLike | null {
@@ -934,6 +937,38 @@ export function serializeMissionForCloud(mission: SavedMission): string {
   ) {
     compact.ce = Math.round(mission.classicEvolutionsCount);
   }
+  if (isClassic && Array.isArray(mission.barricades) && mission.barricades.length > 0) {
+    const tierOrder = ['steel', 'titanium', 'energy'] as const;
+    const br: Array<[number, number, 0 | 1 | 2, number]> = [];
+    for (const b of mission.barricades) {
+      const tIdx = tierOrder.indexOf(b.tier);
+      if (
+        tIdx >= 0 &&
+        Number.isInteger(b.c) &&
+        b.c >= 0 &&
+        b.c < COLS &&
+        Number.isInteger(b.r) &&
+        b.r >= 0 &&
+        b.r < ROWS &&
+        typeof b.hp === 'number' &&
+        Number.isFinite(b.hp) &&
+        b.hp > 0
+      ) {
+        br.push([b.c, b.r, tIdx as 0 | 1 | 2, Math.max(1, Math.ceil(b.hp))]);
+      }
+    }
+    if (br.length > 0) {
+      compact.br = br;
+    }
+  }
+  if (
+    isClassic &&
+    typeof mission.barricadeCooldown === 'number' &&
+    Number.isFinite(mission.barricadeCooldown) &&
+    mission.barricadeCooldown > 0
+  ) {
+    compact.bc = Math.max(1, Math.ceil(mission.barricadeCooldown));
+  }
   let encoded = JSON.stringify(compact);
   if (encoded.length > CLOUD_VALUE_LIMIT) {
     // Strip optional per-tower telemetry tuples first so Telegram CloudStorage saves still fit
@@ -1115,6 +1150,49 @@ export function deserializeMissionEnvelope(
       if (parsed.m === 1) {
         mission.mode = 'classic';
         mission.classicSectorId = mission.sectorId;
+      }
+      if (parsed.m === 1 && Array.isArray(parsed.br)) {
+        const tierOrder = ['steel', 'titanium', 'energy'] as const;
+        const barricades: SavedBarricade[] = [];
+        for (const entry of parsed.br) {
+          if (
+            Array.isArray(entry) &&
+            entry.length >= 4 &&
+            typeof entry[0] === 'number' &&
+            Number.isInteger(entry[0]) &&
+            entry[0] >= 0 &&
+            entry[0] < COLS &&
+            typeof entry[1] === 'number' &&
+            Number.isInteger(entry[1]) &&
+            entry[1] >= 0 &&
+            entry[1] < ROWS &&
+            typeof entry[2] === 'number' &&
+            Number.isInteger(entry[2]) &&
+            entry[2] >= 0 &&
+            entry[2] < tierOrder.length &&
+            typeof entry[3] === 'number' &&
+            Number.isFinite(entry[3]) &&
+            entry[3] > 0
+          ) {
+            barricades.push({
+              c: entry[0],
+              r: entry[1],
+              tier: tierOrder[entry[2]],
+              hp: Math.max(1, Math.round(entry[3])),
+            });
+          }
+        }
+        if (barricades.length > 0) {
+          mission.barricades = barricades;
+        }
+      }
+      if (
+        parsed.m === 1 &&
+        typeof parsed.bc === 'number' &&
+        Number.isFinite(parsed.bc) &&
+        parsed.bc > 0
+      ) {
+        mission.barricadeCooldown = Math.min(60, Math.round(parsed.bc));
       }
       return { mission, clearedAt: 0 };
     }

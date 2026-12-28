@@ -6,6 +6,15 @@ import {
   getAbilityCooldown,
 } from './abilities.ts';
 import {
+  BARRICADE_DEFS,
+  BARRICADE_TIERS,
+  getBarricadeAt,
+  getBarricadeRepairCost,
+  getBarricadeSalvageValue,
+  getMaxBarricadesForClassicMap,
+  isClassicRoadTile,
+} from './barricades.ts';
+import {
   FUSION_RECIPES,
   TOWER_DEFS,
   canCallWaveEarly,
@@ -117,7 +126,7 @@ import {
   type Lang,
   type TKey,
 } from './i18n.ts';
-import { getTowerSvg } from './renderer.ts';
+import { getBarricadeSvg, getTowerSvg } from './renderer.ts';
 import type { CloudSyncState } from './storage.ts';
 import {
   CELL_EMPTY,
@@ -127,6 +136,7 @@ import {
   DAILY_SECTOR_ID,
   PODS_PER_DRAFT,
   type AbilityLoadout,
+  type BarricadeTier,
   type BaseElement,
   type CampaignData,
   type ContractId,
@@ -192,6 +202,7 @@ export interface GameDOM {
   inspectorActions: HTMLElement;
   inspectorClassicBuy: HTMLElement;
   inspectorClassicEvolve: HTMLElement;
+  inspectorClassicBarricade: HTMLElement;
   btnInspectorClose: HTMLButtonElement;
   btnInspectorAction: HTMLButtonElement;
   btnInspectorPrio: HTMLButtonElement;
@@ -414,6 +425,7 @@ export function queryGameDOM(): GameDOM {
     inspectorActions: byId('inspector-actions'),
     inspectorClassicBuy: byId('inspector-classic-buy'),
     inspectorClassicEvolve: byId('inspector-classic-evolve'),
+    inspectorClassicBarricade: byId('inspector-classic-barricade'),
     btnInspectorClose: byId<HTMLButtonElement>('btn-inspector-close'),
     btnInspectorAction: byId<HTMLButtonElement>('btn-inspector-action'),
     btnInspectorPrio: byId<HTMLButtonElement>('btn-inspector-prio'),
@@ -1544,6 +1556,39 @@ export function renderCodexModal(dom: GameDOM, tab: CodexTab): void {
           max: mech.debrisMaxCost,
           g,
         })}</div>
+        <div class="codex-item-desc codex-mech-sep">${t('codex.mech.terrain2.body', {
+          hgRange: mech.highGroundRangePct,
+          hgSplash: mech.highGroundSplashPenaltyPct,
+          lgSplash: mech.lowGroundSplashPct,
+          lgRange: mech.lowGroundRangePenaltyPct,
+        })}</div>
+      </article>
+      <article class="codex-card codex-mech-card" style="--card-accent:#38bdf8;">
+        <div class="codex-mech-title">${t('codex.mech.barricades.title')}</div>
+        <div class="codex-item-desc">${t('codex.mech.barricades.body', {
+          early: mech.barricadeMaxEarly,
+          late: mech.barricadeMaxLate,
+          cd: mech.barricadeCooldownSec,
+        })}</div>
+        <div class="codex-barricade-grid">
+          ${mech.barricadeTiers
+            .map((bt) => {
+              const thornsTag =
+                bt.thornsPct > 0
+                  ? ` · ${t('barricade.thorns', { pct: bt.thornsPct })}`
+                  : '';
+              return `
+                <div class="codex-barricade-row">
+                  <img class="codex-barricade-img" src="${bt.spriteUrl}" alt="${t(`barricade.${bt.tier}.name` as TKey)}" loading="lazy" />
+                  <div class="codex-barricade-meta">
+                    <span class="codex-barricade-name">${t(`barricade.${bt.tier}.name` as TKey)}</span>
+                    <span class="codex-barricade-stats">${bt.maxHp} HP · ${bt.buildCost}${g}${thornsTag}</span>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
       </article>
       <article class="codex-card codex-mech-card" style="--card-accent:#22c55e;">
         <div class="codex-mech-title">${t('codex.mech.early.title')}</div>
@@ -1692,6 +1737,7 @@ function renderFusionsHtml(
   for (let i = 0; i < FUSION_RECIPES.length; i++) {
     const id = FUSION_RECIPES[i];
     const def = TOWER_DEFS[id];
+    if (state.mode !== 'classic' && def.classicOnly) continue;
     const [elA, elB] = def.recipe!;
     const pair = findFusionPair(state.towers, id, hostKey);
     const isReady = Boolean(pair);
@@ -2335,9 +2381,12 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
   dom.inspectorActions.style.display = 'none';
   dom.inspectorClassicBuy.style.display = 'none';
   dom.inspectorClassicEvolve.style.display = 'none';
+  dom.inspectorClassicBarricade.style.display = 'none';
   dom.btnInspectorAction.style.display = 'none';
   dom.btnInspectorAction.className = 'inspector-action-btn';
   dom.btnInspectorPrio.style.display = 'none';
+  dom.btnInspectorPrio.disabled = false;
+  dom.btnInspectorPrio.removeAttribute('title');
   dom.btnInspectorSell.style.display = 'none';
   dom.inspectorTelemetry.style.display = 'none';
   dom.inspectorTelemetry.textContent = '';
@@ -2355,6 +2404,15 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
   const selClassicPad =
     isClassic && classicMap && state.selectedCell && !selTower
       ? getClassicBuildPad(classicMap, state.selectedCell.c, state.selectedCell.r)
+      : null;
+  const selClassicRoad =
+    isClassic &&
+    classicMap &&
+    state.selectedCell &&
+    !selTower &&
+    !selClassicPad &&
+    isClassicRoadTile(classicMap, state.selectedCell.c, state.selectedCell.r)
+      ? state.selectedCell
       : null;
 
   if (!isClassic && state.phase === 'BUILD_DRAFT' && state.previewCell) {
@@ -2421,7 +2479,13 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
         });
       }
       dom.btnInspectorPrio.style.display = 'inline-flex';
-      dom.btnInspectorPrio.textContent = t(`prio.${selTower.priority ?? 'first'}` as TKey);
+      if (selTower.type === 'seismic_thumper') {
+        dom.btnInspectorPrio.textContent = t('prio.omni360');
+        dom.btnInspectorPrio.disabled = true;
+        dom.btnInspectorPrio.title = t('prio.omni360Hint');
+      } else {
+        dom.btnInspectorPrio.textContent = t(`prio.${selTower.priority ?? 'first'}` as TKey);
+      }
       const adj = getAdjacencyBuffs(selTower, state.towers);
       const wallMul = getFortifiedWallDamageMul(state.grid, selTower.c, selTower.r, dirMods);
       const buffPills: string[] = [];
@@ -2438,12 +2502,8 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
         buffPills.push(`<span class="buff-pill">+${Math.round((adj.rateMul - 1) * 100)}% ${t('unit.spd')}</span>`);
       }
       if (isClassic && classicMap) {
-        const padBonus = getClassicPadBonuses(classicMap, selTower.c, selTower.r, state.grid);
-        if (padBonus.effectiveType === 'high_ground') {
-          buffPills.push(`<span class="buff-pill fortified">🎯 ${t('classic.pad.bonus.highGround')}</span>`);
-        } else if (padBonus.effectiveType === 'overcharge') {
-          buffPills.push(`<span class="buff-pill power-node">⚡ ${t('classic.pad.bonus.overcharge')}</span>`);
-        }
+        const padBonus = getClassicPadBonuses(classicMap, selTower.c, selTower.r, state.grid, selTower.type);
+        buffPills.push(...buildTerrainModPills(padBonus));
       } else if (isPowerNode(effectiveId, selTower.c, selTower.r, state.dailyDate, state.mode)) {
         buffPills.push(`<span class="buff-pill power-node">⚡ +20% ${t('unit.spd')}</span>`);
       }
@@ -2502,9 +2562,11 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
       dom.inspectorSub.textContent =
         selClassicPad.revealedType === 'high_ground'
           ? t('classic.pad.debrisSubHighGround')
-          : selClassicPad.revealedType === 'overcharge'
-            ? t('classic.pad.debrisSubOvercharge')
-            : t('classic.pad.debrisSub');
+          : selClassicPad.revealedType === 'low_ground'
+            ? t('classic.pad.debrisSubLowGround')
+            : selClassicPad.revealedType === 'overcharge'
+              ? t('classic.pad.debrisSubOvercharge')
+              : t('classic.pad.debrisSub');
       dom.inspectorActions.style.display = 'flex';
       dom.btnInspectorAction.style.display = 'inline-flex';
       dom.btnInspectorAction.textContent = t('classic.pad.clearBtn', {
@@ -2520,22 +2582,16 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
       dom.inspectorTitle.textContent =
         effPadType === 'high_ground'
           ? t('classic.pad.highGroundTitle')
-          : effPadType === 'overcharge'
-            ? t('classic.pad.overchargeTitle')
-            : t('classic.pad.title');
-      if (effPadType === 'high_ground') {
-        dom.inspectorSub.classList.add('has-buffs');
-        dom.inspectorSub.innerHTML = `<span class="buff-pill fortified">🎯 ${t('classic.pad.bonus.highGround')}</span><span class="inspector-role">· ${t('classic.pad.sub')}</span>`;
-      } else if (effPadType === 'overcharge') {
-        dom.inspectorSub.classList.add('has-buffs');
-        dom.inspectorSub.innerHTML = `<span class="buff-pill power-node">⚡ ${t('classic.pad.bonus.overcharge')}</span><span class="inspector-role">· ${t('classic.pad.sub')}</span>`;
-      } else {
-        dom.inspectorSub.textContent = t('classic.pad.sub');
-      }
+          : effPadType === 'low_ground'
+            ? t('classic.pad.lowGroundTitle')
+            : effPadType === 'overcharge'
+              ? t('classic.pad.overchargeTitle')
+              : t('classic.pad.title');
+      updateClassicPadPreviewSub(dom, state);
       const affordMask = CLASSIC_BUILD_ORDER.map((id) =>
         state.gold >= getClassicTowerCost(id) ? '1' : '0'
       ).join('');
-      const buyKey = `${getLang()}:${selClassicPad.c},${selClassicPad.r}:${effPadType}:${affordMask}:${state.classicPreviewTower ?? ''}`;
+      const buyKey = `${getLang()}:${selClassicPad.c},${selClassicPad.r}:${effPadType}:${affordMask}`;
       dom.inspectorClassicBuy.style.display = 'flex';
       if (dom.inspectorClassicBuy.dataset.renderKey !== buyKey) {
         dom.inspectorClassicBuy.dataset.renderKey = buyKey;
@@ -2543,6 +2599,21 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
           const def = TOWER_DEFS[id];
           const cost = getClassicTowerCost(id);
           const canBuy = state.gold >= cost;
+          const mods = classicMap
+            ? getClassicPadBonuses(classicMap, selClassicPad.c, selClassicPad.r, state.grid, id)
+            : { rangeMul: 1, fireRateMul: 1, splashMul: 1 };
+          let terrainTag = '';
+          if (mods.splashMul > 1) {
+            terrainTag = `<span class="classic-buy-terrain is-buff">+${Math.round((mods.splashMul - 1) * 100)}% ${t('unit.aoe')}</span>`;
+          } else if (mods.splashMul < 1) {
+            terrainTag = `<span class="classic-buy-terrain is-debuff">-${Math.round((1 - mods.splashMul) * 100)}% ${t('unit.aoe')}</span>`;
+          } else if (mods.rangeMul > 1) {
+            terrainTag = `<span class="classic-buy-terrain is-buff">+${Math.round((mods.rangeMul - 1) * 100)}% ${t('unit.rng')}</span>`;
+          } else if (mods.rangeMul < 1) {
+            terrainTag = `<span class="classic-buy-terrain is-debuff">-${Math.round((1 - mods.rangeMul) * 100)}% ${t('unit.rng')}</span>`;
+          } else if (mods.fireRateMul > 1) {
+            terrainTag = `<span class="classic-buy-terrain is-buff">+${Math.round((mods.fireRateMul - 1) * 100)}% ${t('unit.spd')}</span>`;
+          }
           return `
             <button
               type="button"
@@ -2558,10 +2629,95 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
               </span>
               <span class="classic-buy-name">${towerShort(id)}</span>
               <span class="classic-buy-meta">${cost}${t('unit.gold')}</span>
+              ${terrainTag}
             </button>
           `;
         }).join('');
         dom.inspectorClassicBuy.innerHTML = `<div class="classic-panel-head"><span>${t('classic.buy.heading')}</span></div><div class="classic-buy-grid">${btns}</div>`;
+      }
+    }
+    updateIdlePrimaryCta(dom, state);
+  } else if (selClassicRoad && classicMap) {
+    const existing = getBarricadeAt(state.barricades, selClassicRoad.c, selClassicRoad.r);
+    const maxBars = getMaxBarricadesForClassicMap(classicMap.id);
+    const activeBars = state.barricades.filter((b) => b.hp > 0).length;
+    const cdSec = Math.ceil(Math.max(0, state.barricadeCooldown));
+    const atLimit = activeBars >= maxBars;
+    const g = t('unit.gold');
+    dom.inspectorClassicBarricade.style.display = 'flex';
+
+    if (existing) {
+      const def = BARRICADE_DEFS[existing.tier];
+      const repairCost = getBarricadeRepairCost(existing);
+      const salvage = getBarricadeSalvageValue(existing);
+      const canRepair = repairCost > 0 && state.gold >= repairCost;
+      const canUpgrade = def.upgradeTo !== null && def.upgradeCost !== null && state.gold >= def.upgradeCost;
+      const thornsSuffix =
+        def.thornsPct > 0 ? ` · ${t('barricade.thorns', { pct: Math.round(def.thornsPct * 100) })}` : '';
+      dom.inspectorIcon.innerHTML = getBarricadeSvg(existing.tier, 24);
+      dom.inspectorIcon.style.display = 'flex';
+      dom.inspectorTitle.textContent = t(`barricade.${existing.tier}.name` as TKey);
+      dom.inspectorSub.textContent = `${t('barricade.hp', { cur: Math.ceil(existing.hp), max: existing.maxHp })}${thornsSuffix}`;
+      const barKey = `${getLang()}:bar-e:${existing.c},${existing.r}:${existing.tier}:${Math.ceil(existing.hp)}:${activeBars}/${maxBars}:${cdSec}:${canRepair ? 1 : 0}:${canUpgrade ? 1 : 0}`;
+      if (dom.inspectorClassicBarricade.dataset.renderKey !== barKey) {
+        dom.inspectorClassicBarricade.dataset.renderKey = barKey;
+        const cdBadge =
+          cdSec > 0
+            ? `<span class="barricade-status is-cd">${t('barricade.cooldown', { s: cdSec })}</span>`
+            : `<span class="barricade-status is-ready">${t('barricade.ready')}</span>`;
+        const upgBtn =
+          def.upgradeTo && def.upgradeCost !== null
+            ? `<button type="button" class="inspector-action-btn${canUpgrade ? ' upgrade-ready' : ''}" data-barricade-action="upgrade" ${canUpgrade ? '' : 'disabled'}>${t('barricade.upgrade', { name: t(`barricade.${def.upgradeTo}.short` as TKey), n: def.upgradeCost, g })}</button>`
+            : `<button type="button" class="inspector-action-btn" disabled>${t('barricade.maxTier')}</button>`;
+        const repBtn =
+          repairCost > 0
+            ? `<button type="button" class="inspector-action-btn" data-barricade-action="repair" ${canRepair ? '' : 'disabled'}>${t('barricade.repair', { n: repairCost, g })}</button>`
+            : `<button type="button" class="inspector-action-btn" disabled>${t('barricade.fullHp')}</button>`;
+        const remBtn = `<button type="button" class="inspector-action-btn remove-wall" data-barricade-action="remove">${t('barricade.remove', { n: salvage, g })}</button>`;
+        dom.inspectorClassicBarricade.innerHTML = `<div class="barricade-meta-bar"><span>${t('barricade.limit', { cur: activeBars, max: maxBars })}</span>${cdBadge}</div><div class="barricade-action-row">${upgBtn}${repBtn}${remBtn}</div><div class="barricade-bypass-note">${t('barricade.bypassNote')}</div>`;
+      }
+    } else {
+      dom.inspectorIcon.innerHTML = getBarricadeSvg('steel', 24);
+      dom.inspectorIcon.style.display = 'flex';
+      dom.inspectorTitle.textContent = t('barricade.road.title');
+      dom.inspectorSub.textContent = atLimit
+        ? t('barricade.limitReached', { cur: activeBars, max: maxBars })
+        : cdSec > 0
+          ? t('barricade.cooldown', { s: cdSec })
+          : t('barricade.road.sub');
+      const affordMask = BARRICADE_TIERS.map((trId) =>
+        state.gold >= BARRICADE_DEFS[trId].buildCost ? '1' : '0'
+      ).join('');
+      const barKey = `${getLang()}:bar-b:${selClassicRoad.c},${selClassicRoad.r}:${activeBars}/${maxBars}:${cdSec}:${affordMask}`;
+      if (dom.inspectorClassicBarricade.dataset.renderKey !== barKey) {
+        dom.inspectorClassicBarricade.dataset.renderKey = barKey;
+        const cdBadge =
+          cdSec > 0
+            ? `<span class="barricade-status is-cd">${t('barricade.cooldown', { s: cdSec })}</span>`
+            : `<span class="barricade-status is-ready">${t('barricade.ready')}</span>`;
+        const tierBtns = BARRICADE_TIERS.map((tier: BarricadeTier) => {
+          const def = BARRICADE_DEFS[tier];
+          const canPlace = !atLimit && cdSec <= 0 && state.gold >= def.buildCost;
+          const thornsLine =
+            def.thornsPct > 0
+              ? `<span class="barricade-tier-thorns">${t('barricade.thorns', { pct: Math.round(def.thornsPct * 100) })}</span>`
+              : '';
+          return `
+            <button
+              type="button"
+              class="classic-buy-btn barricade-tier-btn"
+              data-barricade-build="${tier}"
+              ${canPlace ? '' : 'disabled'}
+            >
+              ${getBarricadeSvg(tier, 22)}
+              <span class="classic-buy-name">${t(`barricade.${tier}.short` as TKey)}</span>
+              <span class="barricade-tier-hp">${def.maxHp} HP</span>
+              ${thornsLine}
+              <span class="classic-buy-meta">${def.buildCost}${g}</span>
+            </button>
+          `;
+        }).join('');
+        dom.inspectorClassicBarricade.innerHTML = `<div class="barricade-meta-bar"><span>${t('barricade.heading')} · ${t('barricade.limit', { cur: activeBars, max: maxBars })}</span>${cdBadge}</div><div class="barricade-tier-grid">${tierBtns}</div><div class="barricade-bypass-note">${t('barricade.bypassNote')}</div>`;
       }
     }
     updateIdlePrimaryCta(dom, state);
@@ -2620,7 +2776,11 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
   const hasPlacementPreview = !isClassic && state.phase === 'BUILD_DRAFT' && Boolean(state.previewCell);
   const hasSelectedClassicPad = Boolean(selClassicPad);
   const hasSelection =
-    Boolean(selTower) || hasSelectedClassicPad || selCellVal === CELL_WALL || selCellVal === CELL_OBSTACLE;
+    Boolean(selTower) ||
+    hasSelectedClassicPad ||
+    Boolean(selClassicRoad) ||
+    selCellVal === CELL_WALL ||
+    selCellVal === CELL_OBSTACLE;
   const hasInspectorError = Boolean(state.flashInvalid && state.flashInvalid.timer > 0);
   const mobileInspectorOpen =
     state.screen === 'playing' &&
@@ -2632,5 +2792,55 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
 
   if (state.drawerOpen && !isClassic) {
     renderRecipesDrawer(dom, state);
+  }
+}
+
+function buildTerrainModPills(mods: {
+  rangeMul: number;
+  fireRateMul: number;
+  splashMul: number;
+  effectiveType: string | null;
+}): string[] {
+  const pills: string[] = [];
+  if (mods.fireRateMul > 1) {
+    pills.push(`<span class="buff-pill power-node">⚡ ${t('classic.pad.bonus.overcharge')}</span>`);
+  }
+  if (mods.rangeMul > 1) {
+    pills.push(`<span class="buff-pill fortified">🎯 ${t('classic.pad.bonus.highGround')}</span>`);
+  } else if (mods.rangeMul < 1) {
+    pills.push(`<span class="buff-pill debuff">↘ ${t('classic.pad.bonus.lowGroundPenalty')}</span>`);
+  }
+  if (mods.splashMul > 1) {
+    pills.push(`<span class="buff-pill low-ground">◉ ${t('classic.pad.bonus.lowGroundSplash')}</span>`);
+  } else if (mods.splashMul < 1) {
+    pills.push(`<span class="buff-pill debuff">↘ ${t('classic.pad.bonus.highGroundPenalty')}</span>`);
+  }
+  return pills;
+}
+
+export function updateClassicPadPreviewSub(dom: GameDOM, state: GameState): void {
+  if (state.mode !== 'classic' || !state.selectedCell) return;
+  const map = getClassicMapConfig(state.classicSectorId);
+  const pad = getClassicBuildPad(map, state.selectedCell.c, state.selectedCell.r);
+  if (!pad) return;
+  const effPadType = getClassicPadEffectiveType(pad, state.grid);
+  if (effPadType === 'debris') return;
+  const mods = getClassicPadBonuses(
+    map,
+    pad.c,
+    pad.r,
+    state.grid,
+    state.classicPreviewTower ?? undefined
+  );
+  const pills = buildTerrainModPills(mods);
+  const roleNote = state.classicPreviewTower
+    ? `${towerShort(state.classicPreviewTower)}: ${towerRole(state.classicPreviewTower)}`
+    : t('classic.pad.sub');
+  if (pills.length > 0) {
+    dom.inspectorSub.classList.add('has-buffs');
+    dom.inspectorSub.innerHTML = `${pills.join('')}<span class="inspector-role">· ${roleNote}</span>`;
+  } else {
+    dom.inspectorSub.classList.remove('has-buffs');
+    dom.inspectorSub.textContent = roleNote;
   }
 }

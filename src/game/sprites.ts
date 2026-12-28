@@ -1,4 +1,5 @@
 import type {
+  BarricadeTier,
   EnemyKind,
   EnemySpriteKey,
   EnemySpriteVariant,
@@ -22,8 +23,10 @@ const TOWER_FILES: Record<TowerId, string> = {
   gatling: 'gatling_turret_idle.webp',
   laser: 'laser_turret_idle.webp',
   sam: 'sam_turret_idle.webp',
+  seismic_thumper: 'seismic_thumper_turret_idle.webp',
   acid_mist: 'acid_mist_turret_idle.webp',
   napalm_siege: 'napalm_siege_turret_idle.webp',
+  thermite_mortar: 'thermite_mortar_turret_idle.webp',
   tesla_coil: 'tesla_coil_turret_idle.webp',
   railgun: 'railgun_turret_idle.webp',
   gravity_well: 'gravity_well_turret_idle.webp',
@@ -32,6 +35,12 @@ const TOWER_FILES: Record<TowerId, string> = {
   frost_shard: 'frost_shard_turret_idle.webp',
   orbital_strike: 'orbital_strike_turret_idle.webp',
   sky_shield: 'sky_shield_turret_idle.webp',
+};
+
+const BARRICADE_FILES: Record<BarricadeTier, string> = {
+  steel: 'steel_barricade.webp',
+  titanium: 'armored_barricade.webp',
+  energy: 'energy_barricade.webp',
 };
 
 const ENEMY_FILES: Record<EnemyKind, string> = {
@@ -98,6 +107,10 @@ export function getTowerSpriteFilename(id: TowerId): string {
   return TOWER_FILES[id];
 }
 
+export function getBarricadeSpriteFilename(tier: BarricadeTier): string {
+  return BARRICADE_FILES[tier];
+}
+
 export function getEnemySpriteFilename(key: EnemySpriteKey): string {
   if (key in ENEMY_VARIANT_FILES) {
     return ENEMY_VARIANT_FILES[key as EnemySpriteVariant];
@@ -107,6 +120,10 @@ export function getEnemySpriteFilename(key: EnemySpriteKey): string {
 
 export function getTowerSpriteUrl(id: TowerId): string {
   return resolveImageUrl(TOWER_FILES[id]);
+}
+
+export function getBarricadeSpriteUrl(tier: BarricadeTier): string {
+  return resolveImageUrl(BARRICADE_FILES[tier]);
 }
 
 export function getEnemySpriteUrl(key: EnemySpriteKey): string {
@@ -135,6 +152,7 @@ export interface SpriteLibrary {
   enemies: Partial<Record<EnemyKind, SpriteAsset>>;
   enemyVariants: Partial<Record<EnemySpriteVariant, SpriteAsset>>;
   obstacles: Record<ObstacleStyle, SpriteAsset>;
+  barricades: Record<BarricadeTier, SpriteAsset>;
   barricade: SpriteAsset;
   hiveSpawner: SpriteAsset;
   exitGate: SpriteAsset;
@@ -169,12 +187,19 @@ export function getSprites(): SpriteLibrary | null {
     obstacles[k] = loadAsset(OBSTACLE_FILES[k], 1);
   });
 
+  const barricades: Record<BarricadeTier, SpriteAsset> = {
+    steel: loadAsset(BARRICADE_FILES.steel, 1),
+    titanium: loadAsset(BARRICADE_FILES.titanium, 1),
+    energy: loadAsset(BARRICADE_FILES.energy, 1),
+  };
+
   cachedLibrary = {
     towers,
     enemies,
     enemyVariants,
     obstacles,
-    barricade: loadAsset('armored_barricade.webp', 1),
+    barricades,
+    barricade: barricades.titanium,
     hiveSpawner: loadAsset('hive_spawner_idle.webp', 16),
     exitGate: loadAsset('exit_gate_idle.webp', 16),
   };

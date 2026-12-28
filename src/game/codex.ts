@@ -9,9 +9,19 @@ import {
   SUPPLY_DROP_COMBAT_GOLD,
 } from './abilities.ts';
 import {
+  BARRICADE_DEFS,
+  BARRICADE_MAX_EARLY,
+  BARRICADE_MAX_LATE,
+  BARRICADE_PLACE_COOLDOWN_SEC,
+  BARRICADE_TIERS,
+} from './barricades.ts';
+import {
   CLASSIC_DEBRIS_MAX_COST,
   CLASSIC_DEBRIS_MIN_COST,
   CLASSIC_HIGH_GROUND_RANGE_MUL,
+  CLASSIC_HIGH_GROUND_SPLASH_MUL,
+  CLASSIC_LOW_GROUND_RANGE_MUL,
+  CLASSIC_LOW_GROUND_SPLASH_MUL,
   CLASSIC_MAPS,
   CLASSIC_OVERCHARGE_RATE_MUL,
 } from './classic.ts';
@@ -75,6 +85,7 @@ import { DIFFICULTY_UNLOCK_STARS } from './progression.ts';
 import {
   ENEMY_SPRITE_FRAMES,
   TOWER_SPRITE_FRAMES,
+  getBarricadeSpriteUrl,
   getEnemySpriteUrl,
   getTowerSpriteUrl,
 } from './sprites.ts';
@@ -87,6 +98,7 @@ import {
   BASE_ELEMENTS,
   PODS_PER_DRAFT,
   type AbilityId,
+  type BarricadeTier,
   type BaseElement,
   type BossKind,
   type DirectiveId,
@@ -287,9 +299,22 @@ export interface CodexMechanicsData {
   classicEvolutionCost: number;
   powerNodePct: number;
   highGroundRangePct: number;
+  highGroundSplashPenaltyPct: number;
+  lowGroundSplashPct: number;
+  lowGroundRangePenaltyPct: number;
   overchargeRatePct: number;
   debrisMinCost: number;
   debrisMaxCost: number;
+  barricadeMaxEarly: number;
+  barricadeMaxLate: number;
+  barricadeCooldownSec: number;
+  barricadeTiers: Array<{
+    tier: BarricadeTier;
+    maxHp: number;
+    buildCost: number;
+    thornsPct: number;
+    spriteUrl: string;
+  }>;
   earlyMinGold: number;
   earlyMaxGold: number;
   earlyBaseGold: number;
@@ -555,9 +580,22 @@ export function getCodexMechanicsData(): CodexMechanicsData {
     classicEvolutionCost: CLASSIC_EVOLUTION_BASE_COST,
     powerNodePct: Math.round((POWER_NODE_RATE_MUL - 1) * 100),
     highGroundRangePct: Math.round((CLASSIC_HIGH_GROUND_RANGE_MUL - 1) * 100),
+    highGroundSplashPenaltyPct: Math.round((1 - CLASSIC_HIGH_GROUND_SPLASH_MUL) * 100),
+    lowGroundSplashPct: Math.round((CLASSIC_LOW_GROUND_SPLASH_MUL - 1) * 100),
+    lowGroundRangePenaltyPct: Math.round((1 - CLASSIC_LOW_GROUND_RANGE_MUL) * 100),
     overchargeRatePct: Math.round((CLASSIC_OVERCHARGE_RATE_MUL - 1) * 100),
     debrisMinCost: CLASSIC_DEBRIS_MIN_COST,
     debrisMaxCost: CLASSIC_DEBRIS_MAX_COST,
+    barricadeMaxEarly: BARRICADE_MAX_EARLY,
+    barricadeMaxLate: BARRICADE_MAX_LATE,
+    barricadeCooldownSec: BARRICADE_PLACE_COOLDOWN_SEC,
+    barricadeTiers: BARRICADE_TIERS.map((tier) => ({
+      tier,
+      maxHp: BARRICADE_DEFS[tier].maxHp,
+      buildCost: BARRICADE_DEFS[tier].buildCost,
+      thornsPct: Math.round(BARRICADE_DEFS[tier].thornsPct * 100),
+      spriteUrl: getBarricadeSpriteUrl(tier),
+    })),
     earlyMinGold: EARLY_WAVE_BONUS_MIN,
     earlyMaxGold: EARLY_WAVE_BONUS_MAX,
     earlyBaseGold: EARLY_WAVE_BONUS_BASE,

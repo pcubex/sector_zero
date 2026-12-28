@@ -110,10 +110,18 @@ export type CellValue =
   | typeof CELL_TOWER
   | typeof CELL_OBSTACLE;
 
-export type BaseElement = 'plasma' | 'cryo' | 'mortar' | 'gatling' | 'laser' | 'sam';
+export type BaseElement =
+  | 'plasma'
+  | 'cryo'
+  | 'mortar'
+  | 'gatling'
+  | 'laser'
+  | 'sam'
+  | 'seismic_thumper';
 export type FusionId =
   | 'acid_mist'
   | 'napalm_siege'
+  | 'thermite_mortar'
   | 'tesla_coil'
   | 'railgun'
   | 'gravity_well'
@@ -125,7 +133,23 @@ export type FusionId =
 export type TowerId = BaseElement | FusionId;
 export type TargetMode = 'ground' | 'air' | 'both';
 
-export const BASE_ELEMENTS: BaseElement[] = ['plasma', 'cryo', 'mortar', 'gatling', 'laser', 'sam'];
+export const MAZE_DRAFT_ELEMENTS: readonly BaseElement[] = [
+  'plasma',
+  'cryo',
+  'mortar',
+  'gatling',
+  'laser',
+  'sam',
+];
+export const BASE_ELEMENTS: BaseElement[] = [
+  'plasma',
+  'cryo',
+  'mortar',
+  'gatling',
+  'laser',
+  'sam',
+  'seismic_thumper',
+];
 export const CLASSIC_BUILD_ORDER: readonly BaseElement[] = [
   'gatling',
   'laser',
@@ -133,6 +157,7 @@ export const CLASSIC_BUILD_ORDER: readonly BaseElement[] = [
   'mortar',
   'sam',
   'plasma',
+  'seismic_thumper',
 ];
 
 export type BossKind = 'boss_titan' | 'boss_matriarch' | 'boss_emp' | 'boss_leviathan';
@@ -179,15 +204,33 @@ export interface GridPoint {
   r: number;
 }
 
-export type ClassicPadType = 'normal' | 'high_ground' | 'overcharge' | 'debris';
+export type ClassicPadType = 'normal' | 'high_ground' | 'low_ground' | 'overcharge' | 'debris';
 
 export interface ClassicBuildPad {
   c: number;
   r: number;
   type?: ClassicPadType;
   clearCost?: number;
-  revealedType?: 'normal' | 'high_ground' | 'overcharge';
+  revealedType?: 'normal' | 'high_ground' | 'low_ground' | 'overcharge';
   powerNode?: boolean;
+}
+
+export type BarricadeTier = 'steel' | 'titanium' | 'energy';
+
+export interface ClassicBarricade {
+  c: number;
+  r: number;
+  tier: BarricadeTier;
+  hp: number;
+  maxHp: number;
+  hitFlash?: number;
+}
+
+export interface SavedBarricade {
+  c: number;
+  r: number;
+  tier: BarricadeTier;
+  hp: number;
 }
 
 export interface SectorConfig {
@@ -218,6 +261,7 @@ export interface TowerDef {
   name: string;
   shortName: string;
   tier: 1 | 2;
+  classicOnly?: boolean;
   targets: TargetMode;
   recipe?: [BaseElement, BaseElement];
   color: string;
@@ -384,6 +428,7 @@ export type VisualEffect =
       color: string;
       life: number;
       maxLife: number;
+      seismic?: boolean;
     }
   | {
       type: 'vortex';
@@ -514,6 +559,8 @@ export interface SavedMission {
   classicSectorId?: number;
   abilitiesUsed?: number;
   classicEvolutionsCount?: number;
+  barricades?: SavedBarricade[];
+  barricadeCooldown?: number;
 }
 
 export type DifficultyStarsMap = Partial<Record<DifficultyId, Record<number, number>>>;
@@ -558,6 +605,8 @@ export interface GameState {
   speed: GameSpeed;
   grid: CellValue[][];
   towers: Tower[];
+  barricades: ClassicBarricade[];
+  barricadeCooldown: number;
   distField: number[][] | null;
   currentPath: GridPoint[];
   draftQueue: BaseElement[];

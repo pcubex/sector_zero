@@ -62,6 +62,7 @@ import {
   getMvpTower,
   getNextWavePreview,
   getSectorSpeedScale,
+  getSeismicHitMods,
   getStartingMaxLives,
   getTowerSellValue,
   getTowerStats,
@@ -75,6 +76,18 @@ import {
   isAirWave,
   type NextWavePreview,
 } from './config.ts';
+import {
+  BARRICADE_DEFS,
+  findBlockingBarricadeForEnemy,
+  getBarricadeAt,
+  isBarricadeTier,
+  isClassicRoadTile,
+  placeBarricade,
+  removeBarricade,
+  repairBarricade,
+  stepBarricadeCombat,
+  upgradeBarricade,
+} from './barricades.ts';
 import {
   clearClassicDebris,
   createClassicSplitChildParams,
@@ -168,7 +181,6 @@ import {
 import { buildShareUrl, createTelegramBridge, formatShareResultText } from './telegram.ts';
 import {
   AUTO_WAVE_DELAY_SEC,
-  BASE_ELEMENTS,
   CELL_EMPTY,
   CELL_OBSTACLE,
   CELL_TEMP,
@@ -178,6 +190,7 @@ import {
   COLS,
   DAILY_SECTOR_ID,
   EXIT,
+  MAZE_DRAFT_ELEMENTS,
   MAX_FLOATING_TEXT,
   MAX_LIVES,
   MAX_PARTICLES,
@@ -187,6 +200,7 @@ import {
   SPAWN,
   type AbilityId,
   type AbilityLoadout,
+  type BarricadeTier,
   type BaseElement,
   type ContractId,
   type DifficultyId,
@@ -228,6 +242,7 @@ import {
   renderSectorScreen,
   syncDesktopInspectorHost,
   syncHubContentHosts,
+  updateClassicPadPreviewSub,
   updateCloudSyncUI,
   updateGameOverModalUI,
   updateHUD,
@@ -238,7 +253,7 @@ import {
   type GameDOM,
 } from './ui.ts';
 
-const TRAIL_TOWER_IDS = new Set<TowerId>(['railgun', 'plasma', 'sam', 'mortar']);
+const TRAIL_TOWER_IDS = new Set<TowerId>(['railgun', 'plasma', 'sam', 'mortar', 'thermite_mortar']);
 const MAX_TRAIL_POINTS = 7;
 
 declare global {
@@ -298,6 +313,8 @@ declare global {
         abilitiesUsed: number;
         classicEvolutionsCount: number;
         synergyTriggers: number;
+        barricadeCount: number;
+        barricadeCooldown: number;
         unlockAll: boolean;
       };
       debugTriggerGameOver?: () => void;
@@ -309,7 +326,7 @@ declare global {
 function rollDraftQueue(): BaseElement[] {
   const q: BaseElement[] = [];
   for (let i = 0; i < PODS_PER_DRAFT; i++) {
-    q.push(BASE_ELEMENTS[Math.floor(Math.random() * BASE_ELEMENTS.length)]);
+    q.push(MAZE_DRAFT_ELEMENTS[Math.floor(Math.random() * MAZE_DRAFT_ELEMENTS.length)]);
   }
   return q;
 }
@@ -453,6 +470,8 @@ export function bootGame(): void {
     speed: 1,
     grid: createGridForSector(1),
     towers: [],
+    barricades: [],
+    barricadeCooldown: 0,
     distField: null,
     currentPath: [],
     draftQueue: [],
@@ -956,6 +975,16 @@ export function bootGame(): void {
       soldTowersCount: state.soldTowersCount,
       abilitiesUsed: state.abilitiesUsed,
       classicEvolutionsCount: state.classicEvolutionsCount,
+      barricades:
+        state.mode === 'classic' && state.barricades.length > 0
+          ? state.barricades
+              .filter((b) => b.hp > 0)
+              .map((b) => ({ c: b.c, r: b.r, tier: b.tier, hp: Math.ceil(b.hp) }))
+          : undefined,
+      barricadeCooldown:
+        state.mode === 'classic' && state.barricadeCooldown > 0
+          ? Math.ceil(state.barricadeCooldown)
+          : undefined,
       fusionsCount: state.fusionsCount,
       totalDamageDealt: Math.round(state.totalDamageDealt),
       draftStartPathLen: state.draftStartPathLen,
@@ -992,6 +1021,8 @@ export function bootGame(): void {
     state.kills = 0;
     state.grid = createGridForSector(sec.id, dailyDate);
     state.towers = [];
+    state.barricades = [];
+    state.barricadeCooldown = 0;
     state.draftQueue =
       isDaily && dailyDate ? rollDailyDraftQueue(dailyDate, 1) : rollDraftQueue();
     state.draftLevels =
@@ -1063,6 +1094,8 @@ export function bootGame(): void {
     state.kills = 0;
     state.grid = createGridForClassicMap(map.id);
     state.towers = [];
+    state.barricades = [];
+    state.barricadeCooldown = 0;
     state.distField = null;
     state.currentPath = [];
     state.draftQueue = [];
@@ -1166,6 +1199,35 @@ export function bootGame(): void {
       muzzleFlash: 0,
     }));
     if (isClassic) {
+      const classicMap = getClassicMapConfig(state.classicSectorId);
+      state.barricades = Array.isArray(saved.barricades)
+        ? saved.barricades
+            .filter(
+              (b) =>
+                isClassicRoadTile(classicMap, b.c, b.r) &&
+                b.tier in BARRICADE_DEFS &&
+                typeof b.hp === 'number' &&
+                Number.isFinite(b.hp) &&
+                b.hp > 0
+            )
+            .map((b) => {
+              const maxHp = BARRICADE_DEFS[b.tier].maxHp;
+              return {
+                c: b.c,
+                r: b.r,
+                tier: b.tier,
+                hp: Math.max(1, Math.min(maxHp, b.hp)),
+                maxHp,
+                hitFlash: 0,
+              };
+            })
+        : [];
+      state.barricadeCooldown =
+        typeof saved.barricadeCooldown === 'number' &&
+        Number.isFinite(saved.barricadeCooldown) &&
+        saved.barricadeCooldown > 0
+          ? Math.min(60, saved.barricadeCooldown)
+          : 0;
       state.draftQueue = [];
       state.draftLevels = [];
       state.draftIndex = 0;
@@ -1174,6 +1236,8 @@ export function bootGame(): void {
       state.currentPath = [];
       state.draftStartPathLen = 0;
     } else {
+      state.barricades = [];
+      state.barricadeCooldown = 0;
       state.draftQueue =
         Array.isArray(saved.draftQueue) && saved.draftQueue.length === PODS_PER_DRAFT
           ? saved.draftQueue.slice()
@@ -1426,13 +1490,97 @@ export function bootGame(): void {
     const color =
       res.revealedType === 'high_ground'
         ? '#34d399'
-        : res.revealedType === 'overcharge'
-          ? '#38bdf8'
-          : '#f59e0b';
+        : res.revealedType === 'low_ground'
+          ? '#f59e0b'
+          : res.revealedType === 'overcharge'
+            ? '#38bdf8'
+            : '#f59e0b';
     spawnParticles(c + 0.5, r + 0.5, color, 16, 2.5);
     spawnFloatingText(c + 0.5, r + 0.2, `-${res.cost}${tr('unit.gold')}`, '#fde047');
     haptic('light');
     audio.sfxDebrisClear();
+    saveMissionState();
+    updateUI();
+  }
+
+  function handlePlaceBarricade(tier: BarricadeTier): void {
+    if (state.mode !== 'classic' || !state.selectedCell) return;
+    const { c, r } = state.selectedCell;
+    const map = getClassicMapConfig(state.classicSectorId);
+    const res = placeBarricade(
+      map,
+      state.barricades,
+      c,
+      r,
+      tier,
+      state.gold,
+      state.barricadeCooldown
+    );
+    if (!res) {
+      haptic('error');
+      audio.sfxError();
+      return;
+    }
+    if (state.phase === 'BUILD_READY') cancelAutoWaveCountdown();
+    state.gold = res.nextGold;
+    state.barricadeCooldown = res.nextCooldown;
+    spawnParticles(c + 0.5, r + 0.5, BARRICADE_DEFS[tier].color, 14, 2.4);
+    spawnFloatingText(c + 0.5, r + 0.2, `-${res.cost}${tr('unit.gold')}`, '#fde047');
+    haptic('light');
+    audio.sfxPlace();
+    saveMissionState();
+    updateUI();
+  }
+
+  function handleUpgradeBarricade(): void {
+    if (state.mode !== 'classic' || !state.selectedCell) return;
+    const b = getBarricadeAt(state.barricades, state.selectedCell.c, state.selectedCell.r);
+    if (!b) return;
+    const res = upgradeBarricade(b, state.gold);
+    if (!res) {
+      haptic('error');
+      audio.sfxError();
+      return;
+    }
+    if (state.phase === 'BUILD_READY') cancelAutoWaveCountdown();
+    state.gold = res.nextGold;
+    spawnParticles(b.c + 0.5, b.r + 0.5, BARRICADE_DEFS[res.nextTier].color, 16, 2.6);
+    spawnFloatingText(b.c + 0.5, b.r + 0.2, `-${res.cost}${tr('unit.gold')}`, '#fde047');
+    haptic('medium');
+    audio.sfxUpgrade();
+    saveMissionState();
+    updateUI();
+  }
+
+  function handleRepairBarricade(): void {
+    if (state.mode !== 'classic' || !state.selectedCell) return;
+    const b = getBarricadeAt(state.barricades, state.selectedCell.c, state.selectedCell.r);
+    if (!b) return;
+    const res = repairBarricade(b, state.gold);
+    if (!res) {
+      haptic('error');
+      audio.sfxError();
+      return;
+    }
+    state.gold = res.nextGold;
+    spawnParticles(b.c + 0.5, b.r + 0.5, '#4ade80', 12, 2.2);
+    spawnFloatingText(b.c + 0.5, b.r + 0.2, `-${res.cost}${tr('unit.gold')}`, '#4ade80');
+    haptic('light');
+    audio.sfxUpgrade();
+    saveMissionState();
+    updateUI();
+  }
+
+  function handleRemoveBarricade(): void {
+    if (state.mode !== 'classic' || !state.selectedCell) return;
+    const { c, r } = state.selectedCell;
+    const res = removeBarricade(state.barricades, c, r);
+    if (!res) return;
+    state.gold += res.refund;
+    spawnParticles(c + 0.5, r + 0.5, '#fbbf24', 12, 2.2);
+    spawnFloatingText(c + 0.5, r + 0.2, `+${res.refund}${tr('unit.gold')}`, '#fbbf24');
+    haptic('light');
+    audio.sfxSell();
     saveMissionState();
     updateUI();
   }
@@ -1506,7 +1654,7 @@ export function bootGame(): void {
   function handleCycleTowerPriority(): void {
     if (!state.selectedCell) return;
     const t = getTowerAt(state.selectedCell.c, state.selectedCell.r);
-    if (!t || t.isTemp) return;
+    if (!t || t.isTemp || t.type === 'seismic_thumper') return;
     t.priority = nextTargetPriority(t.priority);
     haptic('light');
     audio.sfxClick();
@@ -1776,7 +1924,7 @@ export function bootGame(): void {
       state.classicPreviewTower = null;
       const map = getClassicMapConfig(state.classicSectorId);
       const pad = getClassicBuildPad(map, c, r);
-      if (tappedTower || pad || cellVal === CELL_OBSTACLE) {
+      if (tappedTower || pad || cellVal === CELL_OBSTACLE || isClassicRoadTile(map, c, r)) {
         state.selectedCell = { c, r };
         haptic('light');
       } else {
@@ -2254,6 +2402,13 @@ export function bootGame(): void {
         enemy.synergyFloatCd = SYNERGY_FLOAT_COOLDOWN;
       }
     }
+    const seismicMods = getSeismicHitMods(sourceTower?.type, enemy.kind);
+    if (seismicMods.damageMul !== 1) {
+      effDmg *= seismicMods.damageMul;
+    }
+    if (seismicMods.armorIgnorePct > 0) {
+      armorIgnorePct = Math.max(armorIgnorePct, seismicMods.armorIgnorePct);
+    }
     const res = applyShieldedDamage(enemy, effDmg, false, armorIgnorePct);
     enemy.hitFlash = 0.08;
     state.totalDamageDealt += res.totalDealt;
@@ -2343,11 +2498,16 @@ export function bootGame(): void {
     return getEnemyExitDistance(enemy, state.distField);
   }
 
-  function fireTower(tower: Tower, targetsInRange: Enemy[], dmgMul = 1): void {
+  function fireTower(tower: Tower, targetsInRange: Enemy[], dmgMul = 1, splashMul = 1): void {
     const baseStats = getTowerStats(tower.type, tower.level);
+    const effSplash = baseStats.splash > 0 ? +(baseStats.splash * splashMul).toFixed(3) : 0;
     const stats: TowerStats =
-      dmgMul > 1
-        ? { ...baseStats, damage: Math.round(baseStats.damage * dmgMul) }
+      dmgMul > 1 || splashMul !== 1
+        ? {
+            ...baseStats,
+            damage: dmgMul > 1 ? Math.round(baseStats.damage * dmgMul) : baseStats.damage,
+            splash: effSplash,
+          }
         : baseStats;
     const primary = targetsInRange[0];
     const tx = tower.c + 0.5;
@@ -2358,12 +2518,44 @@ export function bootGame(): void {
     tower.muzzleFlash = 0.09;
     tower.fireAnimDur = 0.36;
     tower.fireAnimTimer = 0.36;
-    audio.sfxShot(tower.type);
+    const soundTower: TowerId =
+      tower.type === 'seismic_thumper'
+        ? 'gravity_well'
+        : tower.type === 'thermite_mortar'
+          ? 'napalm_siege'
+          : tower.type;
+    audio.sfxShot(soundTower);
 
     // Shell / smoke muzzle eject particles
     const muzzleX = tx + Math.cos(tower.angle) * 0.35;
     const muzzleY = ty + Math.sin(tower.angle) * 0.35;
     spawnParticles(muzzleX, muzzleY, '#94a3b8', 3, 1.4);
+
+    if (tower.type === 'seismic_thumper') {
+      const shockRadius =
+        getEffectiveTowerRange(stats.range, stats.targets, getDirectiveMods(), false) * splashMul;
+      triggerScreenShake(1.8, 0.14);
+      state.effects.push({
+        type: 'ring',
+        x: tx,
+        y: ty,
+        maxRadius: shockRadius,
+        color: stats.color,
+        life: 0.36,
+        maxLife: 0.36,
+        seismic: true,
+      });
+      spawnParticles(tx, ty, '#fbbf24', 10, 2.4);
+      for (let j = 0; j < state.enemies.length; j++) {
+        const e = state.enemies[j];
+        if (e.dead || !canTargetEnemy(stats.targets, e.flying)) continue;
+        if (Math.hypot(e.x - tx, e.y - ty) <= shockRadius) {
+          damageEnemy(e, stats.damage, stats.color, tower, { isSplash: true });
+          applyTowerEffects(stats, e, tower);
+        }
+      }
+      return;
+    }
 
     if (stats.multiTarget > 1) {
       const count = Math.min(stats.multiTarget, targetsInRange.length);
@@ -2740,15 +2932,47 @@ export function bootGame(): void {
       let exitY = EXIT.r + 0.5;
 
       if (state.mode === 'classic') {
-        const res = stepClassicEnemyMovement(
-          e,
-          getClassicMapConfig(state.classicSectorId),
-          effSpeed,
-          simDt
-        );
-        reachedExit = res.reachedExit;
-        exitX = res.exitX;
-        exitY = res.exitY;
+        const classicMap = getClassicMapConfig(state.classicSectorId);
+        const blocking = findBlockingBarricadeForEnemy(e, classicMap, state.barricades);
+        if (blocking) {
+          const bx = blocking.c + 0.5;
+          const by = blocking.r + 0.5;
+          const bdx = bx - e.x;
+          const bdy = by - e.y;
+          if (Math.hypot(bdx, bdy) > 0.001) {
+            e.heading = Math.atan2(bdy, bdx);
+          }
+          const hit = stepBarricadeCombat(e, blocking, simDt);
+          if (hit.thornsDmg > 0) {
+            const tRes = applyShieldedDamage(e, hit.thornsDmg, true);
+            state.totalDamageDealt += tRes.totalDealt;
+            if (tRes.shieldBroken) {
+              spawnCarapaceShards(e.x, e.y, '#38bdf8');
+              audio.sfxShieldBreak();
+              spawnFloatingText(e.x, e.y - 0.44, tr('float.shieldBreak'), '#7dd3fc');
+            }
+            if (tRes.killed) {
+              killEnemy(e, '#38bdf8', 0.4);
+            } else {
+              checkBossPhase2(e);
+            }
+          }
+          if (hit.destroyed) {
+            const idx = state.barricades.indexOf(blocking);
+            if (idx >= 0) state.barricades.splice(idx, 1);
+            spawnParticles(bx, by, BARRICADE_DEFS[blocking.tier].color, 18, 2.8);
+            triggerScreenShake(2.2, 0.16);
+            spawnFloatingText(bx, by - 0.35, tr('barricade.destroyed'), '#f87171');
+            saveMissionState();
+            updateUI();
+          }
+          if (e.dead) continue;
+        } else {
+          const res = stepClassicEnemyMovement(e, classicMap, effSpeed, simDt);
+          reachedExit = res.reachedExit;
+          exitX = res.exitX;
+          exitY = res.exitY;
+        }
       } else {
         const curC = Math.max(0, Math.min(COLS - 1, Math.floor(e.x)));
         const curR = Math.max(0, Math.min(ROWS - 1, Math.floor(e.y)));
@@ -2900,16 +3124,24 @@ export function bootGame(): void {
       const ty = t.r + 0.5;
       const classicPadBonuses =
         state.mode === 'classic'
-          ? getClassicPadBonuses(getClassicMapConfig(state.classicSectorId), t.c, t.r, state.grid)
+          ? getClassicPadBonuses(
+              getClassicMapConfig(state.classicSectorId),
+              t.c,
+              t.r,
+              state.grid,
+              t.type
+            )
           : null;
       const padRangeMul = classicPadBonuses?.rangeMul ?? 1;
+      const padSplashMul = classicPadBonuses?.splashMul ?? 1;
       const inRange: Enemy[] = [];
       for (let j = 0; j < state.enemies.length; j++) {
         const e = state.enemies[j];
         if (e.dead) continue;
         if (!canTargetEnemy(stats.targets, e.flying)) continue;
+        const detectMul = t.type === 'seismic_thumper' ? padSplashMul : padRangeMul;
         const effRange =
-          getEffectiveTowerRange(stats.range, stats.targets, dirMods, e.flying) * padRangeMul;
+          getEffectiveTowerRange(stats.range, stats.targets, dirMods, e.flying) * detectMul;
         if (Math.hypot(e.x - tx, e.y - ty) <= effRange) {
           inRange.push(e);
         }
@@ -2950,7 +3182,7 @@ export function bootGame(): void {
               : isPowerNode(effectiveId, t.c, t.r, state.dailyDate, state.mode)
                 ? POWER_NODE_RATE_MUL
                 : 1;
-          fireTower(t, inRange, buffs.dmgMul * wallMul);
+          fireTower(t, inRange, buffs.dmgMul * wallMul, padSplashMul);
           t.cooldown =
             1 /
             (stats.fireRate *
@@ -2977,6 +3209,8 @@ export function bootGame(): void {
         if (p.stats.splash > 0) {
           if (p.stats.id === 'mortar') {
             triggerScreenShake(2.4, 0.16);
+          } else if (p.stats.id === 'thermite_mortar') {
+            triggerScreenShake(2.8, 0.18);
           }
           state.effects.push({
             type: 'ring',
@@ -3249,6 +3483,7 @@ export function bootGame(): void {
     const type = btn?.getAttribute('data-classic-buy') as BaseElement | null;
     if (type && CLASSIC_BUILD_ORDER.includes(type)) {
       state.classicPreviewTower = type;
+      updateClassicPadPreviewSub(dom, state);
     }
   });
   dom.inspectorClassicBuy.addEventListener('focusin', (e) => {
@@ -3256,15 +3491,18 @@ export function bootGame(): void {
     const type = btn?.getAttribute('data-classic-buy') as BaseElement | null;
     if (type && CLASSIC_BUILD_ORDER.includes(type)) {
       state.classicPreviewTower = type;
+      updateClassicPadPreviewSub(dom, state);
     }
   });
   dom.inspectorClassicBuy.addEventListener('pointerleave', () => {
     state.classicPreviewTower = null;
+    updateClassicPadPreviewSub(dom, state);
   });
   dom.inspectorClassicBuy.addEventListener('focusout', (e) => {
     const next = e.relatedTarget;
     if (!(next instanceof Node) || !dom.inspectorClassicBuy.contains(next)) {
       state.classicPreviewTower = null;
+      updateClassicPadPreviewSub(dom, state);
     }
   });
 
@@ -3274,6 +3512,29 @@ export function bootGame(): void {
     const targetId = btn.getAttribute('data-classic-evolve') as FusionId | null;
     if (targetId) {
       handleEvolveClassicTower(targetId);
+    }
+  });
+
+  dom.inspectorClassicBarricade.addEventListener('click', (e) => {
+    const buildBtn =
+      e.target instanceof Element ? e.target.closest('[data-barricade-build]') : null;
+    if (buildBtn && !buildBtn.hasAttribute('disabled')) {
+      const tier = buildBtn.getAttribute('data-barricade-build');
+      if (isBarricadeTier(tier)) {
+        handlePlaceBarricade(tier);
+      }
+      return;
+    }
+    const actionBtn =
+      e.target instanceof Element ? e.target.closest('[data-barricade-action]') : null;
+    if (!actionBtn || actionBtn.hasAttribute('disabled')) return;
+    const action = actionBtn.getAttribute('data-barricade-action');
+    if (action === 'upgrade') {
+      handleUpgradeBarricade();
+    } else if (action === 'repair') {
+      handleRepairBarricade();
+    } else if (action === 'remove') {
+      handleRemoveBarricade();
     }
   });
 
@@ -4064,7 +4325,7 @@ export function bootGame(): void {
       const map = getClassicMapConfig(state.classicSectorId);
       const pad = getClassicBuildPad(map, c, r);
       if (pad && !isClassicDebrisBlocked(state.grid, pad) && !getTowerAt(c, r)) {
-        const numMatch = /^Digit([1-6])$/.exec(e.code) ?? /^([1-6])$/.exec(e.key);
+        const numMatch = /^Digit([1-7])$/.exec(e.code) ?? /^([1-7])$/.exec(e.key);
         if (numMatch) {
           const idx = parseInt(numMatch[1], 10) - 1;
           const towerType = CLASSIC_BUILD_ORDER[idx];
@@ -4136,6 +4397,23 @@ export function bootGame(): void {
       if (state.screenShake && state.screenShake.timer > 0) {
         state.screenShake.timer = Math.max(0, state.screenShake.timer - rawDt);
         if (state.screenShake.timer <= 0) state.screenShake = null;
+      }
+
+      if (state.mode === 'classic') {
+        if (state.barricadeCooldown > 0) {
+          const prevSec = Math.ceil(state.barricadeCooldown);
+          const cdDt = state.phase === 'WAVE_COMBAT' ? simDt : rawDt;
+          state.barricadeCooldown = Math.max(0, state.barricadeCooldown - cdDt);
+          if (Math.ceil(state.barricadeCooldown) !== prevSec) {
+            updateUI();
+          }
+        }
+        for (let i = 0; i < state.barricades.length; i++) {
+          const b = state.barricades[i];
+          if ((b.hitFlash ?? 0) > 0) {
+            b.hitFlash = Math.max(0, (b.hitFlash ?? 0) - rawDt);
+          }
+        }
       }
 
       if (state.autoWaveTimer > 0) {
@@ -4399,6 +4677,8 @@ export function bootGame(): void {
         abilitiesUsed: state.abilitiesUsed,
         classicEvolutionsCount: state.classicEvolutionsCount,
         synergyTriggers: state.synergyTriggers,
+        barricadeCount: state.barricades.filter((b) => b.hp > 0).length,
+        barricadeCooldown: Number(state.barricadeCooldown.toFixed(1)),
         unlockAll,
       };
     },

@@ -425,12 +425,59 @@ export const TOWER_DEFS: Record<TowerId, TowerDef> = {
     role: 'Air only · 5-target AA barrage',
     upgradeCosts: [45, 75],
   },
-
+  seismic_thumper: {
+    id: 'seismic_thumper',
+    name: 'Seismic Thumper',
+    shortName: 'Seismic',
+    tier: 1,
+    classicOnly: true,
+    targets: 'ground',
+    color: '#f59e0b',
+    shape: 'seismic_thumper',
+    damage: 28,
+    range: 2.15,
+    fireRate: 0.78,
+    projSpeed: 0,
+    splash: 2.15,
+    slow: 0,
+    slowDur: 0,
+    burn: 0,
+    chains: 0,
+    freezeChance: 0,
+    multiTarget: 1,
+    role: '360° ground shockwave · Anti-Burrower',
+    upgradeCosts: [25, 45],
+  },
+  thermite_mortar: {
+    id: 'thermite_mortar',
+    name: 'Thermite Mortar',
+    shortName: 'Thermite',
+    tier: 2,
+    classicOnly: true,
+    targets: 'ground',
+    recipe: ['mortar', 'seismic_thumper'],
+    color: '#ff6b1a',
+    shape: 'thermite_mortar',
+    damage: 62,
+    range: 3.15,
+    fireRate: 0.72,
+    projSpeed: 8.6,
+    splash: 1.75,
+    slow: 0,
+    slowDur: 0,
+    burn: 24,
+    chains: 0,
+    freezeChance: 0,
+    multiTarget: 1,
+    role: 'Ground only · Heavy thermite AoE + Burn',
+    upgradeCosts: [45, 75],
+  },
 };
 
 export const FUSION_RECIPES: FusionId[] = [
   'acid_mist',
   'napalm_siege',
+  'thermite_mortar',
   'tesla_coil',
   'railgun',
   'gravity_well',
@@ -457,9 +504,26 @@ export function getTowerStats(type: TowerId, level: number): TowerStats {
     level: lv,
     damage: Math.round(def.damage * dmgMult),
     range: +(def.range + rangeBonus).toFixed(2),
+    splash: type === 'seismic_thumper' ? +(def.splash + rangeBonus).toFixed(2) : def.splash,
     fireRate: +(def.fireRate * rateMult).toFixed(2),
     nextUpgradeCost: lv < 3 ? def.upgradeCosts[lv - 1] : null,
   };
+}
+
+export const SEISMIC_BURROWER_DAMAGE_MUL = 1.65;
+export const SEISMIC_BURROWER_ARMOR_IGNORE_PCT = 1.0;
+
+export function getSeismicHitMods(
+  towerType: TowerId | undefined,
+  enemyKind: EnemyKind
+): { damageMul: number; armorIgnorePct: number } {
+  if (towerType === 'seismic_thumper' && enemyKind === 'burrower') {
+    return {
+      damageMul: SEISMIC_BURROWER_DAMAGE_MUL,
+      armorIgnorePct: SEISMIC_BURROWER_ARMOR_IGNORE_PCT,
+    };
+  }
+  return { damageMul: 1, armorIgnorePct: 0 };
 }
 
 export function findFusionPair(
@@ -522,6 +586,7 @@ export const CLASSIC_TOWER_COSTS: Record<BaseElement, number> = {
   sam: 40,
   mortar: 45,
   laser: 50,
+  seismic_thumper: 45,
 };
 export const CLASSIC_EVOLUTION_BASE_COST = 65;
 export const CLASSIC_T2_SELL_BASE = 85;

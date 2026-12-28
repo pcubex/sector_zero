@@ -1,3 +1,4 @@
+import { BARRICADE_DEFS } from './barricades.ts';
 import {
   getClassicBuildPad,
   getClassicMapConfig,
@@ -28,7 +29,9 @@ import {
   MAX_PARTICLES,
   ROWS,
   SPAWN,
+  type BarricadeTier,
   type CanvasLayout,
+  type ClassicBarricade,
   type ClassicMapConfig,
   type Enemy,
   type FloatingText,
@@ -269,8 +272,25 @@ export function getTowerSvg(type: TowerId | 'wall', size?: number): string {
     case 'sky_shield':
       inner = `<polygon points="12,3 20,8 17,18 12,21 7,18 4,8" fill="#182028" stroke="${c}" stroke-width="1.7"/><path d="M12 6l4 5h-3v6h-2v-6H8l4-5z" fill="${c}"/>`;
       break;
+    case 'seismic_thumper':
+      inner = `<circle cx="12" cy="12" r="6.8" fill="#182028" stroke="${c}" stroke-width="1.8"/><circle cx="12" cy="12" r="3.4" fill="none" stroke="#fde047" stroke-width="1.4" stroke-dasharray="2.5 1.8"/><circle cx="12" cy="12" r="1.6" fill="${c}"/><rect x="10.8" y="2.8" width="2.4" height="3.2" fill="#94a3b8"/><rect x="10.8" y="18" width="2.4" height="3.2" fill="#94a3b8"/><rect x="2.8" y="10.8" width="3.2" height="2.4" fill="#94a3b8"/><rect x="18" y="10.8" width="3.2" height="2.4" fill="#94a3b8"/>`;
+      break;
+    case 'thermite_mortar':
+      inner = `<circle cx="11.5" cy="13" r="6" fill="#182028" stroke="${c}" stroke-width="1.9"/><rect x="9.3" y="2.5" width="4.4" height="7" rx="1" fill="#f97316" stroke="#fef08a" stroke-width="0.9"/><circle cx="6.2" cy="16.5" r="2.1" fill="#fb923c"/><circle cx="17.2" cy="16.5" r="2.1" fill="#fb923c"/><circle cx="11.5" cy="13" r="2.3" fill="#fff7ed"/>`;
+      break;
   }
   return `<svg width="${s}" height="${s}" viewBox="0 0 24 24">${base}${inner}</svg>`;
+}
+
+export function getBarricadeSvg(tier: BarricadeTier, size = 22): string {
+  const s = size;
+  if (tier === 'steel') {
+    return `<svg width="${s}" height="${s}" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="10" rx="1.8" fill="#2c3540" stroke="#94a3b8" stroke-width="1.3"/><path d="M5.5 16L9 8h2.6l-3.5 8H5.5zm5 0L14 8h2.6l-3.5 8h-2.6zm5 0L18.5 9.2V16H15.5z" fill="#eab308"/></svg>`;
+  }
+  if (tier === 'energy') {
+    return `<svg width="${s}" height="${s}" viewBox="0 0 24 24"><rect x="2" y="6.5" width="5" height="11" rx="1" fill="#2c3540" stroke="#94a3b8" stroke-width="1.2"/><rect x="17" y="6.5" width="5" height="11" rx="1" fill="#2c3540" stroke="#94a3b8" stroke-width="1.2"/><rect x="7" y="8.5" width="10" height="7" fill="rgba(56,189,248,0.42)" stroke="#7dd3fc" stroke-width="1"/><path d="M7 12h3l1.5-2 1.5 4 1.5-2H17" fill="none" stroke="#e0f2fe" stroke-width="1.3" stroke-linecap="round"/></svg>`;
+  }
+  return `<svg width="${s}" height="${s}" viewBox="0 0 24 24"><rect x="2.5" y="3.5" width="19" height="17" rx="2" fill="#2b333d" stroke="#cbd5e1" stroke-width="1.4"/><path d="M5 17L9 7h3l-4 10H5zm6 0L15 7h3l-4 10h-3z" fill="#eab308"/><rect x="4" y="5" width="2" height="2" fill="#cbd5e1"/><rect x="18" y="5" width="2" height="2" fill="#cbd5e1"/></svg>`;
 }
 
 export function createCanvasLayout(): CanvasLayout {
@@ -798,6 +818,54 @@ function drawTurret(
     ctx.fillStyle = '#ecfeff';
     drawPolygon(ctx, cell * 0.06, 0, headR * 0.52, 4, Math.PI / 4);
     ctx.fill();
+  } else if (tower.type === 'seismic_thumper') {
+    // Heavy circular ground pounder with 4 radial hydraulic hammers & amber seismic core
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = '#090d12';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, headR * 1.16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#94a3b8';
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      const px = Math.cos(a) * headR * 0.96;
+      const py = Math.sin(a) * headR * 0.96;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(a);
+      ctx.fillRect(-headR * 0.2, -headR * 0.22, headR * 0.44, headR * 0.44);
+      ctx.strokeRect(-headR * 0.2, -headR * 0.22, headR * 0.44, headR * 0.44);
+      ctx.restore();
+    }
+    ctx.strokeStyle = def.color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, headR * 0.62, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.arc(0, 0, headR * 0.34, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (tower.type === 'thermite_mortar') {
+    // Upgraded T2 artillery chassis with twin amber fuel capsules and glowing thermite barrel
+    ctx.fillStyle = '#2b3440';
+    drawPolygon(ctx, 0, 0, headR * 1.12, 6, 0);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fb923c';
+    ctx.beginPath();
+    ctx.arc(-headR * 0.55, -headR * 0.62, headR * 0.26, 0, Math.PI * 2);
+    ctx.arc(-headR * 0.55, headR * 0.62, headR * 0.26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(-headR * 0.1, -headR * 0.36, cell * 0.48, headR * 0.72);
+    ctx.strokeRect(-headR * 0.1, -headR * 0.36, cell * 0.48, headR * 0.72);
+    ctx.fillStyle = '#ff6b1a';
+    ctx.fillRect(cell * 0.24, -headR * 0.32, cell * 0.16, headR * 0.64);
+    ctx.fillStyle = '#fff7ed';
+    ctx.fillRect(cell * 0.32, -headR * 0.18, cell * 0.08, headR * 0.36);
   } else if (tower.type === 'orbital_strike') {
     ctx.strokeStyle = def.color;
     ctx.lineWidth = 2;
@@ -1571,6 +1639,7 @@ function drawClassicBuildPads(
     const effType = getClassicPadEffectiveType(pad, state.grid);
     const isOvercharge = effType === 'overcharge';
     const isHighGround = effType === 'high_ground';
+    const isLowGround = effType === 'low_ground';
     const isDebris = effType === 'debris';
     const pulse = 0.58 + 0.32 * Math.sin(state.animTime * 3.8 + i * 0.9);
 
@@ -1581,11 +1650,17 @@ function drawClassicBuildPads(
       ctx.fillRect(x, y, s, s);
 
       // Subtle hint glow if clearing reveals a hidden tactical pad
-      if (pad.revealedType === 'high_ground' || pad.revealedType === 'overcharge') {
+      if (
+        pad.revealedType === 'high_ground' ||
+        pad.revealedType === 'low_ground' ||
+        pad.revealedType === 'overcharge'
+      ) {
         const hintColor =
           pad.revealedType === 'high_ground'
             ? `rgba(52, 211, 153, ${(0.16 * pulse).toFixed(2)})`
-            : `rgba(56, 189, 248, ${(0.16 * pulse).toFixed(2)})`;
+            : pad.revealedType === 'low_ground'
+              ? `rgba(245, 158, 11, ${(0.18 * pulse).toFixed(2)})`
+              : `rgba(56, 189, 248, ${(0.16 * pulse).toFixed(2)})`;
         ctx.fillStyle = hintColor;
         ctx.fillRect(x + 2, y + 2, s - 4, s - 4);
       }
@@ -1635,54 +1710,173 @@ function drawClassicBuildPads(
       continue;
     }
 
-    // Pad plate base
+    // Pad plate base — pseudo-2.5D Terrain 2.0
     if (isHighGround) {
-      // Elevated platform shadow + raised inner plate
-      ctx.fillStyle = 'rgba(6, 28, 22, 0.92)';
+      const lift = Math.max(2, cell * 0.08);
+      const wallH = Math.max(3.5, cell * 0.16);
+      const topY = y - lift;
+      const topH = s - wallH * 0.45;
+      // Drop shadow cast to bottom-right
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.52)';
+      ctx.fillRect(x + 2.5, y + 3, s, s);
+      // Dark extruded lower cliff wall
+      const wallGrad = ctx.createLinearGradient(x, topY + topH, x, y + s);
+      wallGrad.addColorStop(0, '#0f362d');
+      wallGrad.addColorStop(1, '#061a15');
+      ctx.fillStyle = wallGrad;
+      ctx.fillRect(x, topY + topH, s, y + s - (topY + topH));
+      // Structural cliff ribs
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+      ctx.fillRect(x + s * 0.18, topY + topH + 0.5, 1.5, Math.max(2, y + s - (topY + topH) - 1));
+      ctx.fillRect(x + s * 0.82 - 1.5, topY + topH + 0.5, 1.5, Math.max(2, y + s - (topY + topH) - 1));
+      // Angled front access ramp
+      const rw = s * 0.36;
+      const rx = cx - rw * 0.5;
+      ctx.fillStyle = '#194d3f';
+      ctx.beginPath();
+      ctx.moveTo(rx + 2, topY + topH);
+      ctx.lineTo(rx + rw - 2, topY + topH);
+      ctx.lineTo(rx + rw + 1, y + s);
+      ctx.lineTo(rx - 1, y + s);
+      ctx.closePath();
+      ctx.fill();
+      // Raised beveled top deck
+      const topGrad = ctx.createLinearGradient(x, topY, x, topY + topH);
+      topGrad.addColorStop(0, '#1e6b54');
+      topGrad.addColorStop(0.6, '#124637');
+      topGrad.addColorStop(1, '#0c3026');
+      ctx.fillStyle = topGrad;
+      ctx.fillRect(x, topY, s, topH);
+      // Subtle emerald glow
+      const grad = ctx.createRadialGradient(cx, topY + topH * 0.5, cell * 0.05, cx, topY + topH * 0.5, cell * 0.44);
+      grad.addColorStop(0, `rgba(52, 211, 153, ${(0.24 * pulse).toFixed(2)})`);
+      grad.addColorStop(1, 'rgba(16, 185, 129, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, topY, s, topH);
+      // Light top/left bevel highlight
+      ctx.fillStyle = 'rgba(167, 243, 208, 0.48)';
+      ctx.fillRect(x + 1, topY + 0.8, s - 2, 1.8);
+      ctx.fillStyle = 'rgba(110, 231, 183, 0.25)';
+      ctx.fillRect(x + 0.8, topY + 1, 1.4, topH - 2);
+      // Crisp border
+      ctx.strokeStyle = `rgba(52, 211, 153, ${(0.68 + 0.22 * pulse).toFixed(2)})`;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x + 0.5, topY + 0.5, s - 1, topH - 1);
+      if (isFree) {
+        const iconCy = topY + topH * 0.5;
+        const r = Math.max(4.5, cell * 0.17);
+        const tick = Math.max(2.2, cell * 0.08);
+        ctx.strokeStyle = 'rgba(209, 250, 229, 0.94)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(cx, iconCy, r * 0.72, 0, Math.PI * 2);
+        ctx.moveTo(cx - r - tick * 0.4, iconCy);
+        ctx.lineTo(cx - r * 0.45, iconCy);
+        ctx.moveTo(cx + r * 0.45, iconCy);
+        ctx.lineTo(cx + r + tick * 0.4, iconCy);
+        ctx.moveTo(cx, iconCy - r - tick * 0.4);
+        ctx.lineTo(cx, iconCy - r * 0.45);
+        ctx.moveTo(cx, iconCy + r * 0.45);
+        ctx.lineTo(cx, iconCy + r + tick * 0.4);
+        ctx.stroke();
+      }
+      ctx.restore();
+      continue;
+    }
+
+    if (isLowGround) {
+      const pitWall = Math.max(3, cell * 0.14);
+      // Muted depressed earthen basin floor
+      const floorGrad = ctx.createLinearGradient(x, y, x + s, y + s);
+      floorGrad.addColorStop(0, '#120f0b');
+      floorGrad.addColorStop(0.55, '#1e1711');
+      floorGrad.addColorStop(1, '#2a2016');
+      ctx.fillStyle = floorGrad;
       ctx.fillRect(x, y, s, s);
-      const inset = Math.max(2, s * 0.08);
-      ctx.fillStyle = 'rgba(16, 62, 48, 0.92)';
-      ctx.fillRect(x + inset, y + inset - 1, s - inset * 2, s - inset * 2);
-    } else if (isOvercharge) {
-      ctx.fillStyle = 'rgba(18, 36, 48, 0.9)';
-      ctx.fillRect(x, y, s, s);
-    } else {
-      ctx.fillStyle = 'rgba(20, 29, 39, 0.84)';
-      ctx.fillRect(x, y, s, s);
+      // Dark inner shadow cliff walls (top & left interior edges)
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + s, y);
+      ctx.lineTo(x + s - pitWall, y + pitWall);
+      ctx.lineTo(x + pitWall, y + pitWall);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + pitWall, y + pitWall);
+      ctx.lineTo(x + pitWall, y + s - pitWall * 0.6);
+      ctx.lineTo(x, y + s);
+      ctx.closePath();
+      ctx.fill();
+      // Subtle deterministic soil/gravel speckles inside basin
+      for (let k = 0; k < 5; k++) {
+        const sx = x + pitWall + tileHash(pad.c, pad.r, 31 + k) * (s - pitWall * 2);
+        const sy = y + pitWall + tileHash(pad.c, pad.r, 47 + k) * (s - pitWall * 1.6);
+        ctx.fillStyle = k % 2 === 0 ? 'rgba(217, 119, 6, 0.18)' : 'rgba(120, 113, 108, 0.25)';
+        ctx.fillRect(sx, sy, 1.8, 1.8);
+      }
+      // Warm amber radial basin glow
+      const grad = ctx.createRadialGradient(cx, cy + pitWall * 0.15, cell * 0.05, cx, cy, cell * 0.44);
+      grad.addColorStop(0, `rgba(245, 158, 11, ${(0.2 * pulse).toFixed(2)})`);
+      grad.addColorStop(1, 'rgba(180, 83, 9, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x + 1, y + 1, s - 2, s - 2);
+      // Warm caught-light rim along bottom & right inner lip
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.36)';
+      ctx.fillRect(x + 2, y + s - 1.8, s - 3, 1.5);
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.24)';
+      ctx.fillRect(x + s - 1.8, y + 2, 1.5, s - 3);
+      // Outer pit rim border
+      ctx.strokeStyle = `rgba(217, 119, 6, ${(0.55 + 0.24 * pulse).toFixed(2)})`;
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(x + 0.5, y + 0.5, s - 1, s - 1);
+      // Concentric shockwave basin icon when free
+      if (isFree) {
+        const iconCy = cy + pitWall * 0.18;
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.85)';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.arc(cx, iconCy, Math.max(3, cell * 0.11), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(251, 146, 60, 0.65)';
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash([2.5, 2]);
+        ctx.beginPath();
+        ctx.arc(cx, iconCy, Math.max(5.5, cell * 0.2), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.restore();
+      continue;
     }
 
     if (isOvercharge) {
+      ctx.fillStyle = 'rgba(18, 36, 48, 0.9)';
+      ctx.fillRect(x, y, s, s);
       const grad = ctx.createRadialGradient(cx, cy, cell * 0.06, cx, cy, cell * 0.46);
       grad.addColorStop(0, `rgba(251, 191, 36, ${(0.24 * pulse).toFixed(2)})`);
       grad.addColorStop(0.65, `rgba(56, 189, 248, ${(0.2 * pulse).toFixed(2)})`);
       grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
       ctx.fillStyle = grad;
       ctx.fillRect(x, y, s, s);
-    } else if (isHighGround) {
-      const grad = ctx.createRadialGradient(cx, cy, cell * 0.05, cx, cy, cell * 0.44);
-      grad.addColorStop(0, `rgba(52, 211, 153, ${(0.22 * pulse).toFixed(2)})`);
-      grad.addColorStop(1, 'rgba(16, 185, 129, 0)');
-      ctx.fillStyle = grad;
+    } else {
+      ctx.fillStyle = 'rgba(20, 29, 39, 0.84)';
       ctx.fillRect(x, y, s, s);
     }
 
     // Main border
     ctx.strokeStyle = isOvercharge
       ? `rgba(251, 191, 36, ${(0.62 + 0.28 * pulse).toFixed(2)})`
-      : isHighGround
-        ? `rgba(52, 211, 153, ${(0.62 + 0.25 * pulse).toFixed(2)})`
-        : 'rgba(100, 116, 139, 0.62)';
-    ctx.lineWidth = isOvercharge || isHighGround ? 1.6 : 1.1;
+      : 'rgba(100, 116, 139, 0.62)';
+    ctx.lineWidth = isOvercharge ? 1.6 : 1.1;
     ctx.strokeRect(x + 0.5, y + 0.5, s - 1, s - 1);
 
     // Tactical corner brackets
     const bLen = Math.max(4, s * 0.22);
-    ctx.strokeStyle = isOvercharge
-      ? '#38bdf8'
-      : isHighGround
-        ? '#6ee7b7'
-        : 'rgba(148, 163, 184, 0.8)';
-    ctx.lineWidth = isOvercharge || isHighGround ? 1.8 : 1.3;
+    ctx.strokeStyle = isOvercharge ? '#38bdf8' : 'rgba(148, 163, 184, 0.8)';
+    ctx.lineWidth = isOvercharge ? 1.8 : 1.3;
     ctx.beginPath();
     ctx.moveTo(x + 1, y + bLen);
     ctx.lineTo(x + 1, y + 1);
@@ -1698,25 +1892,9 @@ function drawClassicBuildPads(
     ctx.lineTo(x + s - 1, y + s - bLen);
     ctx.stroke();
 
-    // Free-pad center icon: Crosshair (high_ground), Lightning (overcharge), or '+' (normal)
+    // Free-pad center icon: Lightning (overcharge) or '+' (normal)
     if (isFree) {
-      if (isHighGround) {
-        const r = Math.max(4.5, cell * 0.18);
-        const tick = Math.max(2.5, cell * 0.09);
-        ctx.strokeStyle = 'rgba(167, 243, 208, 0.92)';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.arc(cx, cy, r * 0.72, 0, Math.PI * 2);
-        ctx.moveTo(cx - r - tick * 0.4, cy);
-        ctx.lineTo(cx - r * 0.45, cy);
-        ctx.moveTo(cx + r * 0.45, cy);
-        ctx.lineTo(cx + r + tick * 0.4, cy);
-        ctx.moveTo(cx, cy - r - tick * 0.4);
-        ctx.lineTo(cx, cy - r * 0.45);
-        ctx.moveTo(cx, cy + r * 0.45);
-        ctx.lineTo(cx, cy + r + tick * 0.4);
-        ctx.stroke();
-      } else if (isOvercharge) {
+      if (isOvercharge) {
         const r = Math.max(5, cell * 0.21);
         ctx.fillStyle = 'rgba(254, 240, 138, 0.95)';
         ctx.beginPath();
@@ -1742,6 +1920,105 @@ function drawClassicBuildPads(
     }
     ctx.restore();
   }
+}
+
+function drawClassicBarricade(
+  ctx: CanvasRenderingContext2D,
+  b: ClassicBarricade,
+  cell: number,
+  animTime: number
+): void {
+  const x = b.c * cell;
+  const y = b.r * cell;
+  const cx = x + cell * 0.5;
+  const cy = y + cell * 0.5;
+  const sp = getSprites()?.barricades[b.tier];
+
+  ctx.save();
+  // Cast ground shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+  ctx.fillRect(x + cell * 0.12, y + cell * 0.24, cell * 0.8, cell * 0.62);
+
+  if (sp && sp.loaded) {
+    const pad = b.tier === 'steel' ? cell * 0.04 : b.tier === 'energy' ? 0 : cell * 0.06;
+    ctx.drawImage(sp.img, x + pad, y + pad, cell - pad * 2, cell - pad * 2);
+  } else if (b.tier === 'steel') {
+    // Compact steel field barrier fallback
+    const bw = cell * 0.86;
+    const bh = cell * 0.4;
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = '#090d12';
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(cx - bw / 2, cy - bh / 2, bw, bh);
+    ctx.strokeRect(cx - bw / 2, cy - bh / 2, bw, bh);
+    ctx.fillStyle = '#eab308';
+    ctx.fillRect(cx - bw * 0.34, cy - bh * 0.28, bw * 0.68, bh * 0.56);
+    ctx.fillStyle = '#111827';
+    for (let dx = -bw * 0.3; dx < bw * 0.3; dx += cell * 0.16) {
+      ctx.beginPath();
+      ctx.moveTo(cx + dx, cy + bh * 0.28);
+      ctx.lineTo(cx + dx + cell * 0.06, cy + bh * 0.28);
+      ctx.lineTo(cx + dx + cell * 0.12, cy - bh * 0.28);
+      ctx.lineTo(cx + dx + cell * 0.06, cy - bh * 0.28);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (b.tier === 'energy') {
+    // Generator pylons + translucent plasma wall fallback
+    const pw = cell * 0.2;
+    const ph = cell * 0.62;
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.1;
+    ctx.fillRect(x + cell * 0.06, cy - ph / 2, pw, ph);
+    ctx.strokeRect(x + cell * 0.06, cy - ph / 2, pw, ph);
+    ctx.fillRect(x + cell * 0.94 - pw, cy - ph / 2, pw, ph);
+    ctx.strokeRect(x + cell * 0.94 - pw, cy - ph / 2, pw, ph);
+  } else {
+    drawHazardBarricade(ctx, b.c, b.r, cell);
+  }
+
+  // Animated pulsing neon cyan/violet force field overlay on energy barricades
+  if (b.tier === 'energy') {
+    const pulse = 0.58 + 0.35 * Math.sin(animTime * 7.5 + b.c * 1.3 + b.r * 0.9);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const wallGrad = ctx.createLinearGradient(x + cell * 0.22, cy - cell * 0.16, x + cell * 0.22, cy + cell * 0.16);
+    wallGrad.addColorStop(0, `rgba(168, 85, 247, ${(0.28 * pulse).toFixed(2)})`);
+    wallGrad.addColorStop(0.5, `rgba(56, 189, 248, ${(0.42 * pulse).toFixed(2)})`);
+    wallGrad.addColorStop(1, `rgba(168, 85, 247, ${(0.28 * pulse).toFixed(2)})`);
+    ctx.fillStyle = wallGrad;
+    ctx.fillRect(x + cell * 0.22, cy - cell * 0.16, cell * 0.56, cell * 0.32);
+    ctx.strokeStyle = `rgba(224, 242, 254, ${(0.55 * pulse).toFixed(2)})`;
+    ctx.lineWidth = 1.2;
+    const jitter = Math.sin(animTime * 18 + b.c) * cell * 0.05;
+    ctx.beginPath();
+    ctx.moveTo(x + cell * 0.22, cy);
+    ctx.lineTo(cx - cell * 0.08, cy + jitter);
+    ctx.lineTo(cx + cell * 0.08, cy - jitter);
+    ctx.lineTo(x + cell * 0.78, cy);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Hit flash on enemy attack
+  if ((b.hitFlash ?? 0) > 0) {
+    ctx.fillStyle = `rgba(248, 113, 113, ${Math.min(0.45, (b.hitFlash ?? 0) * 3.5).toFixed(2)})`;
+    ctx.fillRect(x + 2, y + 2, cell - 4, cell - 4);
+  }
+
+  // Compact HP bar along bottom edge
+  const hpRatio = Math.max(0, Math.min(1, b.hp / Math.max(1, b.maxHp)));
+  const barW = cell - 6;
+  const barH = Math.max(3, Math.round(cell * 0.095));
+  const barX = x + 3;
+  const barY = y + cell - barH - 2;
+  ctx.fillStyle = 'rgba(9, 13, 18, 0.9)';
+  ctx.fillRect(barX, barY, barW, barH);
+  const def = BARRICADE_DEFS[b.tier];
+  ctx.fillStyle = hpRatio > 0.55 ? def.color : hpRatio > 0.28 ? '#f59e0b' : '#ef4444';
+  ctx.fillRect(barX + 0.5, barY + 0.5, Math.max(1, (barW - 1) * hpRatio), Math.max(1, barH - 1));
+  ctx.restore();
 }
 
 function drawSpawnPortal(
@@ -2152,6 +2429,16 @@ export function renderCanvas(
     }
   }
 
+  // 6.1 Destructible Classic Road Barricades (Classic mode only)
+  if (isClassic && state.barricades.length > 0) {
+    for (let i = 0; i < state.barricades.length; i++) {
+      const b = state.barricades[i];
+      if (b.hp > 0) {
+        drawClassicBarricade(ctx, b, cell, state.animTime);
+      }
+    }
+  }
+
   // 6a. Interactive Power Nodes (+20% tower fire rate) — Maze only (Classic renders them as pad frames)
   if (!isClassic) {
     const powerNodes = getPowerNodes(state.sectorId, state.dailyDate, 'maze');
@@ -2312,15 +2599,23 @@ export function renderCanvas(
     const tw = state.towers.find((x) => x.c === c && x.r === r) || null;
     if (tw) {
       const stats = getTowerStats(tw.type, tw.level);
-      const padRangeMul =
-        isClassic && classicMap ? getClassicPadBonuses(classicMap, c, r, state.grid).rangeMul : 1;
+      const padBonus =
+        isClassic && classicMap
+          ? getClassicPadBonuses(classicMap, c, r, state.grid, tw.type)
+          : null;
+      const effMul =
+        tw.type === 'seismic_thumper'
+          ? (padBonus?.splashMul ?? 1)
+          : (padBonus?.rangeMul ?? 1);
       const effRange =
-        getEffectiveTowerRange(stats.range, stats.targets, directiveMods) * padRangeMul;
+        getEffectiveTowerRange(stats.range, stats.targets, directiveMods) * effMul;
       ctx.beginPath();
       ctx.arc((c + 0.5) * cell, (r + 0.5) * cell, effRange * cell, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(245, 158, 11, 0.08)';
+      ctx.fillStyle =
+        tw.type === 'seismic_thumper' ? 'rgba(245, 158, 11, 0.11)' : 'rgba(245, 158, 11, 0.08)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(245, 158, 11, 0.52)';
+      ctx.strokeStyle =
+        tw.type === 'seismic_thumper' ? 'rgba(251, 146, 60, 0.65)' : 'rgba(245, 158, 11, 0.52)';
       ctx.lineWidth = 1.25;
       ctx.setLineDash([4, 4]);
       ctx.stroke();
@@ -2329,14 +2624,18 @@ export function renderCanvas(
       if (pad && !isClassicDebrisBlocked(state.grid, pad)) {
         const previewEl = state.classicPreviewTower ?? 'gatling';
         const def = TOWER_DEFS[previewEl];
-        const padRangeMul = getClassicPadBonuses(classicMap, c, r, state.grid).rangeMul;
+        const padBonus = getClassicPadBonuses(classicMap, c, r, state.grid, previewEl);
+        const effMul = previewEl === 'seismic_thumper' ? padBonus.splashMul : padBonus.rangeMul;
         const effRange =
-          getEffectiveTowerRange(def.range, def.targets, directiveMods) * padRangeMul;
+          getEffectiveTowerRange(def.range, def.targets, directiveMods) * effMul;
         const cx = (c + 0.5) * cell;
         const cy = (r + 0.5) * cell;
         ctx.beginPath();
         ctx.arc(cx, cy, effRange * cell, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.09)';
+        ctx.fillStyle =
+          previewEl === 'seismic_thumper'
+            ? 'rgba(245, 158, 11, 0.12)'
+            : 'rgba(56, 189, 248, 0.09)';
         ctx.fill();
         ctx.strokeStyle = def.color;
         ctx.globalAlpha = 0.72;
@@ -2419,14 +2718,43 @@ export function renderCanvas(
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = alpha;
     if (ef.type === 'ring') {
-      ctx.strokeStyle = ef.color;
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.arc(ef.x * cell, ef.y * cell, ef.maxRadius * cell * (0.3 + 0.7 * tNorm), 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
+      if (ef.seismic) {
+        const ex = ef.x * cell;
+        const ey = ef.y * cell;
+        const outerR = ef.maxRadius * cell * (0.22 + 0.78 * tNorm);
+        const innerR = outerR * 0.68;
+        ctx.strokeStyle = ef.color;
+        ctx.lineWidth = Math.max(2, 4.4 * alpha);
+        ctx.beginPath();
+        ctx.arc(ex, ey, outerR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = Math.max(1.2, 2.2 * alpha);
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.arc(ex, ey, innerR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // Subtle radial seismic ground fracture ticks
+        ctx.strokeStyle = 'rgba(251, 146, 60, 0.75)';
+        ctx.lineWidth = 1.6;
+        for (let k = 0; k < 8; k++) {
+          const a = (k * Math.PI) / 4 + tNorm * 0.12;
+          ctx.beginPath();
+          ctx.moveTo(ex + Math.cos(a) * innerR * 0.85, ey + Math.sin(a) * innerR * 0.85);
+          ctx.lineTo(ex + Math.cos(a) * outerR * 0.98, ey + Math.sin(a) * outerR * 0.98);
+          ctx.stroke();
+        }
+      } else {
+        ctx.strokeStyle = ef.color;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(ef.x * cell, ef.y * cell, ef.maxRadius * cell * (0.3 + 0.7 * tNorm), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
     } else if (ef.type === 'vortex') {
       ctx.strokeStyle = ef.color;
       ctx.lineWidth = 2.6;

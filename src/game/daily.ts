@@ -1,11 +1,11 @@
 import { computeDistanceField, reconstructPath } from './pathfinding.ts';
 import {
-  BASE_ELEMENTS,
   CELL_EMPTY,
   CELL_OBSTACLE,
   COLS,
   DAILY_SECTOR_ID,
   EXIT,
+  MAZE_DRAFT_ELEMENTS,
   PODS_PER_DRAFT,
   ROWS,
   SPAWN,
@@ -291,7 +291,7 @@ export function rollDailyDraftQueue(dateStr: string, wave: number): BaseElement[
   const rng = createMulberry32(hashSeedString(`daily-draft:${dateStr}:${wave}`));
   const q: BaseElement[] = [];
   for (let i = 0; i < PODS_PER_DRAFT; i++) {
-    q.push(BASE_ELEMENTS[Math.floor(rng() * BASE_ELEMENTS.length)]);
+    q.push(MAZE_DRAFT_ELEMENTS[Math.floor(rng() * MAZE_DRAFT_ELEMENTS.length)]);
   }
   return q;
 }

@@ -9,13 +9,46 @@ import {
   type ClassicPadType,
   type Enemy,
   type GridPoint,
+  type TowerId,
 } from './types.ts';
 
 export const CLASSIC_HIGH_GROUND_RANGE_MUL = 1.2;
+export const CLASSIC_HIGH_GROUND_SPLASH_MUL = 0.85;
+export const CLASSIC_LOW_GROUND_SPLASH_MUL = 1.2;
+export const CLASSIC_LOW_GROUND_RANGE_MUL = 0.9;
 export const CLASSIC_OVERCHARGE_RATE_MUL = 1.15;
 export const CLASSIC_DEBRIS_DEFAULT_COST = 50;
 export const CLASSIC_DEBRIS_MIN_COST = 40;
 export const CLASSIC_DEBRIS_MAX_COST = 70;
+
+export const HIGH_GROUND_RANGE_TOWERS: ReadonlySet<TowerId> = new Set<TowerId>([
+  'gatling',
+  'railgun',
+  'laser',
+  'plasma',
+  'sam',
+  'ion_beam',
+  'flak_storm',
+  'sky_shield',
+]);
+
+export const TERRAIN_SPLASH_TOWERS: ReadonlySet<TowerId> = new Set<TowerId>([
+  'seismic_thumper',
+  'acid_mist',
+  'gravity_well',
+  'mortar',
+  'napalm_siege',
+  'thermite_mortar',
+]);
+
+export const LOW_GROUND_RANGE_PENALTY_TOWERS: ReadonlySet<TowerId> = new Set<TowerId>([
+  'laser',
+  'ion_beam',
+  'railgun',
+  'plasma',
+  'gatling',
+  'sam',
+]);
 
 function expandOrthogonalPath(corners: readonly GridPoint[]): GridPoint[] {
   if (corners.length === 0) return [];
@@ -135,13 +168,13 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
       { c: 6, r: 1 },
       { c: 1, r: 3 },
       { c: 8, r: 3 },
-      { c: 3, r: 4 },
+      { c: 3, r: 4, type: 'low_ground' },
       { c: 5, r: 4, type: 'overcharge', powerNode: true },
       { c: 1, r: 5 },
       { c: 8, r: 5 },
       { c: 5, r: 6, type: 'debris', clearCost: 40, revealedType: 'high_ground' },
       { c: 4, r: 7 },
-      { c: 6, r: 7 },
+      { c: 6, r: 7, type: 'low_ground' },
       { c: 8, r: 7 },
       { c: 1, r: 9 },
       { c: 4, r: 9, type: 'overcharge', powerNode: true },
@@ -209,8 +242,8 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
       { c: 3, r: 4 },
       { c: 5, r: 4, type: 'overcharge', powerNode: true },
       { c: 6, r: 4 },
-      { c: 2, r: 5 },
-      { c: 7, r: 5 },
+      { c: 2, r: 5, type: 'low_ground' },
+      { c: 7, r: 5, type: 'low_ground' },
       { c: 2, r: 7 },
       { c: 4, r: 7, type: 'high_ground' },
       { c: 5, r: 7, type: 'debris', clearCost: 45, revealedType: 'overcharge' },
@@ -290,12 +323,12 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
       { c: 4, r: 7, type: 'overcharge', powerNode: true },
       { c: 6, r: 7, type: 'debris', clearCost: 45, revealedType: 'high_ground' },
       { c: 8, r: 7 },
-      { c: 3, r: 9 },
+      { c: 3, r: 9, type: 'low_ground' },
       { c: 6, r: 9, type: 'overcharge', powerNode: true },
       { c: 7, r: 9 },
       { c: 1, r: 10 },
       { c: 4, r: 10 },
-      { c: 6, r: 10 },
+      { c: 6, r: 10, type: 'low_ground' },
       { c: 4, r: 12, type: 'high_ground' },
       { c: 7, r: 12 },
     ],
@@ -427,8 +460,8 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
       { c: 3, r: 6, type: 'overcharge', powerNode: true },
       { c: 6, r: 6, type: 'debris', clearCost: 50, revealedType: 'overcharge' },
       { c: 2, r: 8 },
-      { c: 3, r: 8 },
-      { c: 6, r: 8 },
+      { c: 3, r: 8, type: 'low_ground' },
+      { c: 6, r: 8, type: 'low_ground' },
       { c: 7, r: 8 },
       { c: 4, r: 9, type: 'overcharge', powerNode: true },
       { c: 5, r: 9, type: 'high_ground' },
@@ -492,8 +525,8 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
       { c: 9, r: 4 },
       { c: 4, r: 5, type: 'high_ground' },
       { c: 5, r: 5 },
-      { c: 3, r: 6 },
-      { c: 6, r: 6 },
+      { c: 3, r: 6, type: 'low_ground' },
+      { c: 6, r: 6, type: 'low_ground' },
       { c: 4, r: 7, type: 'debris', clearCost: 55, revealedType: 'overcharge' },
       { c: 5, r: 7, type: 'overcharge', powerNode: true },
       { c: 0, r: 8 },
@@ -561,10 +594,10 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
       { c: 5, r: 2 },
       { c: 3, r: 4 },
       { c: 6, r: 4 },
-      { c: 2, r: 5 },
+      { c: 2, r: 5, type: 'low_ground' },
       { c: 4, r: 5, type: 'overcharge', powerNode: true },
       { c: 5, r: 5, type: 'debris', clearCost: 55, revealedType: 'overcharge' },
-      { c: 7, r: 5 },
+      { c: 7, r: 5, type: 'low_ground' },
       { c: 1, r: 6 },
       { c: 8, r: 6 },
       { c: 1, r: 8 },
@@ -648,7 +681,7 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
       { c: 8, r: 4 },
       { c: 2, r: 5 },
       { c: 7, r: 5 },
-      { c: 2, r: 7 },
+      { c: 2, r: 7, type: 'low_ground' },
       { c: 6, r: 7, type: 'overcharge', powerNode: true },
       { c: 8, r: 7 },
       { c: 1, r: 8 },
@@ -657,7 +690,7 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
       { c: 4, r: 10, type: 'overcharge', powerNode: true },
       { c: 5, r: 10, type: 'debris', clearCost: 55 },
       { c: 3, r: 11, type: 'high_ground' },
-      { c: 6, r: 11 },
+      { c: 6, r: 11, type: 'low_ground' },
       { c: 3, r: 13 },
       { c: 7, r: 13 },
     ],
@@ -725,9 +758,9 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
       { c: 6, r: 6, type: 'debris', clearCost: 55, revealedType: 'high_ground' },
       { c: 8, r: 6 },
       { c: 3, r: 8, type: 'debris', clearCost: 60, revealedType: 'overcharge' },
-      { c: 6, r: 8, type: 'debris', clearCost: 60 },
-      { c: 2, r: 9 },
-      { c: 7, r: 9 },
+      { c: 6, r: 8, type: 'debris', clearCost: 60, revealedType: 'low_ground' },
+      { c: 2, r: 9, type: 'low_ground' },
+      { c: 7, r: 9, type: 'low_ground' },
       { c: 3, r: 10, type: 'overcharge', powerNode: true },
       { c: 6, r: 10, type: 'overcharge', powerNode: true },
       { c: 3, r: 12, type: 'high_ground' },
@@ -804,8 +837,8 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
       { c: 6, r: 2 },
       { c: 2, r: 4, type: 'high_ground' },
       { c: 7, r: 4, type: 'high_ground' },
-      { c: 3, r: 5 },
-      { c: 6, r: 5 },
+      { c: 3, r: 5, type: 'low_ground' },
+      { c: 6, r: 5, type: 'low_ground' },
       { c: 2, r: 7 },
       { c: 4, r: 7, type: 'overcharge', powerNode: true },
       { c: 7, r: 7 },
@@ -814,7 +847,7 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
       { c: 7, r: 8 },
       { c: 4, r: 10, type: 'overcharge', powerNode: true },
       { c: 6, r: 10, type: 'debris', clearCost: 60 },
-      { c: 7, r: 10 },
+      { c: 7, r: 10, type: 'low_ground' },
       { c: 3, r: 12 },
       { c: 5, r: 12, type: 'overcharge', powerNode: true },
       { c: 6, r: 12 },
@@ -981,9 +1014,9 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
       { c: 3, r: 4, type: 'high_ground' },
       { c: 5, r: 4, type: 'overcharge', powerNode: true },
       { c: 8, r: 4 },
-      { c: 2, r: 6 },
+      { c: 2, r: 6, type: 'low_ground' },
       { c: 5, r: 6, type: 'debris', clearCost: 60, revealedType: 'high_ground' },
-      { c: 7, r: 6 },
+      { c: 7, r: 6, type: 'low_ground' },
       { c: 1, r: 8 },
       { c: 5, r: 8, type: 'overcharge', powerNode: true },
       { c: 8, r: 8 },
@@ -1064,8 +1097,8 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
       { c: 2, r: 4, type: 'high_ground' },
       { c: 7, r: 4, type: 'high_ground' },
       { c: 1, r: 5 },
-      { c: 3, r: 5 },
-      { c: 6, r: 5 },
+      { c: 3, r: 5, type: 'low_ground' },
+      { c: 6, r: 5, type: 'low_ground' },
       { c: 8, r: 5 },
       { c: 1, r: 7 },
       { c: 3, r: 7, type: 'overcharge', powerNode: true },
@@ -1075,7 +1108,7 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
       { c: 3, r: 8, type: 'debris', clearCost: 65, revealedType: 'high_ground' },
       { c: 6, r: 8, type: 'debris', clearCost: 65 },
       { c: 8, r: 8 },
-      { c: 2, r: 10 },
+      { c: 2, r: 10, type: 'low_ground' },
       { c: 7, r: 10 },
       { c: 3, r: 11, type: 'high_ground' },
       { c: 6, r: 11 },
@@ -1143,17 +1176,17 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
       { c: 5, r: 2, type: 'high_ground' },
       { c: 1, r: 3 },
       { c: 8, r: 3 },
-      { c: 2, r: 4 },
+      { c: 2, r: 4, type: 'low_ground' },
       { c: 4, r: 4, type: 'overcharge', powerNode: true },
       { c: 5, r: 4, type: 'overcharge', powerNode: true },
-      { c: 7, r: 4 },
+      { c: 7, r: 4, type: 'low_ground' },
       { c: 1, r: 6 },
       { c: 3, r: 6, type: 'debris', clearCost: 65, revealedType: 'high_ground' },
       { c: 6, r: 6, type: 'debris', clearCost: 65, revealedType: 'high_ground' },
       { c: 8, r: 6 },
       { c: 3, r: 8, type: 'overcharge', powerNode: true },
       { c: 6, r: 8, type: 'overcharge', powerNode: true },
-      { c: 1, r: 10 },
+      { c: 1, r: 10, type: 'low_ground' },
       { c: 3, r: 10, type: 'debris', clearCost: 70, revealedType: 'overcharge' },
       { c: 6, r: 10, type: 'debris', clearCost: 70, revealedType: 'overcharge' },
       { c: 8, r: 10 },
@@ -1244,7 +1277,11 @@ export function clearClassicDebris(
   grid: CellValue[][],
   pad: ClassicBuildPad,
   gold: number
-): { nextGold: number; cost: number; revealedType: 'normal' | 'high_ground' | 'overcharge' } | null {
+): {
+  nextGold: number;
+  cost: number;
+  revealedType: 'normal' | 'high_ground' | 'low_ground' | 'overcharge';
+} | null {
   if (!isClassicDebrisBlocked(grid, pad)) return null;
   const cost = getClassicPadClearCost(pad);
   if (gold < cost) return null;
@@ -1256,18 +1293,63 @@ export function clearClassicDebris(
   };
 }
 
+export function getClassicTerrainTowerMods(
+  padType: ClassicPadType | null,
+  towerType?: TowerId
+): { rangeMul: number; fireRateMul: number; splashMul: number } {
+  if (!padType || padType === 'normal' || padType === 'debris') {
+    return { rangeMul: 1, fireRateMul: 1, splashMul: 1 };
+  }
+  if (padType === 'overcharge') {
+    return { rangeMul: 1, fireRateMul: CLASSIC_OVERCHARGE_RATE_MUL, splashMul: 1 };
+  }
+  if (padType === 'high_ground') {
+    if (towerType === undefined) {
+      return {
+        rangeMul: CLASSIC_HIGH_GROUND_RANGE_MUL,
+        fireRateMul: 1,
+        splashMul: CLASSIC_HIGH_GROUND_SPLASH_MUL,
+      };
+    }
+    return {
+      rangeMul: HIGH_GROUND_RANGE_TOWERS.has(towerType) ? CLASSIC_HIGH_GROUND_RANGE_MUL : 1,
+      fireRateMul: 1,
+      splashMul: TERRAIN_SPLASH_TOWERS.has(towerType) ? CLASSIC_HIGH_GROUND_SPLASH_MUL : 1,
+    };
+  }
+  // low_ground
+  if (towerType === undefined) {
+    return {
+      rangeMul: CLASSIC_LOW_GROUND_RANGE_MUL,
+      fireRateMul: 1,
+      splashMul: CLASSIC_LOW_GROUND_SPLASH_MUL,
+    };
+  }
+  return {
+    rangeMul: LOW_GROUND_RANGE_PENALTY_TOWERS.has(towerType) ? CLASSIC_LOW_GROUND_RANGE_MUL : 1,
+    fireRateMul: 1,
+    splashMul: TERRAIN_SPLASH_TOWERS.has(towerType) ? CLASSIC_LOW_GROUND_SPLASH_MUL : 1,
+  };
+}
+
 export function getClassicPadBonuses(
   map: ClassicMapConfig,
   c: number,
   r: number,
-  grid?: readonly (readonly CellValue[])[] | null
-): { rangeMul: number; fireRateMul: number; effectiveType: ClassicPadType | null } {
+  grid?: readonly (readonly CellValue[])[] | null,
+  towerType?: TowerId
+): {
+  rangeMul: number;
+  fireRateMul: number;
+  splashMul: number;
+  effectiveType: ClassicPadType | null;
+} {
   const pad = getClassicBuildPad(map, c, r);
-  if (!pad) return { rangeMul: 1, fireRateMul: 1, effectiveType: null };
+  if (!pad) return { rangeMul: 1, fireRateMul: 1, splashMul: 1, effectiveType: null };
   const effectiveType = getClassicPadEffectiveType(pad, grid);
+  const mods = getClassicTerrainTowerMods(effectiveType, towerType);
   return {
-    rangeMul: effectiveType === 'high_ground' ? CLASSIC_HIGH_GROUND_RANGE_MUL : 1,
-    fireRateMul: effectiveType === 'overcharge' ? CLASSIC_OVERCHARGE_RATE_MUL : 1,
+    ...mods,
     effectiveType,
   };
 }

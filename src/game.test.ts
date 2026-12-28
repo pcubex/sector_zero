@@ -38,6 +38,49 @@ import {
   type TowerId,
 } from './game/types.ts';
 import {
+  CLASSIC_BUILD_ORDER,
+  MAZE_DRAFT_ELEMENTS,
+  type BarricadeTier,
+  type ClassicBarricade,
+} from './game/types.ts';
+import {
+  BARRICADE_DEFS,
+  BARRICADE_MAX_EARLY,
+  BARRICADE_MAX_LATE,
+  BARRICADE_PLACE_COOLDOWN_SEC,
+  BARRICADE_TIERS,
+  canEnemyBypassBarricade,
+  findBlockingBarricadeForEnemy,
+  getBarricadeAt,
+  getBarricadeRepairCost,
+  getBarricadeSalvageValue,
+  getEnemyBarricadeDps,
+  getMaxBarricadesForClassicMap,
+  isClassicRoadTile,
+  placeBarricade,
+  removeBarricade,
+  repairBarricade,
+  stepBarricadeCombat,
+  upgradeBarricade,
+} from './game/barricades.ts';
+import {
+  CLASSIC_HIGH_GROUND_SPLASH_MUL,
+  CLASSIC_LOW_GROUND_RANGE_MUL,
+  CLASSIC_LOW_GROUND_SPLASH_MUL,
+  HIGH_GROUND_RANGE_TOWERS,
+  LOW_GROUND_RANGE_PENALTY_TOWERS,
+  TERRAIN_SPLASH_TOWERS,
+  getClassicTerrainTowerMods,
+} from './game/classic.ts';
+import {
+  CLASSIC_TOWER_COSTS,
+  SEISMIC_BURROWER_ARMOR_IGNORE_PCT,
+  SEISMIC_BURROWER_DAMAGE_MUL,
+  getSeismicHitMods,
+  getTowerStats,
+} from './game/config.ts';
+import { getBarricadeSpriteFilename } from './game/sprites.ts';
+import {
   createAnalyticsService,
   normalizeAdPlacement,
   type AnalyticsDocumentLike,
@@ -531,8 +574,8 @@ test('Ukrainian localisation covers towers, sectors, placeholders and plurals', 
   assert.equal(translateReason('Would trap active Xenos'), 'Would trap active Xenos');
 });
 
-test('Target modes, air waves, and expanded 16-tower arsenal are consistent', () => {
-  assert.equal(Object.keys(TOWER_DEFS).length, 16);
+test('Target modes, air waves, and expanded 18-tower arsenal are consistent', () => {
+  assert.equal(Object.keys(TOWER_DEFS).length, 18);
   assert.equal(canTargetEnemy('ground', false), true);
   assert.equal(canTargetEnemy('ground', true), false);
   assert.equal(canTargetEnemy('air', true), true);
@@ -542,6 +585,8 @@ test('Target modes, air waves, and expanded 16-tower arsenal are consistent', ()
 
   assert.equal(TOWER_DEFS.mortar.targets, 'ground');
   assert.equal(TOWER_DEFS.orbital_strike.targets, 'ground');
+  assert.equal(TOWER_DEFS.seismic_thumper.targets, 'ground');
+  assert.equal(TOWER_DEFS.thermite_mortar.targets, 'ground');
   assert.equal(TOWER_DEFS.sam.targets, 'air');
   assert.equal(TOWER_DEFS.flak_storm.targets, 'air');
   assert.equal(TOWER_DEFS.sky_shield.targets, 'air');
@@ -4933,4 +4978,426 @@ test('synergies: Codex synergy entries and 6-locale translation parity', () => {
   // Verify UK translations are localized rather than left as English
   assert.notEqual(getRawTranslation('uk', 'codex.synergies.title'), getRawTranslation('en', 'codex.synergies.title'));
   assert.notEqual(getRawTranslation('uk', 'synergy.conductive.name'), getRawTranslation('en', 'synergy.conductive.name'));
+});
+
+test('Sprint 14 terrain: 15 Classic maps valid, low_ground distribution, rangeMul & splashMul modifiers', () => {
+  assert.equal(CLASSIC_MAPS.length, CLASSIC_SECTOR_COUNT);
+  let lowGroundMapCount = 0;
+
+  for (let i = 0; i < CLASSIC_MAPS.length; i++) {
+    const map = CLASSIC_MAPS[i];
+    const errors = validateClassicMap(map);
+    assert.deepEqual(errors, [], `Classic map ${map.code} validation errors: ${errors.join('; ')}`);
+    const hasLow = map.buildPads.some((p) => getClassicPadBaseType(p) === 'low_ground');
+    if (i >= 1 && hasLow) lowGroundMapCount += 1;
+  }
+  assert.ok(
+    lowGroundMapCount >= 8,
+    `Expected at least 8 Classic maps in C2–C15 to have low_ground, got ${lowGroundMapCount}`
+  );
+
+  // high_ground: +20% range for ballistic/beam/AA, -15% splash for splash/zone towers
+  for (const id of HIGH_GROUND_RANGE_TOWERS) {
+    const mods = getClassicTerrainTowerMods('high_ground', id);
+    assert.equal(mods.rangeMul, CLASSIC_HIGH_GROUND_RANGE_MUL, `high_ground rangeMul for ${id}`);
+  }
+  for (const id of TERRAIN_SPLASH_TOWERS) {
+    const mods = getClassicTerrainTowerMods('high_ground', id);
+    assert.equal(mods.splashMul, CLASSIC_HIGH_GROUND_SPLASH_MUL, `high_ground splashMul for ${id}`);
+  }
+
+  // low_ground: +20% splash for splash/zone towers, -10% range for direct/ballistic towers
+  for (const id of TERRAIN_SPLASH_TOWERS) {
+    const mods = getClassicTerrainTowerMods('low_ground', id);
+    assert.equal(mods.splashMul, CLASSIC_LOW_GROUND_SPLASH_MUL, `low_ground splashMul for ${id}`);
+  }
+  for (const id of LOW_GROUND_RANGE_PENALTY_TOWERS) {
+    const mods = getClassicTerrainTowerMods('low_ground', id);
+    assert.equal(mods.rangeMul, CLASSIC_LOW_GROUND_RANGE_MUL, `low_ground rangeMul for ${id}`);
+  }
+
+  // Backward-compatible 4-arg getClassicPadBonuses
+  const c2 = CLASSIC_MAPS.find((m) => m.code === 'C2')!;
+  const c2Grid = createGridForClassicMap(c2.id);
+  const highPad = c2.buildPads.find((p) => getClassicPadBaseType(p) === 'high_ground')!;
+  const lowPad = c2.buildPads.find((p) => getClassicPadBaseType(p) === 'low_ground')!;
+  const legacyHigh = getClassicPadBonuses(c2, highPad.c, highPad.r, c2Grid);
+  assert.equal(legacyHigh.rangeMul, CLASSIC_HIGH_GROUND_RANGE_MUL);
+  assert.equal(legacyHigh.splashMul, CLASSIC_HIGH_GROUND_SPLASH_MUL);
+  const legacyLow = getClassicPadBonuses(c2, lowPad.c, lowPad.r, c2Grid);
+  assert.equal(legacyLow.rangeMul, CLASSIC_LOW_GROUND_RANGE_MUL);
+  assert.equal(legacyLow.splashMul, CLASSIC_LOW_GROUND_SPLASH_MUL);
+
+  // C10 debris clearing reveals low_ground
+  const c10 = CLASSIC_MAPS.find((m) => m.code === 'C10')!;
+  const c10Debris = c10.buildPads.find(
+    (p) => getClassicPadBaseType(p) === 'debris' && p.revealedType === 'low_ground'
+  );
+  assert.ok(c10Debris, 'Expected C10 to include a debris pad revealing low_ground');
+  const c10Grid = createGridForClassicMap(c10.id);
+  const cleared = clearClassicDebris(c10Grid, c10Debris, 200);
+  assert.ok(cleared, 'Expected debris clear to succeed');
+  assert.equal(cleared.revealedType, 'low_ground');
+  assert.equal(getClassicPadBonuses(c10, c10Debris.c, c10Debris.r, c10Grid, 'seismic_thumper').splashMul, 1.2);
+});
+
+test('Sprint 14 seismic & thermite: stats, anti-burrower, synergies, priority, sprites, and maze isolation', () => {
+  // Arsenal, costs, Classic-only flags, and hotkeys
+  assert.equal(CLASSIC_BUILD_ORDER.length, 7);
+  assert.equal(CLASSIC_BUILD_ORDER[6], 'seismic_thumper');
+  assert.equal(CLASSIC_TOWER_COSTS.seismic_thumper, 45);
+  assert.equal(TOWER_DEFS.seismic_thumper.classicOnly, true);
+  assert.equal(TOWER_DEFS.seismic_thumper.targets, 'ground');
+  assert.equal(TOWER_DEFS.seismic_thumper.slow, 0);
+  assert.equal(TOWER_DEFS.thermite_mortar.classicOnly, true);
+  assert.equal(TOWER_DEFS.thermite_mortar.targets, 'ground');
+  assert.ok(TOWER_DEFS.thermite_mortar.burn > 0);
+
+  // seismic_thumper splash scales alongside range with level
+  const s1 = getTowerStats('seismic_thumper', 1);
+  const s2 = getTowerStats('seismic_thumper', 2);
+  assert.equal(s2.range, +(s1.range + 0.2).toFixed(2));
+  assert.equal(s2.splash, +(s1.splash + 0.2).toFixed(2));
+
+  // Evolutions into thermite_mortar
+  assert.ok(getClassicEvolutions('mortar').includes('thermite_mortar'));
+  assert.ok(getClassicEvolutions('seismic_thumper').includes('thermite_mortar'));
+  const tMortar: Tower = {
+    c: 1,
+    r: 1,
+    type: 'mortar',
+    level: 1,
+    isTemp: false,
+    cooldown: 0,
+    totalDamage: 0,
+    kills: 0,
+    priority: 'strong',
+  };
+  const ev1 = evolveClassicTower(tMortar, 'thermite_mortar', 200);
+  assert.ok(ev1 && tMortar.type === 'thermite_mortar');
+  const tSeismic: Tower = {
+    c: 2,
+    r: 1,
+    type: 'seismic_thumper',
+    level: 1,
+    isTemp: false,
+    cooldown: 0,
+    totalDamage: 0,
+    kills: 0,
+    priority: 'close',
+  };
+  const ev2 = evolveClassicTower(tSeismic, 'thermite_mortar', 200);
+  assert.ok(ev2 && tSeismic.type === 'thermite_mortar');
+
+  // Anti-burrower bonus and armor ignore
+  const hitMods = getSeismicHitMods('seismic_thumper', 'burrower');
+  assert.equal(hitMods.damageMul, SEISMIC_BURROWER_DAMAGE_MUL);
+  assert.equal(hitMods.armorIgnorePct, SEISMIC_BURROWER_ARMOR_IGNORE_PCT);
+  assert.deepEqual(getSeismicHitMods('mortar', 'burrower'), { damageMul: 1, armorIgnorePct: 0 });
+  const makeBurrower = (): Enemy => ({
+    id: 1,
+    kind: 'burrower',
+    x: 2.5,
+    y: 2.5,
+    heading: 0,
+    hp: 200,
+    maxHp: 200,
+    speed: 1,
+    reward: 5,
+    lifeCost: 1,
+    radius: 0.27,
+    armor: 8,
+    armorPct: 0,
+    armorHp: 0,
+    maxArmorHp: 0,
+    strippedSpeedMul: 1,
+    shield: 0,
+    maxShield: 0,
+    shieldRegenRate: 0,
+    shieldRegenDelay: 0,
+    shieldDelayTimer: 0,
+    regen: 0,
+    heal: 0,
+    splits: 0,
+    splitHp: 0,
+    dropCount: 0,
+    dropHp: 0,
+    flying: false,
+    slowFactor: 0,
+    slowTimer: 0,
+    freezeTimer: 0,
+    burnTimer: 0,
+    burnDps: 0,
+    acidTimer: 0,
+    gravityTimer: 0,
+    hitFlash: 0,
+    dead: false,
+    waypointIndex: 1,
+  });
+  const bNormal = makeBurrower();
+  const bSeismic = makeBurrower();
+  const normalRes = applyShieldedDamage(bNormal, 28, false, 0);
+  const seismicRes = applyShieldedDamage(
+    bSeismic,
+    28 * hitMods.damageMul,
+    false,
+    hitMods.armorIgnorePct
+  );
+  assert.ok(seismicRes.hpDealt > normalRes.hpDealt * 1.5);
+  assert.equal(seismicRes.hpDealt, Math.round(28 * SEISMIC_BURROWER_DAMAGE_MUL));
+
+  // Synergy compatibility (brittle requires armor; thermite_mortar is a burn applier for thermal_reaction & overheat)
+  const armoredChilled = makeSynergySnapshot({ slowTimer: 2, armor: 5 });
+  const burning = makeSynergySnapshot({ burnTimer: 3 });
+  const inGravity = makeSynergySnapshot({ gravityTimer: 2 });
+  assert.equal(evaluateTowerSynergy('seismic_thumper', armoredChilled, true)?.id, 'brittle');
+  assert.equal(evaluateTowerSynergy('seismic_thumper', inGravity, true)?.id, 'singularity');
+  assert.equal(evaluateTowerSynergy('thermite_mortar', armoredChilled, true)?.id, 'brittle');
+  assert.equal(evaluateTowerSynergy('thermite_mortar', inGravity, true)?.id, 'singularity');
+  assert.ok(SYNERGY_DEFS.thermal_reaction.statusTowers.includes('thermite_mortar'));
+  assert.ok(SYNERGY_DEFS.overheat.statusTowers.includes('thermite_mortar'));
+  assert.equal(evaluateTowerSynergy('acid_mist', burning, true)?.id, 'thermal_reaction');
+  assert.equal(evaluateTowerSynergy('laser', burning, false)?.id, 'overheat');
+
+  // Targeting priority cycle & Codex entries
+  assert.equal(nextTargetPriority('first'), 'strong');
+  assert.equal(nextTargetPriority('strong'), 'close');
+  assert.equal(nextTargetPriority('close'), 'last');
+  assert.equal(nextTargetPriority('last'), 'first');
+  const codexTowers = buildCodexTowerEntries();
+  assert.ok(codexTowers.base.some((e) => e.id === 'seismic_thumper'));
+  assert.ok(codexTowers.fusions.some((e) => e.id === 'thermite_mortar'));
+  const mech = getCodexMechanicsData();
+  assert.equal(mech.highGroundSplashPenaltyPct, 15);
+  assert.equal(mech.lowGroundSplashPct, 20);
+  assert.equal(mech.lowGroundRangePenaltyPct, 10);
+  assert.equal(mech.barricadeTiers.length, 3);
+
+  // Sprite files exist on disk
+  const imgDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'assets', 'images');
+  for (const fname of [
+    getTowerSpriteFilename('seismic_thumper'),
+    getTowerSpriteFilename('thermite_mortar'),
+    getBarricadeSpriteFilename('steel'),
+    getBarricadeSpriteFilename('titanium'),
+    getBarricadeSpriteFilename('energy'),
+  ]) {
+    assert.ok(existsSync(join(imgDir, fname)), `Missing sprite file: ${fname}`);
+  }
+
+  // Maze isolation
+  assert.equal(MAZE_DRAFT_ELEMENTS.length, 6);
+  assert.equal(MAZE_DRAFT_ELEMENTS.includes('seismic_thumper' as never), false);
+  for (const date of ['2026-01-01', '2026-06-15', '2026-12-28']) {
+    const queue = rollDailyDraftQueue(date, 24);
+    assert.equal(queue.includes('seismic_thumper' as never), false);
+  }
+});
+
+test('Sprint 14 barricades: 3 tiers, DPS, thorns, bypass, limits, cooldown, saves, and 6-locale parity', () => {
+  assert.deepEqual(BARRICADE_TIERS, ['steel', 'titanium', 'energy']);
+  assert.ok(BARRICADE_DEFS.steel.maxHp < BARRICADE_DEFS.titanium.maxHp);
+  assert.ok(BARRICADE_DEFS.titanium.maxHp < BARRICADE_DEFS.energy.maxHp);
+  assert.equal(BARRICADE_DEFS.energy.thornsPct, 0.35);
+
+  // Enemy barricade DPS ordering & flyers = 0
+  assert.ok(getEnemyBarricadeDps('swarm') < getEnemyBarricadeDps('normal'));
+  assert.ok(getEnemyBarricadeDps('normal') < getEnemyBarricadeDps('tank'));
+  assert.ok(getEnemyBarricadeDps('tank') < getEnemyBarricadeDps('juggernaut'));
+  assert.ok(getEnemyBarricadeDps('juggernaut') < getEnemyBarricadeDps('boss_leviathan'));
+  assert.equal(getEnemyBarricadeDps('wasp'), 0);
+  assert.equal(getEnemyBarricadeDps('drake'), 0);
+  assert.equal(getEnemyBarricadeDps('drop_carrier'), 0);
+
+  // Active limits use 1-based Classic order (non-sequential IDs: C5 id=11 -> 2, C8 id=4 -> 3)
+  const c1 = CLASSIC_MAPS.find((m) => m.code === 'C1')!;
+  const c5 = CLASSIC_MAPS.find((m) => m.code === 'C5')!;
+  const c8 = CLASSIC_MAPS.find((m) => m.code === 'C8')!;
+  assert.equal(getMaxBarricadesForClassicMap(c1.id), BARRICADE_MAX_EARLY);
+  assert.equal(getMaxBarricadesForClassicMap(c5.id), BARRICADE_MAX_EARLY);
+  assert.equal(getMaxBarricadesForClassicMap(c8.id), BARRICADE_MAX_LATE);
+
+  // Road tile validation excludes spawn & exit
+  const p0 = c1.paths[0];
+  assert.equal(isClassicRoadTile(c1, p0[0].c, p0[0].r), false);
+  assert.equal(isClassicRoadTile(c1, p0[p0.length - 1].c, p0[p0.length - 1].r), false);
+  assert.equal(isClassicRoadTile(c1, p0[2].c, p0[2].r), true);
+
+  // Place, cooldown, limit, upgrade, repair, demolish
+  const bars: ClassicBarricade[] = [];
+  const pA = placeBarricade(c1, bars, p0[2].c, p0[2].r, 'steel', 500, 0);
+  assert.ok(pA);
+  assert.equal(pA.nextCooldown, BARRICADE_PLACE_COOLDOWN_SEC);
+  assert.equal(getBarricadeAt(bars, p0[2].c, p0[2].r)?.tier, 'steel');
+  assert.equal(placeBarricade(c1, bars, p0[3].c, p0[3].r, 'steel', 500, 5), null, 'cooldown blocks');
+
+  const pB = placeBarricade(c1, bars, p0[4].c, p0[4].r, 'steel', pA.nextGold, 0);
+  assert.ok(pB);
+  assert.equal(placeBarricade(c1, bars, p0[6].c, p0[6].r, 'steel', pB.nextGold, 0), null, 'cap=2 on C1');
+
+  // Upgrade steel -> titanium -> energy
+  const bar = pA.barricade;
+  const u1 = upgradeBarricade(bar, 500);
+  assert.equal(u1?.nextTier, 'titanium');
+  assert.equal(bar.maxHp, BARRICADE_DEFS.titanium.maxHp);
+  const u2 = upgradeBarricade(bar, 500);
+  assert.equal(u2?.nextTier, 'energy');
+  assert.equal(bar.maxHp, BARRICADE_DEFS.energy.maxHp);
+  assert.equal(upgradeBarricade(bar, 500), null);
+
+  // Combat, energy thorns reflection, bypass, and destruction
+  const groundPos = {
+    kind: 'tank' as const,
+    flying: false,
+    x: bar.c + 0.5,
+    y: bar.r + 0.5,
+    pathIndex: 0,
+    waypointIndex: 2,
+  };
+  assert.equal(findBlockingBarricadeForEnemy(groundPos, c1, bars), bar);
+  for (const kind of ['wasp', 'drake', 'drop_carrier'] as const) {
+    assert.equal(canEnemyBypassBarricade({ kind, flying: true }), true);
+    assert.equal(
+      findBlockingBarricadeForEnemy({ ...groundPos, kind, flying: true }, c1, bars),
+      null
+    );
+  }
+  assert.equal(canEnemyBypassBarricade({ kind: 'burrower', flying: false }), true);
+  assert.equal(
+    findBlockingBarricadeForEnemy({ ...groundPos, kind: 'burrower', flying: false }, c1, bars),
+    null
+  );
+
+  const hit = stepBarricadeCombat({ kind: 'tank' }, bar, 2);
+  assert.equal(hit.barricadeDmg, getEnemyBarricadeDps('tank') * 2);
+  assert.equal(hit.thornsDmg, hit.barricadeDmg * BARRICADE_DEFS.energy.thornsPct);
+  assert.equal(hit.destroyed, false);
+
+  const repairCost = getBarricadeRepairCost(bar);
+  assert.ok(repairCost > 0);
+  const rep = repairBarricade(bar, 500);
+  assert.ok(rep && bar.hp === bar.maxHp);
+
+  const salvage = getBarricadeSalvageValue(bars[1]);
+  const rem = removeBarricade(bars, bars[1].c, bars[1].r);
+  assert.equal(rem?.refund, salvage);
+
+  const killHit = stepBarricadeCombat({ kind: 'boss_leviathan' }, bar, 20);
+  assert.equal(killHit.destroyed, true);
+  assert.equal(bar.hp, 0);
+
+  // Cloud save v2 round-trip with barricades & backward-compatible legacy save without br/bc
+  const mission: SavedMission = {
+    mode: 'classic',
+    sectorId: c1.id,
+    classicSectorId: c1.id,
+    phase: 'BUILD_READY',
+    wave: 3,
+    lives: 18,
+    maxLives: 20,
+    gold: 140,
+    kills: 0,
+    speed: 1,
+    grid: createGridForClassicMap(c1.id),
+    towers: [
+      {
+        c: 3,
+        r: 1,
+        type: 'seismic_thumper',
+        level: 1,
+        isTemp: false,
+        priority: 'strong',
+      },
+      {
+        c: 5,
+        r: 1,
+        type: 'thermite_mortar',
+        level: 2,
+        isTemp: false,
+        priority: 'last',
+      },
+    ],
+    draftQueue: [],
+    draftIndex: 0,
+    barricades: [{ c: p0[2].c, r: p0[2].r, tier: 'energy' as BarricadeTier, hp: 742 }],
+    barricadeCooldown: 6.4,
+    updatedAt: 1700000020000,
+  };
+  const encoded = serializeMissionForCloud(mission);
+  assert.ok(encoded.length < CLOUD_VALUE_LIMIT);
+  const decoded = deserializeMissionEnvelope(encoded);
+  assert.deepEqual(decoded.mission?.barricades, mission.barricades);
+  assert.equal(decoded.mission?.barricadeCooldown, Math.ceil(mission.barricadeCooldown!));
+  assert.equal(decoded.mission?.towers[0].priority, 'strong');
+  assert.equal(decoded.mission?.towers[1].priority, 'last');
+
+  const parsedRaw = JSON.parse(encoded) as Record<string, unknown>;
+  delete parsedRaw.br;
+  delete parsedRaw.bc;
+  const legacyDecoded = deserializeMissionEnvelope(JSON.stringify(parsedRaw));
+  assert.ok(legacyDecoded.mission);
+  assert.equal(legacyDecoded.mission.barricades, undefined);
+  assert.equal(legacyDecoded.mission.barricadeCooldown, undefined);
+
+  // 6-locale parity for Sprint 14 keys
+  const sprint14Keys = [
+    'unit.aoe',
+    'prio.omni360',
+    'prio.omni360Hint',
+    'tower.seismic_thumper.name',
+    'tower.seismic_thumper.short',
+    'tower.seismic_thumper.role',
+    'tower.thermite_mortar.name',
+    'tower.thermite_mortar.short',
+    'tower.thermite_mortar.role',
+    'classic.pad.lowGroundTitle',
+    'classic.pad.debrisSubLowGround',
+    'classic.pad.bonus.highGroundPenalty',
+    'classic.pad.bonus.lowGroundSplash',
+    'classic.pad.bonus.lowGroundPenalty',
+    'barricade.steel.name',
+    'barricade.steel.short',
+    'barricade.titanium.name',
+    'barricade.titanium.short',
+    'barricade.energy.name',
+    'barricade.energy.short',
+    'barricade.road.title',
+    'barricade.road.sub',
+    'barricade.heading',
+    'barricade.limit',
+    'barricade.ready',
+    'barricade.cooldown',
+    'barricade.limitReached',
+    'barricade.hp',
+    'barricade.thorns',
+    'barricade.bypassNote',
+    'barricade.upgrade',
+    'barricade.maxTier',
+    'barricade.repair',
+    'barricade.fullHp',
+    'barricade.remove',
+    'barricade.destroyed',
+    'codex.mech.terrain2.body',
+    'codex.mech.barricades.title',
+    'codex.mech.barricades.body',
+  ] as const;
+
+  for (const lang of LANGS) {
+    for (const key of sprint14Keys) {
+      const val = getRawTranslation(lang, key);
+      assert.ok(typeof val === 'string' && val.trim().length > 0, `${lang}:${key} must be non-empty`);
+    }
+  }
+  assert.notEqual(
+    getRawTranslation('uk', 'tower.seismic_thumper.name'),
+    getRawTranslation('en', 'tower.seismic_thumper.name')
+  );
+  assert.notEqual(
+    getRawTranslation('uk', 'barricade.energy.name'),
+    getRawTranslation('en', 'barricade.energy.name')
+  );
+  assert.notEqual(
+    getRawTranslation('uk', 'classic.pad.lowGroundTitle'),
+    getRawTranslation('en', 'classic.pad.lowGroundTitle')
+  );
 });
