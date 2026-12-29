@@ -1,7 +1,8 @@
 import { getClassicMapOrderIndex } from './classic.ts';
-import { getDailySeed, getUtcDateString } from './daily.ts';
+import { getDailyClassicSpec } from './daily.ts';
 import {
   COLS,
+  DAILY_SECTOR_ID,
   ROWS,
   SPAWN,
   type BossKind,
@@ -561,6 +562,9 @@ export function getBossKindForLevel(
   mode: GameMode = 'maze',
   dailyDate?: string
 ): BossKind {
+  if (sectorId === DAILY_SECTOR_ID || (mode === 'classic' && Boolean(dailyDate))) {
+    return getDailyClassicSpec(dailyDate).bossKind;
+  }
   if (mode === 'classic') {
     const rank = getClassicMapOrderIndex(sectorId) + 1;
     if (rank <= 3) return 'boss_titan';
@@ -570,11 +574,12 @@ export function getBossKindForLevel(
     if (rank === 11) return 'boss_dread_burrower';
     if (rank === 12) return 'boss_sky_dreadnought';
     if (rank <= 14) return 'boss_chrono_weaver';
+    if (rank === 15) return 'boss_leviathan';
+    if (rank === 16) return 'boss_dread_burrower';
+    if (rank === 17) return 'boss_sky_dreadnought';
+    if (rank === 18) return 'boss_chrono_weaver';
+    if (rank === 19) return 'boss_emp';
     return 'boss_leviathan';
-  }
-  if (sectorId === -1) {
-    const seed = getDailySeed(dailyDate ?? getUtcDateString());
-    return BOSS_KINDS[seed % BOSS_KINDS.length];
   }
   if (sectorId === 0) {
     const idx = Math.max(0, Math.floor(Math.max(1, wave) / 5) - 1);
@@ -622,10 +627,24 @@ export function getMiniBossKindForWave(
     return null;
   }
   if (sectorId <= 0 || !Number.isFinite(baseTotalWaves)) return null;
-  if (difficulty === 'normal') return null;
 
   const sectorRank =
     mode === 'classic' ? getClassicMapOrderIndex(sectorId) : Math.max(0, sectorId - 1);
+
+  // C19 (Obsidian Vault) guarantees all 3 mini-bosses across Normal, Hard, and Insane
+  if (mode === 'classic' && sectorId === 19) {
+    if (difficulty === 'normal') {
+      if (wave === 9) return { kind: 'phase_stalker', count: 1 };
+      if (wave === 15) return { kind: 'bile_carrier', count: 1 };
+      if (wave === 20) return { kind: 'aegis_walker', count: 1 };
+      return null;
+    }
+    if (difficulty === 'hard' && wave === 15) {
+      return { kind: MINI_BOSS_KINDS[(sectorRank + 2) % MINI_BOSS_KINDS.length], count: 1 };
+    }
+  }
+
+  if (difficulty === 'normal') return null;
 
   if (difficulty === 'hard') {
     if (wave === baseTotalWaves + 1) {

@@ -57,8 +57,8 @@ export const fr: Record<TKey, string> = {
 
   // ---- main menu
   'menu.aria': 'Menu principal',
-  'menu.badge': 'DÉFENSE TACTIQUE · v2.13',
-  'menu.tagline': 'Fortifiez 15 secteurs coloniaux contre les Xenos terrestres et aériens.',
+  'menu.badge': 'DÉFENSE TACTIQUE · v1.0.5',
+  'menu.tagline': 'Fortifiez 35 secteurs coloniaux contre les Xenos terrestres et aériens.',
   'menu.play': 'JOUER CAMPAGNE',
   'menu.continue': 'CONTINUER',
   'menu.sectors': 'SECTEURS (15)',
@@ -110,7 +110,7 @@ export const fr: Record<TKey, string> = {
   // ---- daily sector
   'daily.title': 'Secteur du jour',
   'daily.badge': 'JOUR',
-  'daily.meta': '12 vagues + Boss · {biome} · {date}',
+  'daily.meta': '12 vagues + Boss · Classique · {date}',
   'daily.best': 'AUJ. : {stars} · V{w} · P{p}',
   'daily.bestWave': 'AUJ. : V{w} · P{p}',
   'daily.notPlayed': 'Non terminé aujourd’hui',
@@ -307,7 +307,7 @@ export const fr: Record<TKey, string> = {
   'codex.mech.lab.title': 'LABO & DIFFICULTÉ',
   'codex.mech.lab.body': 'Dépensez vos étoiles (jusqu’à ★{total}) plus +{bonus}★ via les contrats (+1★ par {per}) sur {perks} bonus ({levels} niveaux, coûts {costs}). Reset gratuit. Difficile à ★{hard}, Infernal à ★{insane}. Nœuds : +{node}% cadence.',
   'codex.mech.daily.title': 'SECTEUR DU JOUR',
-  'codex.mech.daily.body': 'Graine UTC partagée ({waves} vagues, biome unique, nœuds d’énergie et tirage identique). Même défi mondial chaque jour.',
+  'codex.mech.daily.body': 'Graine UTC partagée choisissant une carte Classique (C1–C20), un modificateur tactique et le Boss du jour ({waves} vagues, achat direct, évolutions T2, barricades et Terrain 2.0). Même défi mondial chaque jour.',
   'codex.mech.endless.title': 'BRÈCHE INFINIE',
   'codex.mech.endless.body': 'Vagues infinies croissantes : Boss toutes les {boss} vagues et Directive toutes les {dir} vagues. Battez votre record !',
 
@@ -624,7 +624,7 @@ export const fr: Record<TKey, string> = {
   // ---- sprint 5: classic TD mode
   'mode.aria': 'Mode de jeu',
   'mode.maze': 'LABYRINTHE (15)',
-  'mode.classic': 'CLASSIQUE TD (15)',
+  'mode.classic': 'CLASSIQUE TD (20)',
   'classic.1.name': 'Couloir en S',
   'classic.1.sub': '1 portail · Zone sinueuse',
   'classic.2.name': 'Bifurcation',
@@ -696,9 +696,9 @@ export const fr: Record<TKey, string> = {
   'contracts.classic_first.name': 'Maître de voie',
   'contracts.classic_first.desc': 'Terminez une carte Classique TD.',
   'contracts.classic_veteran.name': 'Vétéran classique',
-  'contracts.classic_veteran.desc': 'Terminez les 15 cartes Classique TD.',
+  'contracts.classic_veteran.desc': 'Terminez les 20 cartes Classique TD.',
   'prep.classic.title': 'CLASSIQUE TD',
-  'prep.classic.sub': 'Voies fixes · Achat direct (C1–C15)',
+  'prep.classic.sub': 'Voies fixes · Achat direct (C1–C20)',
   'prep.maze.title': 'LABYRINTHE',
   'prep.maze.sub': 'Créez le trajet · 5 capsules (S1–S15)',
   'lock.clearPrev': 'Terminer {prev}',
@@ -813,7 +813,7 @@ export const fr: Record<TKey, string> = {
   'barricade.destroyed': 'PERCÉE !',
   'codex.mech.terrain2.body': 'Relief 2.0 : La Hauteur confère +{hgRange}% de portée aux armes balistiques, rayons et AA, mais -{hgSplash}% de rayon AoE aux tours sismiques, gaz, gravité et mortier. Les Cuvettes offrent +{lgSplash}% de rayon AoE aux tours sismiques, gaz, gravité et mortier, mais -{lgRange}% de portée aux rayons directs, snipers et balistiques.',
   'codex.mech.barricades.title': 'BARRICADES ROUTIÈRES (CLASSIQUE)',
-  'codex.mech.barricades.body': 'Déployez des barricades destructibles directement sur les voies Classiques pour bloquer les Xénos au sol. Limites : {early} actives sur C1–C7, {late} sur C8–C15 ({cd}s de recharge). Les essaims rongent lentement ; chars, juggernauts et boss détruisent vite. Volants et Fouisseurs les contournent.',
+  'codex.mech.barricades.body': 'Déployez des barricades destructibles directement sur les voies Classiques pour bloquer les Xénos au sol. Limites : {early} actives sur C1–C7, {late} sur C8–C20 ({cd}s de recharge). Les essaims rongent lentement ; chars, juggernauts et boss détruisent vite. Volants et Fouisseurs les contournent.',
 
   // ---- Sprint 15 : Mini-boss, 3 nouveaux boss finaux, vagues double boss
   'enemy.phase_stalker.name': 'Traqueur de phase',
@@ -897,4 +897,29 @@ export const fr: Record<TKey, string> = {
   'pwa.install.iosStep3': 'Appuyez sur « Ajouter » en haut à droite',
   'pwa.install.desktopSub': 'Installez comme application dédiée pour jouer hors ligne',
   'pwa.install.desktopHint': 'Cliquez sur l’icône d’installation dans la barre d’adresse (ou ouvrez le menu du navigateur et choisissez « Installer Sector Zero »).',
+
+  // ---- v1.0.5: Classique C16–C20 & Secteur du jour Classique
+  'classic.16.name': 'Tranchée fatale',
+  'classic.16.sub': '1 portail · Canyon en zigzag et cuvettes',
+  'classic.17.name': 'Citadelle céleste',
+  'classic.17.sub': '2 portails · Crêtes AA et couloirs aériens',
+  'classic.18.name': 'Bifurcation chrono',
+  'classic.18.sub': '2 portails · Croisement symétrique et goulot',
+  'classic.19.name': 'Caveau d’obsidienne',
+  'classic.19.sub': '3 portails · Tout terrain et mini-boss',
+  'classic.20.name': 'Protocole Apex',
+  'classic.20.sub': '3 portails · Arène croisée · Finale double',
+  'daily.phase.ready': 'JOUR {code} · VAGUE {n}',
+  'daily.mod.armored_vanguard.short': 'BLINDÉS',
+  'daily.mod.armored_vanguard.desc': 'Xenos blindés en plus · +8% PV · +20g départ',
+  'daily.mod.aerial_assault.short': 'RAID AIR',
+  'daily.mod.aerial_assault.desc': 'Escortes aériennes · +4% vit. · +25g départ',
+  'daily.mod.rapid_swarm.short': 'ASSAUT',
+  'daily.mod.rapid_swarm.desc': 'Ruée rapide · +12% vit. · -6% PV · +20g départ',
+  'daily.mod.bounty_surge.short': 'PRIME+',
+  'daily.mod.bounty_surge.desc': '+15% PV · +5% vit. · +25% crédits par élimination',
+  'daily.mod.war_chest.short': 'TRÉSOR',
+  'daily.mod.war_chest.desc': '+45g crédits initiaux · +12% PV Xenos',
+  'daily.mod.fortified_horde.short': 'BOUCLIERS',
+  'daily.mod.fortified_horde.desc': 'Élites à bouclier · +10% PV · +30g départ',
 };

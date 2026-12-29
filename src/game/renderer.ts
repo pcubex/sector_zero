@@ -16,6 +16,7 @@ import {
   getTowerStats,
   type ClassicPortalPreview,
 } from './config.ts';
+import { getDailyClassicSpec } from './daily.ts';
 import { computeDirectiveModifiers, getEffectiveTowerRange } from './directives.ts';
 import { isBossKind } from './enemies.ts';
 import { getSectorConfig } from './levels.ts';
@@ -75,7 +76,7 @@ function getSectorFloorCanvas(
   dpr: number,
   mode: GameMode = 'maze'
 ): HTMLCanvasElement {
-  const key = `${mode}:${sec.id}:${sec.bgColor}:${sec.obstacleStyle}:${cell}:${w}:${h}:${dpr}`;
+  const key = `${mode}:${sec.id}:${sec.code}:${sec.subtitle}:${sec.bgColor}:${sec.obstacleStyle}:${cell}:${w}:${h}:${dpr}`;
   if (floorCache && floorCache.key === key) return floorCache.canvas;
 
   const canvas = document.createElement('canvas');
@@ -1696,12 +1697,13 @@ let cachedPortalList: ClassicPortalPreview[] = [];
 function getCachedClassicPortalPreviews(
   map: ClassicMapConfig,
   wave: number,
-  difficulty: GameState['difficulty']
+  difficulty: GameState['difficulty'],
+  dailyDate?: string
 ): ClassicPortalPreview[] {
-  const key = `${map.id}:${wave}:${difficulty}`;
+  const key = `${map.id}:${wave}:${difficulty}:${dailyDate ?? ''}`;
   if (key !== cachedPortalKey) {
     cachedPortalKey = key;
-    cachedPortalList = getClassicWavePortalPreviews(map, wave, difficulty);
+    cachedPortalList = getClassicWavePortalPreviews(map, wave, difficulty, dailyDate);
   }
   return cachedPortalList;
 }
@@ -2504,7 +2506,11 @@ export function renderCanvas(
   const w = layout.width;
   const h = layout.height;
   const isClassic = state.mode === 'classic';
-  const classicMap = isClassic ? getClassicMapConfig(state.classicSectorId || state.sectorId) : null;
+  const classicMap = isClassic
+    ? state.dailyDate
+      ? getDailyClassicSpec(state.dailyDate).config
+      : getClassicMapConfig(state.classicSectorId || state.sectorId)
+    : null;
   const sec = classicMap ?? getSectorConfig(state.sectorId, state.dailyDate);
 
   ctx.fillStyle = sec.bgColor;
@@ -2532,7 +2538,8 @@ export function renderCanvas(
     const portalPreviews = getCachedClassicPortalPreviews(
       classicMap,
       state.wave,
-      state.difficulty
+      state.difficulty,
+      state.dailyDate
     );
     const activePathSet = new Set<number>();
     for (let i = 0; i < portalPreviews.length; i++) {

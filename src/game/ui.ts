@@ -78,7 +78,7 @@ import {
   CONTRACT_IDS,
   sanitizeContracts,
 } from './contracts.ts';
-import { getUtcDateString } from './daily.ts';
+import { getDailyClassicSpec, getUtcDateString } from './daily.ts';
 import {
   DIRECTIVE_DEFS,
   computeDirectiveModifiers,
@@ -853,12 +853,12 @@ export function syncHubContentHosts(dom: GameDOM, host: 'hub' | 'modal'): void {
 }
 
 export function formatContinueLabel(saved: SavedMission): string {
+  if (saved.dailyDate || saved.sectorId === DAILY_SECTOR_ID) {
+    return t('hub.continue.daily', { n: saved.wave });
+  }
   if (saved.mode === 'classic') {
     const cfg = getClassicMapConfig(saved.classicSectorId ?? saved.sectorId);
     return t('hub.continue.classic', { code: cfg.code, n: saved.wave });
-  }
-  if (saved.sectorId === DAILY_SECTOR_ID) {
-    return t('hub.continue.daily', { n: saved.wave });
   }
   if (saved.sectorId === 0) {
     return t('hub.continue.endless', { n: saved.wave });
@@ -949,17 +949,19 @@ export function renderMenuScreen(
   dom.btnMenuPlay.dataset.activeMode = activeMode;
 
   const today = getUtcDateString();
+  const dailySpec = getDailyClassicSpec(today);
   const todayBest =
     campaign.dailyBest && campaign.dailyBest.date === today ? campaign.dailyBest : null;
   if (todayBest && todayBest.stars > 0) {
-    dom.menuDailyStatus.textContent = t('hub.daily.stars', {
+    dom.menuDailyStatus.textContent = `${dailySpec.mapCode} · ${t('hub.daily.stars', {
       stars: '★'.repeat(todayBest.stars) + '☆'.repeat(3 - todayBest.stars),
-    });
+    })}`;
   } else if (todayBest) {
-    dom.menuDailyStatus.textContent = t('hub.daily.wave', { n: todayBest.wave });
+    dom.menuDailyStatus.textContent = `${dailySpec.mapCode} · ${t('hub.daily.wave', { n: todayBest.wave })}`;
   } else {
-    dom.menuDailyStatus.textContent = t('hub.daily.todo');
+    dom.menuDailyStatus.textContent = `${dailySpec.mapCode} · ${t(`daily.mod.${dailySpec.modifier.id}.short` as TKey)}`;
   }
+  dom.btnMenuDaily.title = `${dailySpec.mapCode} ${classicMapName(dailySpec.mapId)} · ${t(`daily.mod.${dailySpec.modifier.id}.desc` as TKey)}`;
 
   dom.hubNav.querySelectorAll<HTMLButtonElement>('[data-hub-tab]').forEach((btn) => {
     const selected = btn.dataset.hubTab === activeHubTab;
@@ -1073,6 +1075,7 @@ export function renderSectorScreen(
         !locked &&
         saved &&
         saved.mode === 'classic' &&
+        !saved.dailyDate &&
         (saved.classicSectorId ?? saved.sectorId) === m.id
           ? ' active-mission'
           : '';
@@ -1159,7 +1162,7 @@ export function renderSectorScreen(
   const savedMatchesMode =
     saved &&
     (isClassic
-      ? saved.mode === 'classic'
+      ? saved.mode === 'classic' && !saved.dailyDate
       : saved.mode !== 'classic' && saved.sectorId >= 1 && saved.sectorId <= SECTORS.length);
   if (saved && savedMatchesMode) {
     dom.sectorResumeWrap.classList.add('visible');
@@ -2304,15 +2307,15 @@ export function updateVictoryModalUI(
     state
   );
 
-  if (state.mode === 'classic') {
+  if (state.dailyDate || sec.id === DAILY_SECTOR_ID) {
+    dom.btnVictoryNext.textContent = t('daily.replay');
+  } else if (state.mode === 'classic') {
     const nextMap = getNextClassicMap(sec.id);
     if (nextMap) {
       dom.btnVictoryNext.textContent = t('victory.nextClassic', { code: nextMap.code });
     } else {
       dom.btnVictoryNext.textContent = t('btn.sectors');
     }
-  } else if (sec.id === DAILY_SECTOR_ID) {
-    dom.btnVictoryNext.textContent = t('daily.replay');
   } else if (sec.id > 0 && sec.id < SECTORS.length) {
     const nextSec = getSectorConfig(sec.id + 1);
     dom.btnVictoryNext.textContent = t('victory.nextSector', { code: nextSec.code });
@@ -2471,12 +2474,14 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
   updateAbilityButton(dom.btnAbility0, state, 0, aliveEnemies);
   updateAbilityButton(dom.btnAbility1, state, 1, aliveEnemies);
 
+  const isClassicDaily = isClassic && Boolean(state.dailyDate);
+  const dailySpec = isClassicDaily ? getDailyClassicSpec(state.dailyDate) : null;
   const earlyAvailable = canCallWaveEarly({
     phase: state.phase,
     spawnQueueLength: state.spawnQueue.length,
     aliveEnemies,
     wave: state.wave,
-    sectorId: effectiveId,
+    sectorId: isClassicDaily ? DAILY_SECTOR_ID : effectiveId,
     totalWaves,
     pendingDirectivesCount: state.pendingDirectives.length,
     takenDirectives: state.directives,
@@ -2490,8 +2495,9 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
 
   dom.phaseSub.classList.remove('phase-air-warn');
   dom.phaseSub.style.display = '';
-  const nextIsAir = isAirWave(state.wave, effectiveId, state.mode, state.difficulty);
-  const nextIsMixedAir = !nextIsAir && isMixedAirWave(state.wave, effectiveId, state.mode, state.difficulty);
+  const nextIsAir = isAirWave(state.wave, effectiveId, state.mode, state.difficulty, state.dailyDate);
+  const nextIsMixedAir =
+    !nextIsAir && isMixedAirWave(state.wave, effectiveId, state.mode, state.difficulty, state.dailyDate);
   const preview = state.phase === 'WAVE_COMBAT' ? null : getNextWavePreview(state);
   const detailPreview =
     state.screen === 'playing' && state.phase !== 'WAVE_COMBAT'
@@ -2500,7 +2506,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
 
   if (detailPreview) {
     dom.btnWavePreview.style.display = 'inline-flex';
-    const previewKey = `${getLang()}:${state.mode}:${effectiveId}:${state.difficulty}:${detailPreview.wave}:${detailPreview.totalCount}:${detailPreview.mutator}`;
+    const previewKey = `${getLang()}:${state.mode}:${effectiveId}:${state.difficulty}:${state.dailyDate ?? ''}:${detailPreview.wave}:${detailPreview.totalCount}:${detailPreview.mutator}`;
     if (dom.wavePreviewPopover.dataset.renderKey !== previewKey) {
       dom.wavePreviewPopover.dataset.renderKey = previewKey;
       dom.wavePreviewPopover.innerHTML = renderWavePreviewPopoverHtml(detailPreview);
@@ -2520,6 +2526,11 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
 
   const previewPills: string[] = [];
   if (preview) {
+    if (dailySpec) {
+      previewPills.push(
+        `<span class="wave-pill daily-mod" title="${escapeAttr(t(`daily.mod.${dailySpec.modifier.id}.desc` as TKey))}">${t(`daily.mod.${dailySpec.modifier.id}.short` as TKey)}</span>`
+      );
+    }
     if (preview.isBoss) {
       const bossTip =
         preview.bossKinds && preview.bossKinds.length >= 2 && preview.bossKinds[0] !== preview.bossKinds[1]
@@ -2564,9 +2575,11 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     dom.phaseSub.textContent = '';
     dom.phaseSub.style.display = 'none';
   } else if (state.phase === 'BUILD_READY') {
-    dom.phaseText.textContent = isClassic
-      ? t('classic.phase.ready', { code: sec.code, n: state.wave })
-      : t('phase.ready', { code: sec.code, n: state.wave });
+    dom.phaseText.textContent = dailySpec
+      ? t('daily.phase.ready', { code: dailySpec.mapCode, n: state.wave })
+      : isClassic
+        ? t('classic.phase.ready', { code: sec.code, n: state.wave })
+        : t('phase.ready', { code: sec.code, n: state.wave });
     dom.phaseSub.textContent = '';
     dom.phaseSub.style.display = 'none';
   } else if (state.phase === 'WAVE_COMBAT') {
@@ -2574,7 +2587,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     const isBoss = sec.id !== 0 ? state.wave === totalWaves : state.wave % 5 === 0;
     const waveBossKinds = isBoss
       ? getBossWaveKinds(
-          effectiveId,
+          isClassicDaily ? DAILY_SECTOR_ID : effectiveId,
           state.wave,
           state.difficulty,
           state.mode,

@@ -358,7 +358,10 @@ export interface ShareResultInput {
 export function formatShareResultText(input: ShareResultInput): string {
   const parts: string[] = [];
   const isClassic = input.mode === 'classic';
-  if (isClassic) {
+  const isDaily = input.sectorId === DAILY_SECTOR_ID || Boolean(input.dailyDate);
+  if (isDaily) {
+    parts.push(t('share.dailyHeader', { date: input.dailyDate ?? '' }).trim());
+  } else if (isClassic) {
     const map = getClassicMapConfig(input.sectorId);
     parts.push(
       t('share.classicHeader', {
@@ -366,8 +369,6 @@ export function formatShareResultText(input: ShareResultInput): string {
         name: classicMapName(map.id),
       })
     );
-  } else if (input.sectorId === DAILY_SECTOR_ID) {
-    parts.push(t('share.dailyHeader', { date: input.dailyDate ?? '' }).trim());
   } else if (input.sectorId === 0) {
     parts.push(t('share.endlessHeader'));
   } else {

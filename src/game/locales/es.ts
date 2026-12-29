@@ -57,8 +57,8 @@ export const es: Record<TKey, string> = {
 
   // ---- main menu
   'menu.aria': 'Menú principal',
-  'menu.badge': 'DEFENSA TÁCTICA · v2.13',
-  'menu.tagline': 'Fortifica 15 sectores coloniales contra Xenos terrestres y aéreos.',
+  'menu.badge': 'DEFENSA TÁCTICA · v1.0.5',
+  'menu.tagline': 'Fortifica 35 sectores coloniales contra Xenos terrestres y aéreos.',
   'menu.play': 'JUGAR CAMPAÑA',
   'menu.continue': 'CONTINUAR MISIÓN',
   'menu.sectors': 'SECTORES (15)',
@@ -110,7 +110,7 @@ export const es: Record<TKey, string> = {
   // ---- daily sector
   'daily.title': 'Sector diario',
   'daily.badge': 'DIARIO',
-  'daily.meta': '12 oleadas + Jefe · {biome} · {date}',
+  'daily.meta': '12 oleadas + Jefe · Clásico · {date}',
   'daily.best': 'HOY: {stars} · O{w} · P{p}',
   'daily.bestWave': 'HOY: O{w} · P{p}',
   'daily.notPlayed': 'Sin completar hoy',
@@ -307,7 +307,7 @@ export const es: Record<TKey, string> = {
   'codex.mech.lab.title': 'LAB. DE MANDO Y DIFICULTAD',
   'codex.mech.lab.body': 'Gasta estrellas (hasta ★{total}) más +{bonus}★ por contratos (+1★ cada {per}) en {perks} mejoras ({levels} niveles, costes {costs}). Reset gratis. Difícil ★{hard}, Locura ★{insane}. Nodos: +{node}% vel.',
   'codex.mech.daily.title': 'SECTOR DIARIO',
-  'codex.mech.daily.body': 'Semilla UTC compartida ({waves} oleadas, bioma único, nodos y orden de draft). Mismo reto mundial cada día.',
+  'codex.mech.daily.body': 'Semilla UTC compartida que elige un mapa Clásico (C1–C20), un modificador táctico y el Jefe del día ({waves} oleadas, compra directa, evoluciones T2, barricadas y Terreno 2.0). Mismo reto mundial cada día.',
   'codex.mech.endless.title': 'BRECHA INFINITA',
   'codex.mech.endless.body': 'Oleadas crecientes infinitas: Jefe cada {boss} oleadas y Directiva cada {dir} oleadas. Supera tu récord.',
 
@@ -624,7 +624,7 @@ export const es: Record<TKey, string> = {
   // ---- sprint 5: classic TD mode
   'mode.aria': 'Modo de juego',
   'mode.maze': 'LABERINTO (15)',
-  'mode.classic': 'CLÁSICO TD (15)',
+  'mode.classic': 'CLÁSICO TD (20)',
   'classic.1.name': 'Corredor en S',
   'classic.1.sub': '1 portal · Zona sinuosa',
   'classic.2.name': 'Bifurcación',
@@ -696,9 +696,9 @@ export const es: Record<TKey, string> = {
   'contracts.classic_first.name': 'Señor de rutas',
   'contracts.classic_first.desc': 'Completa un mapa Clásico TD.',
   'contracts.classic_veteran.name': 'Veterano clásico',
-  'contracts.classic_veteran.desc': 'Completa los 15 mapas Clásico TD.',
+  'contracts.classic_veteran.desc': 'Completa los 20 mapas Clásico TD.',
   'prep.classic.title': 'CLÁSICO TD',
-  'prep.classic.sub': 'Rutas fijas · Compra directa (C1–C15)',
+  'prep.classic.sub': 'Rutas fijas · Compra directa (C1–C20)',
   'prep.maze.title': 'LABERINTO',
   'prep.maze.sub': 'Crea tu ruta · 5 cápsulas (S1–S15)',
   'lock.clearPrev': 'Supera {prev}',
@@ -813,7 +813,7 @@ export const es: Record<TKey, string> = {
   'barricade.destroyed': '¡ROTA!',
   'codex.mech.terrain2.body': 'Terreno 2.0: Terreno alto da +{hgRange}% de alcance a balística, haces y antiaéreas, pero -{hgSplash}% de radio AoE a ondas sísmicas, gas, gravedad y morteros. Los Fosos dan +{lgSplash}% de radio AoE a torres sísmicas, gas, gravedad y morteros, pero -{lgRange}% de alcance a haces directos, francotiradores y balística.',
   'codex.mech.barricades.title': 'BARRICADAS EN RUTA (CLÁSICO)',
-  'codex.mech.barricades.body': 'Despliega barricadas destructibles en las vías de Clásico para frenar Xenos terrestres. Límites: {early} activas en C1–C7, {late} en C8–C15 ({cd}s de espera). Los enjambres roen lento; tanques, juggernauts y jefes rompen rápido. Voladores y Excavadores las evaden.',
+  'codex.mech.barricades.body': 'Despliega barricadas destructibles en las vías de Clásico para frenar Xenos terrestres. Límites: {early} activas en C1–C7, {late} en C8–C20 ({cd}s de espera). Los enjambres roen lento; tanques, juggernauts y jefes rompen rápido. Voladores y Excavadores las evaden.',
 
   // ---- Sprint 15: Minijefes, 3 nuevos jefes finales, dúos en Locura
   'enemy.phase_stalker.name': 'Acechador de fase',
@@ -897,4 +897,29 @@ export const es: Record<TKey, string> = {
   'pwa.install.iosStep3': 'Pulsa «Añadir» arriba a la derecha',
   'pwa.install.desktopSub': 'Instala como aplicación de escritorio para jugar sin conexión',
   'pwa.install.desktopHint': 'Haz clic en el icono de instalación en la barra de direcciones (o abre el menú del navegador y elige «Instalar Sector Zero»).',
+
+  // ---- v1.0.5: Clásico C16–C20 y Sector diario Clásico
+  'classic.16.name': 'Trinchera letal',
+  'classic.16.sub': '1 portal · Cañón en zigzag y fosos AoE',
+  'classic.17.name': 'Aguja celeste',
+  'classic.17.sub': '2 portales · Alturas AA y rutas aéreas',
+  'classic.18.name': 'Bifurcación crono',
+  'classic.18.sub': '2 portales · Cruce simétrico y cuello central',
+  'classic.19.name': 'Bóveda de obsidiana',
+  'classic.19.sub': '3 portales · Todo terreno y minijefes',
+  'classic.20.name': 'Protocolo Ápex',
+  'classic.20.sub': '3 portales · Arena cruzada · Final doble',
+  'daily.phase.ready': 'DÍA {code} · OLEADA {n}',
+  'daily.mod.armored_vanguard.short': 'BLINDADOS',
+  'daily.mod.armored_vanguard.desc': 'Más Xenos blindados · +8% PV · +20g inicio',
+  'daily.mod.aerial_assault.short': 'AÉREO',
+  'daily.mod.aerial_assault.desc': 'Más escoltas aéreas · +4% vel. · +25g inicio',
+  'daily.mod.rapid_swarm.short': 'VELOZ',
+  'daily.mod.rapid_swarm.desc': 'Enjambre veloz · +12% vel. · -6% PV · +20g inicio',
+  'daily.mod.bounty_surge.short': 'BOTÍN+',
+  'daily.mod.bounty_surge.desc': '+15% PV · +5% vel. · +25% créditos por baja',
+  'daily.mod.war_chest.short': 'RESERVA',
+  'daily.mod.war_chest.desc': '+45g créditos iniciales · +12% PV Xenos',
+  'daily.mod.fortified_horde.short': 'ESCUDOS',
+  'daily.mod.fortified_horde.desc': 'Élites con escudo · +10% PV · +30g inicio',
 };

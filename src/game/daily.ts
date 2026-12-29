@@ -1,3 +1,4 @@
+import { CLASSIC_MAPS } from './classic.ts';
 import { computeDistanceField, reconstructPath } from './pathfinding.ts';
 import {
   CELL_EMPTY,
@@ -10,7 +11,10 @@ import {
   ROWS,
   SPAWN,
   type BaseElement,
+  type BossKind,
   type CellValue,
+  type ClassicMapConfig,
+  type EnemyKind,
   type GridPoint,
   type ObstacleStyle,
   type SectorConfig,
@@ -18,6 +22,96 @@ import {
 
 export { DAILY_SECTOR_ID };
 export const DAILY_TOTAL_WAVES = 12;
+
+export const DAILY_BOSS_POOL: readonly BossKind[] = [
+  'boss_titan',
+  'boss_matriarch',
+  'boss_emp',
+  'boss_leviathan',
+  'boss_dread_burrower',
+  'boss_sky_dreadnought',
+  'boss_chrono_weaver',
+];
+
+export type DailyModifierId =
+  | 'armored_vanguard'
+  | 'aerial_assault'
+  | 'rapid_swarm'
+  | 'bounty_surge'
+  | 'war_chest'
+  | 'fortified_horde';
+
+export interface DailyModifierDef {
+  id: DailyModifierId;
+  hpMul: number;
+  speedMul: number;
+  startGoldBonus: number;
+  rewardMul: number;
+  featuredEnemy?: Exclude<EnemyKind, BossKind>;
+  extraAir?: boolean;
+}
+
+export const DAILY_MODIFIERS: readonly DailyModifierDef[] = [
+  {
+    id: 'armored_vanguard',
+    hpMul: 1.08,
+    speedMul: 1.0,
+    startGoldBonus: 20,
+    rewardMul: 1.05,
+    featuredEnemy: 'armored',
+  },
+  {
+    id: 'aerial_assault',
+    hpMul: 1.0,
+    speedMul: 1.04,
+    startGoldBonus: 25,
+    rewardMul: 1.05,
+    extraAir: true,
+  },
+  {
+    id: 'rapid_swarm',
+    hpMul: 0.94,
+    speedMul: 1.12,
+    startGoldBonus: 20,
+    rewardMul: 1.05,
+    featuredEnemy: 'fast',
+  },
+  {
+    id: 'bounty_surge',
+    hpMul: 1.15,
+    speedMul: 1.05,
+    startGoldBonus: 0,
+    rewardMul: 1.25,
+  },
+  {
+    id: 'war_chest',
+    hpMul: 1.12,
+    speedMul: 1.0,
+    startGoldBonus: 45,
+    rewardMul: 1.0,
+  },
+  {
+    id: 'fortified_horde',
+    hpMul: 1.1,
+    speedMul: 0.98,
+    startGoldBonus: 30,
+    rewardMul: 1.1,
+    featuredEnemy: 'shield_weaver',
+  },
+];
+
+export interface DailyClassicSpec {
+  date: string;
+  seed: number;
+  mapId: number;
+  mapCode: string;
+  mapIndex: number;
+  modifier: DailyModifierDef;
+  bossKind: BossKind;
+  config: ClassicMapConfig;
+}
+
+const dailyClassicCache = new Map<string, DailyClassicSpec>();
 
 interface DailyBiomePalette {
   style: ObstacleStyle;
@@ -311,4 +405,51 @@ export function rollDailyDraftLevels(
 
 export function getDailyDirectiveRng(dateStr: string, wave: number): () => number {
   return createMulberry32(hashSeedString(`daily-dir:${dateStr}:${wave}`));
+}
+
+export function getDailyClassicSpec(dateStr?: string): DailyClassicSpec {
+  const date = isValidUtcDateString(dateStr) ? dateStr : getUtcDateString();
+  const cached = dailyClassicCache.get(date);
+  if (cached) return cached;
+
+  const seed = getDailySeed(date);
+  const rng = createMulberry32(seed);
+  const mapIndex = Math.floor(rng() * CLASSIC_MAPS.length);
+  const map = CLASSIC_MAPS[mapIndex];
+  const modifier = DAILY_MODIFIERS[Math.floor(rng() * DAILY_MODIFIERS.length)];
+  const bossKind = DAILY_BOSS_POOL[seed % DAILY_BOSS_POOL.length];
+
+  const baseHp = 1.15 + mapIndex * 0.02;
+  const hpMult = +(baseHp * modifier.hpMul).toFixed(2);
+  const startGold = Math.round(115 + mapIndex * 2 + modifier.startGoldBonus);
+
+  const config: ClassicMapConfig = {
+    ...map,
+    id: DAILY_SECTOR_ID,
+    code: 'DL',
+    name: 'Daily Sector',
+    subtitle: date,
+    wavesBeforeBoss: DAILY_TOTAL_WAVES - 1,
+    totalWaves: DAILY_TOTAL_WAVES,
+    doubleBoss: false,
+    hpMult,
+    startGold,
+  };
+
+  const spec: DailyClassicSpec = {
+    date,
+    seed,
+    mapId: map.id,
+    mapCode: map.code,
+    mapIndex,
+    modifier,
+    bossKind,
+    config,
+  };
+  dailyClassicCache.set(date, spec);
+  return spec;
+}
+
+export function getDailyClassicConfig(dateStr?: string): ClassicMapConfig {
+  return getDailyClassicSpec(dateStr).config;
 }

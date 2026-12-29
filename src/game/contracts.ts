@@ -153,6 +153,7 @@ export interface ContractEvalContext {
   hasHighAndLowGroundTowers?: boolean;
   isDualBossVictory?: boolean;
   defeatedBosses?: readonly BossKind[];
+  isDaily?: boolean;
 }
 
 function countEarnedCampaignStars(stars: Record<number, number> | undefined): number {
@@ -257,7 +258,7 @@ export function evaluateContracts(ctx: ContractEvalContext): ContractId[] {
   const isClassic = ctx.mode === 'classic';
   const isVictory = ctx.event === 'victory';
   const isCampaign = !isClassic && ctx.sectorId >= 1 && ctx.sectorId <= CAMPAIGN_SECTOR_COUNT;
-  const isDaily = !isClassic && ctx.sectorId === DAILY_SECTOR_ID;
+  const isDaily = ctx.sectorId === DAILY_SECTOR_ID || Boolean(ctx.isDaily);
   const isEndless = !isClassic && ctx.sectorId === 0;
   const totalStars =
     countEarnedCampaignStars(ctx.campaign.stars) + countClassicStars(ctx.campaign.classicStars);

@@ -55,8 +55,8 @@ export const en = {
 
   // ---- main menu
   'menu.aria': 'Main Menu',
-  'menu.badge': 'TACTICAL DEFENSE · v2.13',
-  'menu.tagline': 'Fortify 15 colonial sectors against ground & aerial Xenos swarms.',
+  'menu.badge': 'TACTICAL DEFENSE · v1.0.5',
+  'menu.tagline': 'Fortify 35 colonial sectors against ground & aerial Xenos swarms.',
   'menu.play': 'PLAY CAMPAIGN',
   'menu.continue': 'CONTINUE MISSION',
   'menu.sectors': 'SECTORS (15)',
@@ -108,7 +108,7 @@ export const en = {
   // ---- daily sector
   'daily.title': 'Daily Sector',
   'daily.badge': 'DAILY',
-  'daily.meta': '12 Waves + Boss · {biome} · {date}',
+  'daily.meta': '12 Waves + Boss · Classic · {date}',
   'daily.best': 'TODAY: {stars} · W{w} · P{p}',
   'daily.bestWave': 'TODAY: W{w} · P{p}',
   'daily.notPlayed': 'Not cleared today',
@@ -307,7 +307,7 @@ export const en = {
   'codex.mech.lab.title': 'COMMAND LAB & DIFFICULTY',
   'codex.mech.lab.body': 'Spend earned stars (up to ★{total}) plus up to +{bonus}★ from Combat Contracts (+1★ per {per}) across {perks} perks ({levels} tiers, costs {costs}). Free Respec anytime. Difficulty unlocks at ★{hard} (Hard) and ★{insane} (Insane). Power Nodes grant +{node}% fire rate.',
   'codex.mech.daily.title': 'DAILY SECTOR',
-  'codex.mech.daily.body': 'Shared deterministic UTC seed ({waves} waves, unique biome, Power Nodes, and draft order). Everyone gets the same challenge each day with best score saved.',
+  'codex.mech.daily.body': 'Shared deterministic UTC seed picking a Classic TD map (C1–C20), tactical modifier, and Boss of the day ({waves} waves, direct buy, T2 evolutions, barricades & Terrain 2.0). Everyone faces the same challenge each day.',
   'codex.mech.endless.title': 'ENDLESS BREACH',
   'codex.mech.endless.body': 'Infinite escalating waves with Boss spawns every {boss} waves and Field Directives every {dir} waves. Push your highest wave record.',
 
@@ -624,7 +624,7 @@ export const en = {
   // ---- sprint 5: classic TD mode
   'mode.aria': 'Game Mode',
   'mode.maze': 'MAZE DRAFT (15)',
-  'mode.classic': 'CLASSIC TD (15)',
+  'mode.classic': 'CLASSIC TD (20)',
   'classic.1.name': 'S-Corridor',
   'classic.1.sub': 'Single breach · Winding kill-zone',
   'classic.2.name': 'Split Junction',
@@ -715,9 +715,9 @@ export const en = {
   'contracts.classic_first.name': 'Lane Commander',
   'contracts.classic_first.desc': 'Clear any Classic TD map.',
   'contracts.classic_veteran.name': 'Classic Veteran',
-  'contracts.classic_veteran.desc': 'Clear all 15 Classic TD maps.',
+  'contracts.classic_veteran.desc': 'Clear all 20 Classic TD maps.',
   'prep.classic.title': 'CLASSIC TD',
-  'prep.classic.sub': 'Fixed lanes · Direct turret buy (C1–C15)',
+  'prep.classic.sub': 'Fixed lanes · Direct turret buy (C1–C20)',
   'prep.maze.title': 'MAZE DRAFT',
   'prep.maze.sub': 'Build your maze · 5 drop-pods (S1–S15)',
   'lock.clearPrev': 'Clear {prev}',
@@ -809,7 +809,7 @@ export const en = {
   'barricade.destroyed': 'BREACHED!',
   'codex.mech.terrain2.body': 'Terrain 2.0: High Ground gives +{hgRange}% range to ballistics, beams, and AA, but -{hgSplash}% splash radius to ground shockwave/gas/gravity/mortar towers. Low Ground basins give +{lgSplash}% splash radius to seismic, gas, gravity, and mortar towers, but -{lgRange}% range to direct beam/sniper/ballistic towers.',
   'codex.mech.barricades.title': 'CLASSIC ROAD BARRICADES',
-  'codex.mech.barricades.body': 'Deploy destructible road barricades directly on Classic lanes to stall ground Xenos. Limits: {early} active on C1–C7, {late} on C8–C15 ({cd}s cooldown). Swarms chip slowly; tanks, juggernauts, and bosses smash fast. Flyers and Burrowers bypass them.',
+  'codex.mech.barricades.body': 'Deploy destructible road barricades directly on Classic lanes to stall ground Xenos. Limits: {early} active on C1–C7, {late} on C8–C20 ({cd}s cooldown). Swarms chip slowly; tanks, juggernauts, and bosses smash fast. Flyers and Burrowers bypass them.',
 
   // ---- sprint 15: mini-bosses, 3 new final bosses, dual-boss insane waves
   'enemy.phase_stalker.name': 'Phase Stalker',
@@ -893,6 +893,31 @@ export const en = {
   'pwa.install.iosStep3': 'Tap “Add” in the top-right corner',
   'pwa.install.desktopSub': 'Install as a standalone desktop app for offline play',
   'pwa.install.desktopHint': 'Click the Install icon in your browser’s address bar (or open the browser menu and choose “Install Sector Zero”).',
+
+  // ---- v1.0.5: Classic C16–C20 & Classic Daily modifiers
+  'classic.16.name': 'Trench Gauntlet',
+  'classic.16.sub': '1 portal · Zigzag canyon & splash basins',
+  'classic.17.name': 'Sky Spire Citadel',
+  'classic.17.sub': '2 portals · Elevated AA ridges & air corridors',
+  'classic.18.name': 'Chrono Bifurcation',
+  'classic.18.sub': '2 portals · Symmetric crossing & central choke',
+  'classic.19.name': 'Obsidian Vault',
+  'classic.19.sub': '3 portals · All terrain & mini-boss gauntlet',
+  'classic.20.name': 'Apex Protocol',
+  'classic.20.sub': '3 portals · Crossing arena · Dual apex finale',
+  'daily.phase.ready': 'DAILY {code} · WAVE {n}',
+  'daily.mod.armored_vanguard.short': 'ARMORED',
+  'daily.mod.armored_vanguard.desc': 'Extra armored Xenos · +8% HP · +20g start',
+  'daily.mod.aerial_assault.short': 'AIR SURGE',
+  'daily.mod.aerial_assault.desc': 'Extra aerial escorts · +4% SPD · +25g start',
+  'daily.mod.rapid_swarm.short': 'RAPID',
+  'daily.mod.rapid_swarm.desc': 'Fast Xenos rush · +12% SPD · -6% HP · +20g start',
+  'daily.mod.bounty_surge.short': 'BOUNTY+',
+  'daily.mod.bounty_surge.desc': '+15% HP · +5% SPD · +25% kill credits',
+  'daily.mod.war_chest.short': 'WAR CHEST',
+  'daily.mod.war_chest.desc': '+45g starting credits · +12% Xenos HP',
+  'daily.mod.fortified_horde.short': 'SHIELDS',
+  'daily.mod.fortified_horde.desc': 'Shielded Xenos elites · +10% HP · +30g start',
 } as const;
 
 export type TKey = keyof typeof en;

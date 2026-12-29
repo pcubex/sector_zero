@@ -6,7 +6,7 @@ import {
   getClassicWaveActivePathIndices,
   isClassicPowerNode,
 } from './classic.ts';
-import { getDailyPowerNodes } from './daily.ts';
+import { getDailyClassicSpec, getDailyPowerNodes } from './daily.ts';
 import { isDirectiveMilestoneWave, shouldOfferDirective } from './directives.ts';
 import {
   ARMORED_HUSK_ARMOR_PCT,
@@ -603,7 +603,12 @@ export function getMissionSectorConfig(
   mode: GameMode = 'maze',
   dailyDate?: string
 ): SectorConfig {
-  if (mode === 'classic') return getClassicMapConfig(sectorId);
+  if (mode === 'classic') {
+    if (Boolean(dailyDate) || sectorId === DAILY_SECTOR_ID) {
+      return getDailyClassicSpec(dailyDate).config;
+    }
+    return getClassicMapConfig(sectorId);
+  }
   return getSectorConfig(sectorId, dailyDate);
 }
 
@@ -923,9 +928,16 @@ export function getInterWaveDelaySec(input: {
   const nextWave = input.phase === 'WAVE_COMBAT' ? input.wave + 1 : input.wave;
   if (sec.id !== 0 && nextWave > totalWaves) return 0;
   const isBoss = sec.id !== 0 ? nextWave === totalWaves : nextWave % 5 === 0;
+  const isClassicDaily = mode === 'classic' && (Boolean(input.dailyDate) || input.sectorId === DAILY_SECTOR_ID);
   const hasMiniBoss =
     !isBoss &&
-    getMiniBossKindForWave(nextWave, input.sectorId, sec.totalWaves, difficulty, mode) !== null;
+    getMiniBossKindForWave(
+      nextWave,
+      isClassicDaily ? DAILY_SECTOR_ID : input.sectorId,
+      sec.totalWaves,
+      difficulty,
+      mode
+    ) !== null;
   return isBoss || hasMiniBoss ? AUTO_WAVE_BOSS_DELAY_SEC : AUTO_WAVE_DELAY_SEC;
 }
 
@@ -1189,15 +1201,19 @@ const CLASSIC_SPEED_SCALES = [1.0, 1.02, 1.04, 1.07, 1.1, 1.13, 1.16, 1.19, 1.22
 export function getSectorSpeedScale(
   sectorId: number,
   difficulty: DifficultyId = 'normal',
-  mode: GameMode = 'maze'
+  mode: GameMode = 'maze',
+  dailyDate?: string
 ): number {
   let sectorMul = 1;
   if (mode === 'classic') {
+    const isClassicDaily = Boolean(dailyDate) || sectorId === DAILY_SECTOR_ID;
+    const daily = isClassicDaily ? getDailyClassicSpec(dailyDate) : null;
+    const mapId = daily ? daily.mapId : sectorId;
     const idx = Math.max(
       0,
-      Math.min(CLASSIC_SPEED_SCALES.length - 1, getClassicMapOrderIndex(sectorId))
+      Math.min(CLASSIC_SPEED_SCALES.length - 1, getClassicMapOrderIndex(mapId))
     );
-    sectorMul = CLASSIC_SPEED_SCALES[idx];
+    sectorMul = CLASSIC_SPEED_SCALES[idx] * (daily ? daily.modifier.speedMul : 1);
   } else if (sectorId >= 4 && sectorId <= 10) {
     sectorMul = 1 + (sectorId - 3) * 0.03;
   } else if (sectorId >= 11) {
@@ -1281,9 +1297,10 @@ export function getHpScale(
   wave: number,
   sectorId: number,
   difficulty: DifficultyId = 'normal',
-  mode: GameMode = 'maze'
+  mode: GameMode = 'maze',
+  dailyDate?: string
 ): number {
-  const sector = getMissionSectorConfig(sectorId, mode);
+  const sector = getMissionSectorConfig(sectorId, mode, dailyDate);
   const growth = sector.id !== 0 ? HP_GROWTH_CAMPAIGN : HP_GROWTH_ENDLESS;
   return Math.pow(growth, wave - 1) * sector.hpMult * getDifficultyConfig(difficulty).hpMul;
 }
@@ -1292,15 +1309,18 @@ export function isAirWave(
   wave: number,
   sectorId: number,
   mode: GameMode = 'maze',
-  difficulty: DifficultyId = 'normal'
+  difficulty: DifficultyId = 'normal',
+  dailyDate?: string
 ): boolean {
-  const sector = getMissionSectorConfig(sectorId, mode);
+  const sector = getMissionSectorConfig(sectorId, mode, dailyDate);
   const isFiniteSector = sector.id !== 0;
   const totalWaves = getEffectiveTotalWaves(sector, difficulty);
   const isBossWave = isFiniteSector ? wave === totalWaves : wave % 5 === 0;
   if (isBossWave) return false;
   if (mode === 'classic') {
-    const classicRank = getClassicMapOrderIndex(sectorId) + 1;
+    const isClassicDaily = Boolean(dailyDate) || sectorId === DAILY_SECTOR_ID;
+    const mapId = isClassicDaily ? getDailyClassicSpec(dailyDate).mapId : sectorId;
+    const classicRank = getClassicMapOrderIndex(mapId) + 1;
     if (classicRank >= 5) return wave >= 4 && wave % 4 === 0;
     return wave >= 6 && wave % 4 === 2;
   }
@@ -1311,8 +1331,19 @@ export function isAirWave(
   return wave % 4 === 2;
 }
 
-export function isMixedAirSector(sectorId: number, mode: GameMode = 'maze'): boolean {
-  if (mode === 'classic') return getClassicMapOrderIndex(sectorId) + 1 >= 4;
+export function isMixedAirSector(
+  sectorId: number,
+  mode: GameMode = 'maze',
+  dailyDate?: string
+): boolean {
+  if (mode === 'classic') {
+    const isClassicDaily = Boolean(dailyDate) || sectorId === DAILY_SECTOR_ID;
+    if (isClassicDaily) {
+      const daily = getDailyClassicSpec(dailyDate);
+      return Boolean(daily.modifier.extraAir) || getClassicMapOrderIndex(daily.mapId) + 1 >= 4;
+    }
+    return getClassicMapOrderIndex(sectorId) + 1 >= 4;
+  }
   return sectorId === DAILY_SECTOR_ID || sectorId >= 4;
 }
 
@@ -1320,15 +1351,22 @@ export function isMixedAirWave(
   wave: number,
   sectorId: number,
   mode: GameMode = 'maze',
-  difficulty: DifficultyId = 'normal'
+  difficulty: DifficultyId = 'normal',
+  dailyDate?: string
 ): boolean {
-  if (!isMixedAirSector(sectorId, mode)) return false;
-  const sector = getMissionSectorConfig(sectorId, mode);
+  if (!isMixedAirSector(sectorId, mode, dailyDate)) return false;
+  const sector = getMissionSectorConfig(sectorId, mode, dailyDate);
   const isFiniteSector = sector.id !== 0;
   const totalWaves = getEffectiveTotalWaves(sector, difficulty);
   const isBossWave = isFiniteSector ? wave === totalWaves : wave % 5 === 0;
   if (isBossWave) return true;
-  if (isAirWave(wave, sectorId, mode, difficulty)) return false;
+  if (isAirWave(wave, sectorId, mode, difficulty, dailyDate)) return false;
+  if (mode === 'classic' && (Boolean(dailyDate) || sectorId === DAILY_SECTOR_ID)) {
+    const daily = getDailyClassicSpec(dailyDate);
+    if (daily.modifier.extraAir) {
+      return wave >= 3 && wave % 2 === 1;
+    }
+  }
   if (mode !== 'classic' && sectorId >= 11) {
     return wave >= 6 && wave % 3 === 0;
   }
@@ -1342,13 +1380,20 @@ export function getFeaturedElite(
   wave: number,
   sectorId = 1,
   mode: GameMode = 'maze',
-  difficulty: DifficultyId = 'normal'
+  difficulty: DifficultyId = 'normal',
+  dailyDate?: string
 ): { kind: EnemyKind; every: number } | null {
-  const unlocked = getUnlockedElitesForContext(wave, sectorId, mode);
-  const sector = getMissionSectorConfig(sectorId, mode);
+  const isClassicDaily = mode === 'classic' && (Boolean(dailyDate) || sectorId === DAILY_SECTOR_ID);
+  const daily = isClassicDaily ? getDailyClassicSpec(dailyDate) : null;
+  const unlocked = getUnlockedElitesForContext(wave, daily ? daily.mapId : sectorId, mode);
+  const sector = getMissionSectorConfig(sectorId, mode, dailyDate);
   const isFiniteCampaign = sector.id > 0 && Number.isFinite(sector.totalWaves);
   const isExtraEliteWave =
     isFiniteCampaign && difficulty !== 'normal' && wave >= sector.totalWaves;
+
+  if (daily?.modifier.featuredEnemy && wave >= 3 && (wave % 2 === 1 || unlocked.length === 0)) {
+    return { kind: daily.modifier.featuredEnemy, every: 3 };
+  }
 
   if (unlocked.length === 0) {
     if (!isExtraEliteWave) return null;
@@ -1386,6 +1431,8 @@ export function getNextWavePreview(
 ): NextWavePreview | null {
   const mode: GameMode = state.mode ?? 'maze';
   const difficulty: DifficultyId = state.difficulty ?? 'normal';
+  const isClassicDaily = mode === 'classic' && (Boolean(state.dailyDate) || state.sectorId === DAILY_SECTOR_ID);
+  const daily = isClassicDaily ? getDailyClassicSpec(state.dailyDate) : null;
   const effectiveId = mode === 'classic' ? state.classicSectorId ?? state.sectorId : state.sectorId;
   const sec = getMissionSectorConfig(effectiveId, mode, state.dailyDate);
   const totalWaves = getEffectiveTotalWaves(sec, difficulty);
@@ -1395,23 +1442,36 @@ export function getNextWavePreview(
 
   const isBoss = sec.id !== 0 ? targetWave === totalWaves : targetWave % 5 === 0;
   const bossKinds = isBoss
-    ? getBossWaveKinds(effectiveId, targetWave, difficulty, mode, sec.id !== 0 && sec.doubleBoss, state.dailyDate)
+    ? getBossWaveKinds(
+        isClassicDaily ? DAILY_SECTOR_ID : effectiveId,
+        targetWave,
+        difficulty,
+        mode,
+        sec.id !== 0 && sec.doubleBoss,
+        state.dailyDate
+      )
     : undefined;
   const bossKind = bossKinds ? bossKinds[0] : null;
   const doubleBoss = Boolean(bossKinds && bossKinds.length >= 2);
-  const isPureAir = isAirWave(targetWave, effectiveId, mode, difficulty);
-  const hasMixedAir = !isPureAir && isMixedAirWave(targetWave, effectiveId, mode, difficulty);
-  const classicRank = mode === 'classic' ? getClassicMapOrderIndex(effectiveId) + 1 : 0;
+  const isPureAir = isAirWave(targetWave, effectiveId, mode, difficulty, state.dailyDate);
+  const hasMixedAir = !isPureAir && isMixedAirWave(targetWave, effectiveId, mode, difficulty, state.dailyDate);
+  const classicRank = mode === 'classic' ? getClassicMapOrderIndex(daily ? daily.mapId : effectiveId) + 1 : 0;
   const drakeWave =
     mode === 'classic' ? (classicRank >= 7 ? 8 : classicRank >= 4 ? 9 : 12) : effectiveId >= 11 ? 8 : 12;
-  const featured = isPureAir ? null : getFeaturedElite(targetWave, effectiveId, mode, difficulty);
+  const featured = isPureAir ? null : getFeaturedElite(targetWave, effectiveId, mode, difficulty, state.dailyDate);
   const miniBoss = isBoss
     ? null
-    : getMiniBossKindForWave(targetWave, effectiveId, sec.totalWaves, difficulty, mode);
+    : getMiniBossKindForWave(
+        targetWave,
+        isClassicDaily ? DAILY_SECTOR_ID : effectiveId,
+        sec.totalWaves,
+        difficulty,
+        mode
+      );
   const carrierInWave =
     featured?.kind === 'drop_carrier' ||
     ((isPureAir || hasMixedAir) &&
-      getUnlockedElitesForContext(targetWave, effectiveId, mode).some(
+      getUnlockedElitesForContext(targetWave, daily ? daily.mapId : effectiveId, mode).some(
         (e) => e.kind === 'drop_carrier'
       ));
   const hasFlyingBoss = Boolean(bossKinds?.some((k) => ENEMY_BASE_STATS[k].flying));
@@ -1620,23 +1680,35 @@ export function buildWaveQueue(
   mode: GameMode = 'maze',
   dailyDate?: string
 ): EnemySpec[] {
+  const isClassicDaily = mode === 'classic' && (Boolean(dailyDate) || sectorId === DAILY_SECTOR_ID);
+  const dailySpec = isClassicDaily ? getDailyClassicSpec(dailyDate) : null;
+  const classicMapId = dailySpec ? dailySpec.mapId : sectorId;
+  const effectiveSectorId = isClassicDaily ? DAILY_SECTOR_ID : sectorId;
   const sector = getMissionSectorConfig(sectorId, mode, dailyDate);
   const queue: EnemySpec[] = [];
-  const hpScale = getHpScale(wave, sectorId, difficulty, mode);
-  const speedScale = getSectorSpeedScale(sectorId, difficulty, mode);
+  const hpScale = getHpScale(wave, sectorId, difficulty, mode, dailyDate);
+  const speedScale = getSectorSpeedScale(sectorId, difficulty, mode, dailyDate);
   const isCampaign = sector.id !== 0;
   const totalWaves = getEffectiveTotalWaves(sector, difficulty);
   const isBossWave = isCampaign ? wave === totalWaves : wave % 5 === 0;
-  const featured = getFeaturedElite(wave, sectorId, mode, difficulty);
-  const unlockedElites = getUnlockedElitesForContext(wave, sectorId, mode);
+  const featured = getFeaturedElite(wave, sectorId, mode, difficulty, dailyDate);
+  const unlockedElites = getUnlockedElitesForContext(wave, classicMapId, mode);
   const canCarrier = unlockedElites.some((e) => e.kind === 'drop_carrier');
-  const classicRank = mode === 'classic' ? getClassicMapOrderIndex(sectorId) + 1 : 0;
+  const classicRank = mode === 'classic' ? getClassicMapOrderIndex(classicMapId) + 1 : 0;
   const drakeWave =
     mode === 'classic' ? (classicRank >= 7 ? 8 : classicRank >= 4 ? 9 : 12) : sectorId >= 11 ? 8 : 12;
 
   const stampClassicPaths = (): EnemySpec[] => {
+    if (dailySpec && dailySpec.modifier.rewardMul !== 1) {
+      for (let i = 0; i < queue.length; i++) {
+        queue[i].reward = Math.max(1, Math.round(queue[i].reward * dailySpec.modifier.rewardMul));
+      }
+    }
     if (mode !== 'classic') return queue;
-    const activePaths = getClassicWaveActivePathIndices(getClassicMapConfig(sectorId), wave);
+    const activePaths = getClassicWaveActivePathIndices(
+      dailySpec ? dailySpec.config : getClassicMapConfig(sectorId),
+      wave
+    );
     if (activePaths.length === 0) return queue;
     for (let i = 0; i < queue.length; i++) {
       queue[i].classicPathIndex = activePaths[i % activePaths.length];
@@ -1646,7 +1718,7 @@ export function buildWaveQueue(
 
   if (isBossWave) {
     const escorts = 4 + Math.floor(wave * 0.55);
-    const mixedAir = isMixedAirSector(sectorId, mode);
+    const mixedAir = isMixedAirSector(sectorId, mode, dailyDate);
     const airCount = mixedAir ? (wave >= 16 ? 4 : 3) : 0;
     const airStep = airCount > 0 ? Math.max(1, Math.floor(escorts / airCount)) : 0;
     let airAdded = 0;
@@ -1694,7 +1766,7 @@ export function buildWaveQueue(
     }
 
     const bossKinds = getBossWaveKinds(
-      sectorId,
+      effectiveSectorId,
       wave,
       difficulty,
       mode,
@@ -1714,7 +1786,7 @@ export function buildWaveQueue(
     return stampClassicPaths();
   }
 
-  const miniBoss = getMiniBossKindForWave(wave, sectorId, sector.totalWaves, difficulty, mode);
+  const miniBoss = getMiniBossKindForWave(wave, effectiveSectorId, sector.totalWaves, difficulty, mode);
   const pushMiniBosses = (): void => {
     if (!miniBoss) return;
     for (let m = 0; m < miniBoss.count; m++) {
@@ -1725,7 +1797,7 @@ export function buildWaveQueue(
     }
   };
 
-  if (isAirWave(wave, sectorId, mode, difficulty)) {
+  if (isAirWave(wave, sectorId, mode, difficulty, dailyDate)) {
     const count = 8 + Math.min(16, Math.floor(wave * 1.1));
     for (let i = 0; i < count; i++) {
       let kind: EnemyKind = 'wasp';
@@ -1739,7 +1811,7 @@ export function buildWaveQueue(
   }
 
   const count = 8 + Math.min(20, wave * 2);
-  const mixedAir = isMixedAirWave(wave, sectorId, mode, difficulty);
+  const mixedAir = isMixedAirWave(wave, sectorId, mode, difficulty, dailyDate);
   const airCount = mixedAir ? (wave >= drakeWave ? 4 : 3) : 0;
   const airStep = airCount > 0 ? Math.max(1, Math.floor(count / airCount)) : 0;
   let airAdded = 0;
@@ -1790,10 +1862,11 @@ export interface ClassicPortalPreview {
 export function getClassicWavePortalPreviews(
   map: ClassicMapConfig,
   wave: number,
-  difficulty: DifficultyId = 'normal'
+  difficulty: DifficultyId = 'normal',
+  dailyDate?: string
 ): ClassicPortalPreview[] {
   const activeSet = new Set(getClassicWaveActivePathIndices(map, wave));
-  const queue = buildWaveQueue(wave, map.id, difficulty, 'classic');
+  const queue = buildWaveQueue(wave, map.id, difficulty, 'classic', dailyDate);
   const airByPath = new Set<number>();
   const bossByPath = new Set<number>();
   for (let i = 0; i < queue.length; i++) {

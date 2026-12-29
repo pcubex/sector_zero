@@ -301,8 +301,11 @@ import {
   type TelegramWebApp,
 } from './game/telegram.ts';
 import {
+  DAILY_BOSS_POOL,
+  DAILY_MODIFIERS,
   DAILY_TOTAL_WAVES,
   generateDailySector,
+  getDailyClassicSpec,
   getDailyDirectiveRng,
   rollDailyDraftLevels,
   rollDailyDraftQueue,
@@ -2602,10 +2605,10 @@ test('ads.ts detects platforms, gates debugAds, manages pause/mute lifecycle, re
   }
 });
 
-test('All 15 Classic TD maps validate orthogonally with zero overlap and expected portal counts', () => {
+test('All 20 Classic TD maps validate orthogonally with zero overlap and expected portal counts', () => {
   assert.equal(CLASSIC_MAPS.length, CLASSIC_SECTOR_COUNT);
-  assert.equal(CLASSIC_MAPS.length, 15);
-  const expectedPortals = [1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 4, 4];
+  assert.equal(CLASSIC_MAPS.length, 20);
+  const expectedPortals = [1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 4, 4, 1, 2, 2, 3, 3];
   const seenIds = new Set<number>();
   for (let i = 0; i < CLASSIC_MAPS.length; i++) {
     const map = CLASSIC_MAPS[i];
@@ -2619,7 +2622,7 @@ test('All 15 Classic TD maps validate orthogonally with zero overlap and expecte
       expectedPortals[i],
       `Classic map ${map.code} portal count`
     );
-    assert.ok(map.startGold >= 95 && map.startGold <= 190, `Map ${map.code} startGold=${map.startGold}`);
+    assert.ok(map.startGold >= 95 && map.startGold <= 230, `Map ${map.code} startGold=${map.startGold}`);
     assert.ok(map.buildPads.length >= 19, `Map ${map.code} pads=${map.buildPads.length}`);
     assert.ok(
       map.buildPads.some((p) => getClassicPadBaseType(p) === 'overcharge'),
@@ -2629,15 +2632,17 @@ test('All 15 Classic TD maps validate orthogonally with zero overlap and expecte
       const prev = CLASSIC_MAPS[i - 1];
       assert.ok(map.totalWaves >= prev.totalWaves, `${map.code} waves must be >= ${prev.code}`);
       assert.ok(map.hpMult > prev.hpMult, `${map.code} hpMult must be > ${prev.code}`);
-      assert.ok(
-        getUniqueClassicPortals(map).length >= getUniqueClassicPortals(prev).length,
-        `${map.code} portals must be >= ${prev.code}`
-      );
+      if (i < 15 || i > 15) {
+        assert.ok(
+          getUniqueClassicPortals(map).length >= getUniqueClassicPortals(prev).length,
+          `${map.code} portals must be >= ${prev.code}`
+        );
+      }
     }
   }
   assert.deepEqual(
     [...seenIds].sort((a, b) => a - b),
-    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
   );
   assert.ok(
     CLASSIC_MAPS[0].buildPads.length >= 18 && CLASSIC_MAPS[0].buildPads.length <= 24,
@@ -2649,6 +2654,8 @@ test('All 15 Classic TD maps validate orthogonally with zero overlap and expecte
   assert.equal(CLASSIC_MAPS[13].doubleBoss, true, 'C14 Quad Citadel must have doubleBoss=true');
   assert.equal(CLASSIC_MAPS[14].code, 'C15');
   assert.equal(CLASSIC_MAPS[14].doubleBoss, true, 'C15 Citadel Zero must have doubleBoss=true');
+  assert.equal(CLASSIC_MAPS[19].code, 'C20');
+  assert.equal(CLASSIC_MAPS[19].doubleBoss, true, 'C20 Apex Protocol must have doubleBoss=true');
 });
 
 test('getClassicEvolutions covers all 10 FusionId recipes and Classic buy/evolve/sell prevents gold exploits', () => {
@@ -2835,7 +2842,7 @@ test('Classic stars join 60★ Command Lab budget, merge in CloudStorage <= 4096
     campaignJson.length <= CLOUD_VALUE_LIMIT,
     `Full 15 Maze + 10 Classic campaign exceeded ${CLOUD_VALUE_LIMIT}: ${campaignJson.length}`
   );
-  assert.equal(getEarnedStarsTotal(mazeStars, classicStars), 90);
+  assert.equal(getEarnedStarsTotal(mazeStars, classicStars), 105);
   assert.equal(getAvailableStars({ stars: {}, classicStars: { 1: 3, 2: 2 }, endlessBest: 1 }), 5);
 
   // upgradeLabPerk and respecLab preserve classicStars and classicHardClears
@@ -3198,7 +3205,7 @@ test('Sprint 6: CloudStorage limits, au/ce mission codec, preferred mode, and ge
   );
   assert.deepEqual(
     getNextUnclearedLevel('classic', { stars: {}, classicStars: classicStars, endlessBest: 1 }),
-    { id: 15, code: 'C15' }
+    { id: 20, code: 'C20' }
   );
   assert.deepEqual(getNextUnclearedLevel('maze', { stars: {}, endlessBest: 1 }), {
     id: 1,
@@ -3214,7 +3221,7 @@ test('Sprint 6: CloudStorage limits, au/ce mission codec, preferred mode, and ge
   );
 });
 
-test('Sprint 7: Classic C1–C15 helpers, active portal previews, progression locks, ?unlockAll=1, and 90-star CloudStorage', () => {
+test('Sprint 7: Classic C1–C20 helpers, active portal previews, progression locks, ?unlockAll=1, and 105-star CloudStorage', () => {
   // Navigation & param parsing
   assert.equal(getClassicMapOrderIndex(1), 0);
   assert.equal(getClassicMapOrderIndex(6), 1);
@@ -3224,7 +3231,8 @@ test('Sprint 7: Classic C1–C15 helpers, active portal previews, progression lo
   assert.equal(getClassicMapOrderIndex(15), 14);
   assert.equal(getNextClassicMap(1)?.code, 'C2');
   assert.equal(getNextClassicMap(1)?.id, 6);
-  assert.equal(getNextClassicMap(15), null);
+  assert.equal(getNextClassicMap(15)?.code, 'C16');
+  assert.equal(getNextClassicMap(20), null);
   assert.equal(getPrevClassicMap(1), null);
   assert.equal(getPrevClassicMap(6)?.code, 'C1');
   assert.equal(getClassicMapByParam('C14')?.id, 10);
@@ -3296,7 +3304,7 @@ test('Sprint 7: Classic C1–C15 helpers, active portal previews, progression lo
   assert.equal(getDifficultyLockStatus('insane', emptyCamp, true).unlocked, true);
   assert.deepEqual(emptyCamp.classicStars, {});
 
-  // Full 90-star campaign (15 Maze + 15 Classic + all hard clears + 20 contracts + Lab + Daily) fits CloudStorage
+  // Full 105-star campaign (15 Maze + 20 Classic + all hard clears + contracts + Lab + Daily) fits CloudStorage
   const allMazeStars: Record<number, number> = {};
   const allMazeHard: Record<number, 'hard' | 'insane'> = {};
   for (let i = 1; i <= 15; i++) {
@@ -3309,7 +3317,7 @@ test('Sprint 7: Classic C1–C15 helpers, active portal previews, progression lo
     allClassicStars[i] = 3;
     allClassicHard[i] = 'insane';
   }
-  assert.equal(getEarnedStarsTotal(allMazeStars, allClassicStars), 90);
+  assert.equal(getEarnedStarsTotal(allMazeStars, allClassicStars), 105);
   const fullCamp: CampaignData = {
     stars: allMazeStars,
     classicStars: allClassicStars,
@@ -4152,14 +4160,14 @@ test('standalone release without CrazyGames SDK or Telegram hides ads and uses l
   assert.equal(store.loadCampaign().classicStars?.[1], 3);
 });
 
-test('Sprint 10A: Classic tactical pads (high_ground +20% range, overcharge +15% speed, debris clear) and 45/90 stars', () => {
-  // 15 Classic maps -> 45 Classic stars, 90 total stars with Maze
-  assert.equal(CLASSIC_MAPS.length, 15);
-  assert.equal(CLASSIC_STAR_UNLOCK_THRESHOLDS.length, 15);
+test('Sprint 10A: Classic tactical pads (high_ground +20% range, overcharge +15% speed, debris clear) and 60/105 stars', () => {
+  // 20 Classic maps -> 60 Classic stars, 105 total stars with Maze
+  assert.equal(CLASSIC_MAPS.length, 20);
+  assert.equal(CLASSIC_STAR_UNLOCK_THRESHOLDS.length, 20);
   const mech = getCodexMechanicsData();
-  assert.equal(mech.classicMapCount, 15);
-  assert.equal(mech.classicMaxStars, 45);
-  assert.equal(mech.totalMaxStars, 90);
+  assert.equal(mech.classicMapCount, 20);
+  assert.equal(mech.classicMaxStars, 60);
+  assert.equal(mech.totalMaxStars, 105);
   assert.equal(mech.highGroundRangePct, 20);
   assert.equal(mech.overchargeRatePct, 15);
 
@@ -6496,4 +6504,255 @@ test('PWA install prompt gating, platform detection, and 6-locale pwa.install.* 
       assert.ok(typeof val === 'string' && val.trim().length > 0, `Locale ${lang} empty key: ${k}`);
     }
   }
+});
+
+test('v1.0.5: C16–C20 validation, bosses, C19 mini-bosses, Classic thresholds, and 60/45/105 star caps', () => {
+  assert.equal(CLASSIC_MAPS.length, 20);
+  assert.equal(CLASSIC_SECTOR_COUNT, 20);
+  assert.equal(CLASSIC_STAR_UNLOCK_THRESHOLDS.length, CLASSIC_MAPS.length);
+
+  // Smooth threshold progression after C15 (37)
+  for (let i = 15; i < CLASSIC_STAR_UNLOCK_THRESHOLDS.length; i++) {
+    const prev = CLASSIC_STAR_UNLOCK_THRESHOLDS[i - 1]!;
+    const cur = CLASSIC_STAR_UNLOCK_THRESHOLDS[i]!;
+    assert.ok(cur > prev, `Threshold ${i} (${cur}) must exceed previous (${prev})`);
+  }
+
+  const mech = getCodexMechanicsData();
+  assert.equal(mech.classicMapCount, 20);
+  assert.equal(mech.classicMaxStars, 60);
+  assert.equal(mech.mazeSectorCount, 15);
+  assert.equal(mech.mazeMaxStars, 45);
+  assert.equal(mech.totalMaxStars, 105);
+
+  const expectedBosses: Record<number, string> = {
+    16: 'boss_dread_burrower',
+    17: 'boss_sky_dreadnought',
+    18: 'boss_chrono_weaver',
+    19: 'boss_emp',
+    20: 'boss_leviathan',
+  };
+
+  for (const map of CLASSIC_MAPS) {
+    assert.deepEqual(validateClassicMap(map), [], `${map.code} should pass validateClassicMap`);
+    if (map.id >= 16 && map.id <= 20) {
+      const roadCells = new Set(map.paths.flat().map((p) => `${p.c},${p.r}`));
+      const lowPads = map.buildPads.filter(
+        (p) => p.type === 'low_ground' || p.revealedType === 'low_ground'
+      );
+      assert.ok(lowPads.length >= 2, `${map.code} should have >=2 low_ground pads`);
+      for (const pad of lowPads) {
+        const adjCount = [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ].filter(([dc, dr]) => roadCells.has(`${pad.c + dc},${pad.r + dr}`)).length;
+        assert.ok(
+          adjCount >= 2,
+          `${map.code} low_ground at (${pad.c},${pad.r}) has only ${adjCount} adjacent road tiles`
+        );
+      }
+      assert.equal(getBossKindForLevel(map.id, map.totalWaves, 'classic'), expectedBosses[map.id]);
+    }
+  }
+
+  // C19 schedules all 3 mini-bosses on Normal, Hard, and Insane
+  const c19 = getClassicMapConfig(19);
+  for (const diff of ['normal', 'hard', 'insane'] as const) {
+    const seen = new Set<string>();
+    const totalW = c19.totalWaves + (diff === 'hard' ? 5 : diff === 'insane' ? 10 : 0);
+    for (let w = 1; w <= totalW; w++) {
+      const mb = getMiniBossKindForWave(w, 19, c19.totalWaves, diff, 'classic');
+      if (mb) seen.add(mb.kind);
+    }
+    assert.ok(seen.has('phase_stalker'), `C19 ${diff} missing phase_stalker`);
+    assert.ok(seen.has('bile_carrier'), `C19 ${diff} missing bile_carrier`);
+    assert.ok(seen.has('aegis_walker'), `C19 ${diff} missing aegis_walker`);
+  }
+
+  // C20 Insane dual-boss wave
+  const c20 = getClassicMapConfig(20);
+  const c20InsaneBosses = getBossWaveKinds(20, c20.totalWaves + 10, 'insane', 'classic', true);
+  assert.equal(c20InsaneBosses.length, 2);
+  assert.equal(c20InsaneBosses[0], 'boss_leviathan');
+});
+
+test('v1.0.5: Classic Daily Sector determinism, modifiers, daily_commander, share text, and v2 round-trip', () => {
+  assert.deepEqual(DAILY_BOSS_POOL, BOSS_KINDS);
+  assert.equal(DAILY_MODIFIERS.length, 6);
+
+  const specA = getDailyClassicSpec('2026-12-29');
+  const specB = getDailyClassicSpec('2026-12-29');
+  assert.deepEqual(specA, specB);
+  assert.equal(specA.config.id, DAILY_SECTOR_ID);
+  assert.equal(specA.config.totalWaves, DAILY_TOTAL_WAVES);
+  assert.ok(specA.mapId >= 1 && specA.mapId <= 20);
+
+  // Check diversity across 60 UTC dates
+  const mapsSeen = new Set<number>();
+  const modsSeen = new Set<string>();
+  const bossesSeen = new Set<string>();
+  for (let i = 0; i < 60; i++) {
+    const dt = new Date(Date.UTC(2026, 10, 1 + i));
+    const dateStr = dt.toISOString().slice(0, 10);
+    const sp = getDailyClassicSpec(dateStr);
+    mapsSeen.add(sp.mapId);
+    modsSeen.add(sp.modifier.id);
+    bossesSeen.add(sp.bossKind);
+    assert.ok(sp.mapId >= 1 && sp.mapId <= CLASSIC_MAPS.length);
+  }
+  assert.ok(mapsSeen.size >= 12, `Expected >=12 distinct Classic maps across 60 dates, got ${mapsSeen.size}`);
+  assert.equal(modsSeen.size, DAILY_MODIFIERS.length, 'Expected all 6 daily modifiers across 60 dates');
+  assert.equal(bossesSeen.size, DAILY_BOSS_POOL.length, 'Expected all 7 bosses across 60 dates');
+
+  // Boss wave uses daily boss deterministically
+  const dailyBossQ = buildWaveQueue(DAILY_TOTAL_WAVES, DAILY_SECTOR_ID, 'normal', 'classic', '2026-12-29');
+  assert.ok(dailyBossQ.some((e) => e.kind === specA.bossKind));
+
+  // daily_commander unlocks on Classic Daily victory (both via sectorId=-1 and isDaily flag)
+  const unlockedClassicDaily = evaluateContracts({
+    event: 'victory',
+    mode: 'classic',
+    sectorId: DAILY_SECTOR_ID,
+    isDaily: true,
+    wave: DAILY_TOTAL_WAVES,
+    starsEarned: 2,
+    pathLen: 0,
+    fusionsCount: 0,
+    soldTowersCount: 1,
+    earlyCalls: 0,
+    campaign: { stars: {}, classicStars: {}, endlessBest: 1, contracts: ['first_clear', 'classic_first'] },
+  });
+  assert.ok(unlockedClassicDaily.includes('daily_commander'));
+
+  // Share text for Classic Daily uses daily header and omits Maze Path
+  const shareTxt = formatShareResultText({
+    mode: 'classic',
+    sectorId: DAILY_SECTOR_ID,
+    dailyDate: '2026-12-29',
+    victory: true,
+    stars: 3,
+    wave: DAILY_TOTAL_WAVES,
+    totalWaves: DAILY_TOTAL_WAVES,
+    pathLen: 0,
+  });
+  assert.ok(shareTxt.includes('2026-12-29'));
+  assert.ok(!shareTxt.includes('Path:'));
+
+  // Legacy dailyBest remains backward-compatible and compact v2 mission round-trips Classic Daily
+  const legacyCamp = mergeCampaignData(
+    { stars: { 1: 3 }, endlessBest: 1, dailyBest: { date: '2026-12-20', wave: 12, stars: 3, pathLen: 54 }, updatedAt: 10 },
+    { stars: { 1: 3 }, endlessBest: 1, updatedAt: 20 }
+  );
+  assert.deepEqual(legacyCamp.merged.dailyBest, { date: '2026-12-20', wave: 12, stars: 3, pathLen: 54 });
+
+  const dailyMission: SavedMission = {
+    mode: 'classic',
+    sectorId: DAILY_SECTOR_ID,
+    classicSectorId: specA.mapId,
+    dailyDate: '2026-12-29',
+    phase: 'BUILD_READY',
+    wave: 5,
+    lives: 19,
+    gold: 140,
+    kills: 50,
+    speed: 2,
+    grid: createGridForClassicMap(specA.mapId),
+    towers: [],
+    draftQueue: [],
+    draftIndex: 0,
+  };
+  const enc = serializeMissionForCloud(dailyMission);
+  assert.ok(enc.length <= CLOUD_VALUE_LIMIT);
+  const dec = deserializeMissionEnvelope(enc);
+  assert.equal(dec.mission?.mode, 'classic');
+  assert.equal(dec.mission?.sectorId, DAILY_SECTOR_ID);
+  assert.equal(dec.mission?.classicSectorId, specA.mapId);
+  assert.equal(dec.mission?.dailyDate, '2026-12-29');
+});
+
+test('v1.0.5: Maxed 20 Classic + 15 Maze × 3 difficulties + 32 contracts fits CLOUD_VALUE_LIMIT and 6-locale parity', () => {
+  const m15: Record<number, number> = {};
+  const mClears: Record<number, 'hard' | 'insane'> = {};
+  for (let i = 1; i <= 15; i++) {
+    m15[i] = 3;
+    mClears[i] = 'insane';
+  }
+  const c20: Record<number, number> = {};
+  const cClears: Record<number, 'hard' | 'insane'> = {};
+  for (let i = 1; i <= 20; i++) {
+    c20[i] = 3;
+    cClears[i] = 'insane';
+  }
+  const maxedProfile: CampaignData = {
+    stars: { ...m15 },
+    classicStars: { ...c20 },
+    difficultyClears: { ...mClears },
+    classicHardClears: { ...cClears },
+    starsByDifficulty: { normal: { ...m15 }, hard: { ...m15 }, insane: { ...m15 } },
+    classicStarsByDifficulty: { normal: { ...c20 }, hard: { ...c20 }, insane: { ...c20 } },
+    endlessBest: 60,
+    contracts: CONTRACT_IDS.slice(),
+    lab: {
+      starting_gold: 3,
+      pod_veteran: 3,
+      emp_overclock: 3,
+      salvage_ops: 3,
+      outpost_armor: 3,
+      fusion_yield: 3,
+    },
+    labUpdatedAt: 1700000999000,
+    dailyBest: { date: '2026-12-29', wave: 12, stars: 3, pathLen: 60 },
+    adBonusStars: 12,
+    updatedAt: 1700000999000,
+  };
+  const byteLen = Buffer.byteLength(JSON.stringify(maxedProfile), 'utf8');
+  assert.ok(
+    byteLen <= CLOUD_VALUE_LIMIT,
+    `Maxed 20C+15M×3 profile exceeded ${CLOUD_VALUE_LIMIT}: ${byteLen} bytes`
+  );
+
+  // Full 6-locale parity for all 23 new v1.0.5 keys
+  const v105Keys = [
+    'classic.16.name',
+    'classic.16.sub',
+    'classic.17.name',
+    'classic.17.sub',
+    'classic.18.name',
+    'classic.18.sub',
+    'classic.19.name',
+    'classic.19.sub',
+    'classic.20.name',
+    'classic.20.sub',
+    'daily.phase.ready',
+    'daily.mod.armored_vanguard.short',
+    'daily.mod.armored_vanguard.desc',
+    'daily.mod.aerial_assault.short',
+    'daily.mod.aerial_assault.desc',
+    'daily.mod.rapid_swarm.short',
+    'daily.mod.rapid_swarm.desc',
+    'daily.mod.bounty_surge.short',
+    'daily.mod.bounty_surge.desc',
+    'daily.mod.war_chest.short',
+    'daily.mod.war_chest.desc',
+    'daily.mod.fortified_horde.short',
+    'daily.mod.fortified_horde.desc',
+  ] as const;
+
+  const enCount = getTranslationKeys('en').length;
+  for (const lang of LANGS) {
+    assert.equal(
+      getTranslationKeys(lang).length,
+      enCount,
+      `Locale ${lang} key count mismatch vs EN (${enCount})`
+    );
+    for (const k of v105Keys) {
+      const val = getRawTranslation(lang, k);
+      assert.ok(typeof val === 'string' && val.trim().length > 0, `Locale ${lang} empty key: ${k}`);
+    }
+  }
+  assert.notEqual(getRawTranslation('uk', 'classic.16.name'), getRawTranslation('en', 'classic.16.name'));
+  assert.notEqual(getRawTranslation('uk', 'daily.phase.ready'), getRawTranslation('en', 'daily.phase.ready'));
+  assert.notEqual(getRawTranslation('uk', 'daily.mod.bounty_surge.short'), getRawTranslation('en', 'daily.mod.bounty_surge.short'));
 });

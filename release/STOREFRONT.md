@@ -1,17 +1,17 @@
-# Sector Zero — Storefront Copy (v1.0)
+# Sector Zero — Storefront Copy (v1.0.5)
 
 ## Short Hook (Tagline)
-**Hold the perimeter. Shape the maze. Trigger elemental combos.** A fast, tactical sci-fi tower defense game combining classic fixed-lane defense with free-form drop-pod mazing across 30 handcrafted battlefields.
+**Hold the perimeter. Shape the maze. Trigger elemental combos.** A fast, tactical sci-fi tower defense game combining classic fixed-lane defense with free-form drop-pod mazing across 35 handcrafted battlefields.
 
 ## Full Description (itch.io / CrazyGames)
 **Sector Zero** is a sharp, responsive sci-fi tower defense experience built for both quick sessions and deep endgame mastery.
 
 Outlast relentless Xenos swarms across two completely distinct gameplay modes:
-- **Classic TD (`C1–C15`):** Fixed multi-portal lanes with **Terrain 2.0** tactical elevation pads, destructible **3-tier road barricades**, direct turret deployment, live **T2 evolutions**, and debris clearing.
-- **Labyrinth / Maze (`S1–S15` + Daily + Endless):** Drop 5 randomized orbital turret pods each round, sculpt the longest kill-box maze, pick 1 permanent tower to keep, and fuse adjacent pairs into devastating **Tier 2** weapons.
+- **Classic TD (`C1–C20` + Daily):** Fixed multi-portal lanes with **Terrain 2.0** tactical elevation pads, destructible **3-tier road barricades**, direct turret deployment, live **T2 evolutions**, debris clearing, and a seeded **Classic Daily Sector** with daily modifiers.
+- **Labyrinth / Maze (`S1–S15` + Endless):** Drop 5 randomized orbital turret pods each round, sculpt the longest kill-box maze, pick 1 permanent tower to keep, and fuse adjacent pairs into devastating **Tier 2** weapons.
 
 ### Key Features
-- **2 Distinct Modes · 30 Maps + Daily & Endless:** 15 Classic fixed-lane maps and 15 Maze campaign sectors, plus a seeded Daily Operation and Endless Breach.
+- **2 Distinct Modes · 35 Maps + Daily & Endless:** 20 Classic fixed-lane maps (including 5 endgame arenas `C16–C20`) and 15 Maze campaign sectors, plus a seeded Classic Daily Operation and Endless Breach.
 - **18 Turrets (7 Base + 11 Tier 2 Evolutions/Fusions):** Gatling, Cryo, Mortar, Plasma, Laser, SAM, **Seismic Thumper** (360° anti-burrower shockwave), and fusions including Tesla Coil, Railgun, Acid Mist, Napalm Siege, **Thermite Mortar**, Gravity Well, Flak Storm, Ion Beam, Frost Shard, Orbital Strike, and Sky-Shield.
 - **Elemental Tower Synergies:** Chain status effects with detonator towers for **Conductive**, **Brittle**, **Thermal Reaction**, **Overheat**, **Corrosion**, and **Singularity** combos.
 - **Terrain 2.0 & Road Barricades (Classic):** High Ground (`+20% Range`, `-15% AoE`), Low Ground Basins (`+20% AoE`, `-10% Range`), Overcharge Nodes (`+15% Fire Rate`), and destructible Steel / Titanium / Energy road barricades bypassed by flyers and burrowers.

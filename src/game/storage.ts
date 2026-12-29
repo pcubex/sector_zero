@@ -22,6 +22,7 @@ import {
   CAMPAIGN_SECTOR_COUNT,
   CLASSIC_SECTOR_COUNT,
   COLS,
+  DAILY_SECTOR_ID,
   DIFFICULTY_KEY,
   LEGACY_CAMPAIGN_KEY,
   LEGACY_MISSION_SAVE_KEY,
@@ -1181,6 +1182,9 @@ export function deserializeMissionEnvelope(
       if (parsed.m === 1) {
         mission.mode = 'classic';
         mission.classicSectorId = mission.sectorId;
+        if (mission.dailyDate) {
+          mission.sectorId = DAILY_SECTOR_ID;
+        }
       }
       if (parsed.m === 1 && Array.isArray(parsed.br)) {
         const tierOrder = ['steel', 'titanium', 'energy'] as const;

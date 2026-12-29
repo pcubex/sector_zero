@@ -111,8 +111,10 @@ import {
 import { CODEX_TABS, isCodexTab } from './codex.ts';
 import { CONTRACT_DEFS, evaluateContracts, sanitizeContracts } from './contracts.ts';
 import {
+  getDailyClassicSpec,
   getDailyDirectiveRng,
   getUtcDateString,
+  isValidUtcDateString,
   rollDailyDraftLevels,
   rollDailyDraftQueue,
 } from './daily.ts';
@@ -674,15 +676,21 @@ export function bootGame(): void {
     );
   }
 
+  function isDailyMission(): boolean {
+    return Boolean(state.dailyDate) || state.sectorId === DAILY_SECTOR_ID;
+  }
+
   function checkContracts(event: 'wave_clear' | 'victory' | 'gameover', starsEarned = 0): void {
     const campaign = progress.loadCampaign();
     const pathLen = Math.max(0, state.currentPath.length - 1);
+    const isDaily = isDailyMission();
     const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
+    const contractSectorId = isDaily ? DAILY_SECTOR_ID : effectiveId;
     const sec = getActiveSectorConfig();
     const isDualBossVictory =
       event === 'victory' &&
       getBossWaveKinds(
-        effectiveId,
+        contractSectorId,
         state.wave,
         state.difficulty,
         state.mode,
@@ -699,7 +707,8 @@ export function bootGame(): void {
     const unlocked = evaluateContracts({
       event,
       mode: state.mode,
-      sectorId: effectiveId,
+      sectorId: contractSectorId,
+      isDaily,
       wave: state.wave,
       starsEarned,
       pathLen,
@@ -753,9 +762,14 @@ export function bootGame(): void {
     const stars = victory ? calculateStars(state.lives, state.maxLives) : 0;
     const pathLen = Math.max(0, state.currentPath.length - 1);
     const totalWaves = getEffectiveTotalWaves(sec, state.difficulty);
+    const isDaily = isDailyMission();
     const text = formatShareResultText({
       mode: state.mode,
-      sectorId: state.mode === 'classic' ? state.classicSectorId : state.sectorId,
+      sectorId: isDaily
+        ? DAILY_SECTOR_ID
+        : state.mode === 'classic'
+          ? state.classicSectorId
+          : state.sectorId,
       dailyDate: state.dailyDate,
       victory,
       stars,
@@ -764,12 +778,11 @@ export function bootGame(): void {
       pathLen,
       mvpType: mvp?.type ?? null,
     });
-    const urlMode =
-      state.mode !== 'classic' && state.sectorId === DAILY_SECTOR_ID
-        ? 'daily'
-        : state.mode !== 'classic' && state.sectorId === 0
-          ? 'endless'
-          : 'campaign';
+    const urlMode = isDaily
+      ? 'daily'
+      : state.mode !== 'classic' && state.sectorId === 0
+        ? 'endless'
+        : 'campaign';
     const shareUrl = buildShareUrl(window.location.href, urlMode);
     const btn = victory ? dom.btnVictoryShare : dom.btnGameOverShare;
     haptic('light');
@@ -1062,9 +1075,9 @@ export function bootGame(): void {
     const isClassic = state.mode === 'classic';
     const payload: SavedMission = {
       mode: state.mode,
-      sectorId: isClassic ? state.classicSectorId : state.sectorId,
+      sectorId: isDailyMission() ? DAILY_SECTOR_ID : isClassic ? state.classicSectorId : state.sectorId,
       classicSectorId: isClassic ? state.classicSectorId : undefined,
-      dailyDate: !isClassic && state.sectorId === DAILY_SECTOR_ID ? state.dailyDate : undefined,
+      dailyDate: state.dailyDate,
       difficulty: state.difficulty,
       abilities: [...state.abilities],
       abilityCooldowns: {
@@ -1123,10 +1136,87 @@ export function bootGame(): void {
     progress.saveMission(payload);
   }
 
-  function startSector(sectorId: number): void {
+  function startDailyClassic(dateStr?: string): void {
     progress.clearMission();
-    const isDaily = sectorId === DAILY_SECTOR_ID;
-    const dailyDate = isDaily ? getUtcDateString() : undefined;
+    const dailyDate = isValidUtcDateString(dateStr) ? dateStr : getUtcDateString();
+    const daily = getDailyClassicSpec(dailyDate);
+    const bonuses = getLabBonuses();
+    state.mode = 'classic';
+    state.classicSectorId = daily.mapId;
+    state.sectorId = DAILY_SECTOR_ID;
+    state.classicPreviewTower = null;
+    activeSectorModeTab = 'classic';
+    classicSpawnCounter = 0;
+    state.dailyDate = dailyDate;
+    state.difficulty = 'normal';
+    state.abilities = [...selectedAbilities];
+    state.abilityCooldowns = createZeroAbilityCooldowns();
+    state.overclockTimer = 0;
+    state.aegisShieldCharges = 0;
+    state.aegisShieldTimer = 0;
+    state.reviveUsed = false;
+    state.directiveRerollUsed = false;
+    state.phase = 'BUILD_READY';
+    state.wave = 1;
+    state.maxLives = getStartingMaxLives(state.difficulty, bonuses.maxLivesBonus);
+    state.lives = state.maxLives;
+    state.gold = daily.config.startGold + bonuses.startingGoldBonus;
+    state.kills = 0;
+    state.grid = createGridForClassicMap(daily.mapId);
+    state.towers = [];
+    state.barricades = [];
+    state.barricadeCooldown = 0;
+    state.distField = null;
+    state.currentPath = [];
+    state.draftQueue = [];
+    state.draftLevels = [];
+    state.draftIndex = 0;
+    state.draftStack = [];
+    state.draftStartPathLen = 0;
+    state.directives = [];
+    state.pendingDirectives = [];
+    state.earlyCalls = 0;
+    state.soldTowersCount = 0;
+    state.abilitiesUsed = 0;
+    state.classicEvolutionsCount = 0;
+    state.synergyTriggers = 0;
+    state.barricadesBuilt = 0;
+    state.upgradedEnergyBarricade = false;
+    state.defeatedBosses = [];
+    tutorialSawStep3 = false;
+    state.autoWaveTimer = 0;
+    state.autoWaveCancelled = false;
+    state.fusionsCount = 0;
+    state.totalDamageDealt = 0;
+    state.screenShake = null;
+    state.previewCell = null;
+    state.selectedCell = null;
+    state.flashInvalid = null;
+    state.enemies = [];
+    pendingSpawns = null;
+    state.spawnQueue = [];
+    state.spawnTimer = 0;
+    state.projectiles = [];
+    state.effects = [];
+    closeDrawer();
+    closeDirectiveModal();
+    closeDirectivesListModal();
+    closeContractsModal();
+    for (let i = 0; i < MAX_PARTICLES; i++) particlePool[i].active = false;
+    for (let i = 0; i < MAX_FLOATING_TEXT; i++) floatPool[i].active = false;
+    saveMissionState();
+    trackLevelStart({ mode: 'classic', mapId: DAILY_SECTOR_ID, difficulty: state.difficulty });
+    setScreen('playing');
+    updateUI();
+  }
+
+  function startSector(sectorId: number): void {
+    if (sectorId === DAILY_SECTOR_ID) {
+      startDailyClassic();
+      return;
+    }
+    progress.clearMission();
+    const dailyDate = undefined;
     const sec = getMissionSectorConfig(sectorId, 'maze', dailyDate);
     const bonuses = getLabBonuses();
     state.mode = 'maze';
@@ -1154,12 +1244,8 @@ export function bootGame(): void {
     state.towers = [];
     state.barricades = [];
     state.barricadeCooldown = 0;
-    state.draftQueue =
-      isDaily && dailyDate ? rollDailyDraftQueue(dailyDate, 1) : rollDraftQueue();
-    state.draftLevels =
-      isDaily && dailyDate
-        ? rollDailyDraftLevels(dailyDate, 1, bonuses.podVeteranChance)
-        : rollDraftLevels(bonuses);
+    state.draftQueue = rollDraftQueue();
+    state.draftLevels = rollDraftLevels(bonuses);
     state.draftIndex = 0;
     state.draftStack = [];
     state.directives = [];
@@ -1276,22 +1362,30 @@ export function bootGame(): void {
 
   function resumeSavedMission(saved: SavedMission): void {
     const isClassic = saved.mode === 'classic';
+    const resumedDailyDate =
+      saved.dailyDate && isValidUtcDateString(saved.dailyDate)
+        ? saved.dailyDate
+        : !isClassic && saved.sectorId === DAILY_SECTOR_ID
+          ? getUtcDateString()
+          : undefined;
     state.mode = isClassic ? 'classic' : 'maze';
-    state.classicSectorId = isClassic
-      ? getClassicMapConfig(saved.classicSectorId ?? saved.sectorId).id
-      : 1;
-    state.sectorId = isClassic
-      ? state.classicSectorId
-      : typeof saved.sectorId === 'number'
-        ? saved.sectorId
+    state.dailyDate = resumedDailyDate;
+    if (isClassic && resumedDailyDate) {
+      state.classicSectorId = getDailyClassicSpec(resumedDailyDate).mapId;
+      state.sectorId = DAILY_SECTOR_ID;
+    } else {
+      state.classicSectorId = isClassic
+        ? getClassicMapConfig(saved.classicSectorId ?? saved.sectorId).id
         : 1;
+      state.sectorId = isClassic
+        ? state.classicSectorId
+        : typeof saved.sectorId === 'number'
+          ? saved.sectorId
+          : 1;
+    }
     activeSectorModeTab = state.mode;
     state.classicPreviewTower = null;
     classicSpawnCounter = 0;
-    state.dailyDate =
-      !isClassic && state.sectorId === DAILY_SECTOR_ID
-        ? saved.dailyDate || getUtcDateString()
-        : undefined;
     state.difficulty = isDifficultyId(saved.difficulty) ? saved.difficulty : 'normal';
     state.abilities = sanitizeAbilityLoadout(saved.abilities);
     const restoredCds = createZeroAbilityCooldowns();
@@ -2005,6 +2099,7 @@ export function bootGame(): void {
 
   function handleEarlyWaveCall(): void {
     const sec = getActiveSectorConfig();
+    const isDaily = isDailyMission();
     const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
     const aliveEnemies = state.enemies.filter((e) => !e.dead).length;
     const totalWaves = getEffectiveTotalWaves(sec, state.difficulty);
@@ -2014,7 +2109,7 @@ export function bootGame(): void {
         spawnQueueLength: state.spawnQueue.length,
         aliveEnemies,
         wave: state.wave,
-        sectorId: effectiveId,
+        sectorId: isDaily ? DAILY_SECTOR_ID : effectiveId,
         totalWaves,
         pendingDirectivesCount: state.pendingDirectives.length,
         takenDirectives: state.directives,
@@ -2033,7 +2128,7 @@ export function bootGame(): void {
     );
     if (state.spawnTimer <= 0) state.spawnTimer = 0.25;
     const isBoss = sec.id !== 0 ? state.wave === totalWaves : state.wave % 5 === 0;
-    const isAir = isAirWave(state.wave, effectiveId, state.mode, state.difficulty);
+    const isAir = isAirWave(state.wave, effectiveId, state.mode, state.difficulty, state.dailyDate);
     const portal = getPrimaryPortalPoint();
     spawnFloatingText(portal.c + 0.5, portal.r + 0.6, tr('float.earlyWave', { n: bonus }), '#fbbf24');
     haptic(isBoss ? 'warning' : 'medium');
@@ -2062,7 +2157,7 @@ export function bootGame(): void {
     const sec = getActiveSectorConfig();
     const totalWaves = getEffectiveTotalWaves(sec, state.difficulty);
     const isBoss = sec.id !== 0 ? state.wave === totalWaves : state.wave % 5 === 0;
-    const isAir = isAirWave(state.wave, effectiveId, state.mode, state.difficulty);
+    const isAir = isAirWave(state.wave, effectiveId, state.mode, state.difficulty, state.dailyDate);
     haptic(isBoss ? 'warning' : 'medium');
     audio.sfxWaveStart(isAir, isBoss);
     syncMusicForState();
@@ -2293,7 +2388,7 @@ export function bootGame(): void {
 
     const base = ENEMY_BASE_STATS.fast;
     const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
-    const speedScale = getSectorSpeedScale(effectiveId, state.difficulty, state.mode);
+    const speedScale = getSectorSpeedScale(effectiveId, state.difficulty, state.mode, state.dailyDate);
     const classicMap = state.mode === 'classic' ? getClassicMapConfig(state.classicSectorId) : null;
 
     for (let k = 0; k < allowed; k++) {
@@ -2507,8 +2602,8 @@ export function bootGame(): void {
     }
 
     const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
-    const hpScale = getHpScale(state.wave, effectiveId, state.difficulty, state.mode);
-    const speedScale = getSectorSpeedScale(effectiveId, state.difficulty, state.mode);
+    const hpScale = getHpScale(state.wave, effectiveId, state.difficulty, state.mode, state.dailyDate);
+    const speedScale = getSectorSpeedScale(effectiveId, state.difficulty, state.mode, state.dailyDate);
 
     if (action.spawnAirDrones > 0) {
       const aliveNow = state.enemies.filter((e) => !e.dead).length + (pendingSpawns?.length ?? 0);
@@ -2624,7 +2719,7 @@ export function bootGame(): void {
       const count = Math.max(0, Math.min(enemy.splits, MAX_DEATH_SPAWN_ENEMIES - aliveNow));
       const baseFast = ENEMY_BASE_STATS.fast;
       const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
-      const speedScale = getSectorSpeedScale(effectiveId, state.difficulty, state.mode);
+      const speedScale = getSectorSpeedScale(effectiveId, state.difficulty, state.mode, state.dailyDate);
       for (let k = 0; k < count; k++) {
         const at =
           state.mode === 'classic'
@@ -3049,18 +3144,18 @@ export function bootGame(): void {
     const sec = getActiveSectorConfig();
     const stars = calculateStars(state.lives, state.maxLives);
     const pathLen = Math.max(0, state.currentPath.length - 1);
-    if (state.mode === 'classic') {
-      progress.saveClassicStar(sec.id, stars, state.difficulty);
-      if (state.difficulty !== 'normal') {
-        progress.saveClassicHardClear(sec.id, state.difficulty);
-      }
-    } else if (sec.id === DAILY_SECTOR_ID) {
+    if (isDailyMission()) {
       progress.saveDailyBest({
         date: state.dailyDate ?? getUtcDateString(),
         wave: state.wave,
         stars,
         pathLen,
       });
+    } else if (state.mode === 'classic') {
+      progress.saveClassicStar(sec.id, stars, state.difficulty);
+      if (state.difficulty !== 'normal') {
+        progress.saveClassicHardClear(sec.id, state.difficulty);
+      }
     } else if (sec.id > 0) {
       progress.saveStar(sec.id, stars, state.difficulty);
       if (state.difficulty !== 'normal') {
@@ -3074,7 +3169,7 @@ export function bootGame(): void {
     const canDouble = canDoubleVictoryReward(doubleRewardUsed, ads.isRewardedAvailable(), stars);
     trackLevelWin({
       mode: state.mode,
-      mapId: sec.id,
+      mapId: isDailyMission() ? DAILY_SECTOR_ID : sec.id,
       difficulty: state.difficulty,
       stars,
       wave: state.wave,
@@ -3103,17 +3198,15 @@ export function bootGame(): void {
     incrementCompletedBattlesCount();
     const sec = getActiveSectorConfig();
     const pathLen = Math.max(0, state.currentPath.length - 1);
-    if (state.mode !== 'classic') {
-      if (sec.id === 0) {
-        saveEndlessProgress(state.wave);
-      } else if (sec.id === DAILY_SECTOR_ID) {
-        progress.saveDailyBest({
-          date: state.dailyDate ?? getUtcDateString(),
-          wave: state.wave,
-          stars: 0,
-          pathLen,
-        });
-      }
+    if (isDailyMission()) {
+      progress.saveDailyBest({
+        date: state.dailyDate ?? getUtcDateString(),
+        wave: state.wave,
+        stars: 0,
+        pathLen,
+      });
+    } else if (state.mode !== 'classic' && sec.id === 0) {
+      saveEndlessProgress(state.wave);
     }
     checkContracts('gameover', 0);
     const campaign = progress.loadCampaign();
@@ -3213,7 +3306,7 @@ export function bootGame(): void {
           const count = Math.max(0, Math.min(periodic.spawnSwarmlings, MAX_SPAWNED_MINIONS - aliveNow));
           if (count > 0) {
             const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
-            const hpScale = getHpScale(state.wave, effectiveId, state.difficulty, state.mode);
+            const hpScale = getHpScale(state.wave, effectiveId, state.difficulty, state.mode, state.dailyDate);
             spawnGroundTroopers(e, count, ENEMY_BASE_STATS.swarm.hp * hpScale, 1, 0.9, false);
           }
         }
@@ -3222,7 +3315,7 @@ export function bootGame(): void {
           const count = Math.max(0, Math.min(periodic.dropTroopers ?? 0, MAX_SPAWNED_MINIONS - aliveNow));
           if (count > 0) {
             const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
-            const hpScale = getHpScale(state.wave, effectiveId, state.difficulty, state.mode);
+            const hpScale = getHpScale(state.wave, effectiveId, state.difficulty, state.mode, state.dailyDate);
             state.effects.push({
               type: 'ring',
               x: e.x,
@@ -3692,8 +3785,15 @@ export function bootGame(): void {
         state.towers[i].stunTimer = 0;
         state.towers[i].sporeSlowTimer = 0;
       }
-      if (shouldOfferDirective(clearedWave, sec.id, totalWaves, state.directives)) {
-        const isDaily = !isClassic && sec.id === DAILY_SECTOR_ID;
+      if (
+        shouldOfferDirective(
+          clearedWave,
+          isDailyMission() ? DAILY_SECTOR_ID : sec.id,
+          totalWaves,
+          state.directives
+        )
+      ) {
+        const isDaily = isDailyMission();
         const dailyDate = state.dailyDate ?? getUtcDateString();
         const dirRng = isDaily ? getDailyDirectiveRng(dailyDate, clearedWave) : undefined;
         state.pendingDirectives = rollDirectiveChoices(state.directives, 3, dirRng);
@@ -4034,10 +4134,9 @@ export function bootGame(): void {
         return;
       }
       state.directiveRerollUsed = true;
-      const rerollRng =
-        state.sectorId === DAILY_SECTOR_ID
-          ? getDailyDirectiveRng(state.dailyDate ?? getUtcDateString(), state.wave * 100 + 7)
-          : undefined;
+      const rerollRng = isDailyMission()
+        ? getDailyDirectiveRng(state.dailyDate ?? getUtcDateString(), state.wave * 100 + 7)
+        : undefined;
       state.pendingDirectives = rerollDirectiveChoices(
         state.directives,
         state.pendingDirectives,
@@ -4307,7 +4406,7 @@ export function bootGame(): void {
   dom.btnMenuDaily.addEventListener('click', () => {
     audio.unlock();
     haptic('medium');
-    startSector(DAILY_SECTOR_ID);
+    startDailyClassic();
   });
 
   dom.btnMenuSettings.addEventListener('click', () => {
@@ -4588,7 +4687,8 @@ export function bootGame(): void {
 
   dom.btnPauseRestart.addEventListener('click', () => {
     haptic('medium');
-    if (state.mode === 'classic') startClassicMap(state.classicSectorId);
+    if (isDailyMission()) startDailyClassic();
+    else if (state.mode === 'classic') startClassicMap(state.classicSectorId);
     else startSector(state.sectorId);
   });
 
@@ -4614,7 +4714,9 @@ export function bootGame(): void {
   dom.btnVictoryNext.addEventListener('click', () => {
     haptic('medium');
     exitResultsWithMidgameAd(() => {
-      if (state.mode === 'classic') {
+      if (isDailyMission()) {
+        startDailyClassic();
+      } else if (state.mode === 'classic') {
         const nextMap = getNextClassicMap(state.classicSectorId);
         if (nextMap) {
           startClassicMap(nextMap.id);
@@ -4622,8 +4724,6 @@ export function bootGame(): void {
           activeSectorModeTab = 'classic';
           setScreen('sectors');
         }
-      } else if (state.sectorId === DAILY_SECTOR_ID) {
-        startSector(DAILY_SECTOR_ID);
       } else if (state.sectorId > 0 && state.sectorId < SECTORS.length) {
         startSector(state.sectorId + 1);
       } else {
@@ -4642,7 +4742,8 @@ export function bootGame(): void {
   dom.btnGameOverRetry.addEventListener('click', () => {
     haptic('medium');
     exitResultsWithMidgameAd(() => {
-      if (state.mode === 'classic') startClassicMap(state.classicSectorId);
+      if (isDailyMission()) startDailyClassic();
+      else if (state.mode === 'classic') startClassicMap(state.classicSectorId);
       else startSector(state.sectorId);
     });
   });
@@ -5037,7 +5138,7 @@ export function bootGame(): void {
     if (classicRequested) {
       startClassicMap(getClassicMapByParam(rawSector)?.id ?? 1);
     } else if (dailyRequested) {
-      startSector(DAILY_SECTOR_ID);
+      startDailyClassic();
     } else if (secParam >= 1 && secParam <= SECTORS.length) {
       startSector(secParam);
     } else {
@@ -5102,7 +5203,7 @@ export function bootGame(): void {
           spawnQueueLength: state.spawnQueue.length,
           aliveEnemies,
           wave: state.wave,
-          sectorId: effectiveId,
+          sectorId: isDailyMission() ? DAILY_SECTOR_ID : effectiveId,
           totalWaves: getEffectiveTotalWaves(sec, state.difficulty),
           pendingDirectivesCount: state.pendingDirectives.length,
           takenDirectives: state.directives,

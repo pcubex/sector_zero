@@ -7,7 +7,7 @@ export const WALL_REMOVE_COST = 3;
 export const PODS_PER_DRAFT = 5;
 export const DAILY_SECTOR_ID = -1;
 export const CAMPAIGN_SECTOR_COUNT = 15;
-export const CLASSIC_SECTOR_COUNT = 15;
+export const CLASSIC_SECTOR_COUNT = 20;
 
 export type GameMode = 'maze' | 'classic';
 

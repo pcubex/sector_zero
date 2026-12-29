@@ -57,8 +57,8 @@ export const de: Record<TKey, string> = {
 
   // ---- main menu
   'menu.aria': 'Hauptmenü',
-  'menu.badge': 'TAKTISCHE VERTEIDIGUNG · v2.13',
-  'menu.tagline': 'Verteidige 15 Koloniesektoren gegen Boden- und Luft-Xenos.',
+  'menu.badge': 'TAKTISCHE VERTEIDIGUNG · v1.0.5',
+  'menu.tagline': 'Verteidige 35 Koloniesektoren gegen Boden- und Luft-Xenos.',
   'menu.play': 'KAMPAGNE SPIELEN',
   'menu.continue': 'MISSION FORTSETZEN',
   'menu.sectors': 'SEKTOREN (15)',
@@ -110,7 +110,7 @@ export const de: Record<TKey, string> = {
   // ---- daily sector
   'daily.title': 'Tagessektor',
   'daily.badge': 'TÄGLICH',
-  'daily.meta': '12 Wellen + Boss · {biome} · {date}',
+  'daily.meta': '12 Wellen + Boss · Klassik · {date}',
   'daily.best': 'HEUTE: {stars} · W{w} · P{p}',
   'daily.bestWave': 'HEUTE: W{w} · P{p}',
   'daily.notPlayed': 'Heute nicht abgeschlossen',
@@ -307,7 +307,7 @@ export const de: Record<TKey, string> = {
   'codex.mech.lab.title': 'KOMMANDOLABOR & SCHWIERIGKEIT',
   'codex.mech.lab.body': 'Nutze verdiente Sterne (bis ★{total}) plus bis zu +{bonus}★ aus Verträgen (+1★ pro {per}) für {perks} Boni ({levels} Stufen, Kosten {costs}). Gratis-Reset jederzeit. Schwer ab ★{hard}, Wahnsinn ab ★{insane}. Energieknoten: +{node}% Tempo.',
   'codex.mech.daily.title': 'TAGESSEKTOR',
-  'codex.mech.daily.body': 'Gemeinsamer UTC-Seed ({waves} Wellen, einzigartiges Biom, Energieknoten & Draft-Folge). Täglich dieselbe Herausforderung für alle.',
+  'codex.mech.daily.body': 'Gemeinsamer UTC-Seed wählt täglich eine Klassik-Karte (C1–C20), einen Modifikator und den Tagesboss ({waves} Wellen, Direktkauf, T2-Evolutionen, Barrikaden & Terrain 2.0). Täglich dieselbe Herausforderung für alle.',
   'codex.mech.endless.title': 'ENDLOS-BRUCH',
   'codex.mech.endless.body': 'Unendliche eskalierende Wellen mit Boss alle {boss} Wellen und Direktive alle {dir} Wellen. Knacke deinen Rekord!',
 
@@ -624,7 +624,7 @@ export const de: Record<TKey, string> = {
   // ---- sprint 5: classic TD mode
   'mode.aria': 'Spielmodus',
   'mode.maze': 'LABYRINTH (15)',
-  'mode.classic': 'KLASSIK-TD (15)',
+  'mode.classic': 'KLASSIK-TD (20)',
   'classic.1.name': 'S-Korridor',
   'classic.1.sub': 'Ein Portal · Gewundene Todeszone',
   'classic.2.name': 'Gabelung',
@@ -696,9 +696,9 @@ export const de: Record<TKey, string> = {
   'contracts.classic_first.name': 'Spurkommandant',
   'contracts.classic_first.desc': 'Schließe eine Klassik-TD-Karte ab.',
   'contracts.classic_veteran.name': 'Klassik-Veteran',
-  'contracts.classic_veteran.desc': 'Schließe alle 15 Klassik-TD-Karten ab.',
+  'contracts.classic_veteran.desc': 'Schließe alle 20 Klassik-TD-Karten ab.',
   'prep.classic.title': 'KLASSIK-TD',
-  'prep.classic.sub': 'Feste Spuren · Direktkauf (C1–C15)',
+  'prep.classic.sub': 'Feste Spuren · Direktkauf (C1–C20)',
   'prep.maze.title': 'LABYRINTH',
   'prep.maze.sub': 'Eigenes Labyrinth · 5 Kapseln (S1–S15)',
   'lock.clearPrev': '{prev} abschließen',
@@ -813,7 +813,7 @@ export const de: Record<TKey, string> = {
   'barricade.destroyed': 'DURCHBROCHEN!',
   'codex.mech.terrain2.body': 'Terrain 2.0: Anhöhe gibt +{hgRange}% Reichweite für Ballistik, Strahlen und Luftabwehr, aber -{hgSplash}% Splash-Radius für Schockwellen-, Gas-, Gravitations- und Mörsertürme. Senken geben +{lgSplash}% Splash-Radius für Seismik-, Gas-, Gravitations- und Mörsertürme, aber -{lgRange}% Reichweite für direkte Strahlen-, Scharfschützen- und Ballistiktürme.',
   'codex.mech.barricades.title': 'STRASSENBARRIKADEN (KLASSIK)',
-  'codex.mech.barricades.body': 'Stelle zerstörbare Barrikaden direkt auf Klassik-Bahnen auf, um Boden-Xenos aufzuhalten. Limits: {early} aktiv auf C1–C7, {late} auf C8–C15 ({cd}s Abklingzeit). Schwärme nagen langsam; Panzer, Juggernauts und Bosse brechen schnell durch. Flieger und Wühler umgehen sie.',
+  'codex.mech.barricades.body': 'Stelle zerstörbare Barrikaden direkt auf Klassik-Bahnen auf, um Boden-Xenos aufzuhalten. Limits: {early} aktiv auf C1–C7, {late} auf C8–C20 ({cd}s Abklingzeit). Schwärme nagen langsam; Panzer, Juggernauts und Bosse brechen schnell durch. Flieger und Wühler umgehen sie.',
 
   // ---- Sprint 15: Mini-Bosse, 3 neue Endbosse, Doppelboss-Wellen
   'enemy.phase_stalker.name': 'Phasen-Pirschjäger',
@@ -897,4 +897,29 @@ export const de: Record<TKey, string> = {
   'pwa.install.iosStep3': 'Tippe oben rechts auf „Hinzufügen“',
   'pwa.install.desktopSub': 'Als eigenständige Desktop-App für Offline-Spiele installieren',
   'pwa.install.desktopHint': 'Klicke auf das Installationssymbol in der Adressleiste (oder öffne das Browsermenü und wähle „Sector Zero installieren“).',
+
+  // ---- v1.0.5: Classic C16–C20 & Klassik-Tagessektor
+  'classic.16.name': 'Graben-Durchbruch',
+  'classic.16.sub': '1 Portal · Zickzack-Schlucht & Senken',
+  'classic.17.name': 'Himmelsspitze',
+  'classic.17.sub': '2 Portale · Flak-Höhen & Luftkorridore',
+  'classic.18.name': 'Chrono-Gabelung',
+  'classic.18.sub': '2 Portale · Symmetrische Kreuzung & Engpass',
+  'classic.19.name': 'Obsidian-Tresor',
+  'classic.19.sub': '3 Portale · Volles Terrain & Minibosse',
+  'classic.20.name': 'Apex-Protokoll',
+  'classic.20.sub': '3 Portale · Kreuzarena · Doppel-Finale',
+  'daily.phase.ready': 'TAG {code} · WELLE {n}',
+  'daily.mod.armored_vanguard.short': 'PANZER',
+  'daily.mod.armored_vanguard.desc': 'Mehr gepanzerte Xenos · +8% HP · +20g Start',
+  'daily.mod.aerial_assault.short': 'LUFTSTURM',
+  'daily.mod.aerial_assault.desc': 'Mehr Lufteskorten · +4% Tempo · +25g Start',
+  'daily.mod.rapid_swarm.short': 'ANSTURM',
+  'daily.mod.rapid_swarm.desc': 'Schneller Xenos-Sturm · +12% Tempo · -6% HP · +20g Start',
+  'daily.mod.bounty_surge.short': 'PRÄMIE+',
+  'daily.mod.bounty_surge.desc': '+15% HP · +5% Tempo · +25% Abschuss-Credits',
+  'daily.mod.war_chest.short': 'KASSE',
+  'daily.mod.war_chest.desc': '+45g Start-Credits · +12% Xenos-HP',
+  'daily.mod.fortified_horde.short': 'SCHILDE',
+  'daily.mod.fortified_horde.desc': 'Schild-Xenos-Elite · +10% HP · +30g Start',
 };
