@@ -124,14 +124,27 @@ import {
 import {
   MAX_DEATH_SPAWN_ENEMIES,
   MAX_SPAWNED_MINIONS,
+  PHASE_STALKER_CYCLE_SEC,
   SPLITTER_CHILD_SPEED_MUL,
+  applyChronoAllyHaste,
   applyShieldedDamage,
+  canTowerTargetOrDamageBurrowed,
+  checkDreadBurrowerExitSurface,
+  evaluateBileCarrierSporeCloud,
   evaluateBossPhaseTransition,
+  getAegisWalkerDamageMod,
   getBossEnrageSpeedMul,
+  getEnemyChronoHasteMul,
+  getPhaseStalkerDamageMod,
+  getTowerSporeSlowMul,
   isBossKind,
+  isEnemyBurrowed,
+  isMiniBossKind,
   pickFirstUnseenThreat,
+  rewindChronoWeaver,
   stepBossPeriodicAbility,
   stepEnemyShield,
+  stepPhaseStalker,
 } from './enemies.ts';
 import { SECTORS, createGridForSector } from './levels.ts';
 import { initLang, onLangChange, t as tr, toggleLang, towerShort, type TKey } from './i18n.ts';
@@ -2085,6 +2098,14 @@ export function bootGame(): void {
       phase2Triggered: false,
       phase3Triggered: false,
       enrageTimer: 0,
+      phaseActive: false,
+      phaseTimer: spec.kind === 'phase_stalker' ? PHASE_STALKER_CYCLE_SEC : undefined,
+      sporeThresholdsTriggered: 0,
+      burrowed: false,
+      burrowTriggered: false,
+      burrowSurfaced: false,
+      chronoRewindCount: 0,
+      chronoHasteTimer: 0,
     };
     if (isBossKind(spec.kind)) {
       haptic('warning');
@@ -2186,9 +2207,122 @@ export function bootGame(): void {
     spawnFloatingText(enemy.x, enemy.y - 0.6, tr('float.empPulse'), '#38bdf8');
   }
 
+  function checkBileCarrierThresholds(enemy: Enemy): void {
+    const res = evaluateBileCarrierSporeCloud(enemy, state.towers);
+    if (!res) return;
+    state.effects.push({
+      type: 'ring',
+      x: enemy.x,
+      y: enemy.y,
+      maxRadius: res.radius,
+      color: '#84cc16',
+      life: 0.65,
+      maxLife: 0.65,
+      spore: true,
+    });
+    spawnParticles(enemy.x, enemy.y, '#84cc16', 16, 2.6);
+    audio.sfxBileCloud();
+    spawnFloatingText(enemy.x, enemy.y - 0.52, tr('float.sporeCloud'), '#a3e635');
+    for (const tw of res.affectedTowers) {
+      spawnParticles(tw.c + 0.5, tw.r + 0.5, '#84cc16', 6, 1.8);
+      spawnFloatingText(tw.c + 0.5, tw.r + 0.12, tr('float.sporeSlow'), '#a3e635');
+    }
+  }
+
   function checkBossPhase2(enemy: Enemy): void {
     const action = evaluateBossPhaseTransition(enemy, state.towers);
     if (!action) return;
+
+    if (action.burrowedChanged === 'burrow') {
+      state.effects.push({
+        type: 'ring',
+        x: enemy.x,
+        y: enemy.y,
+        maxRadius: 1.9,
+        color: '#f59e0b',
+        life: 0.48,
+        maxLife: 0.48,
+        seismic: true,
+      });
+      spawnParticles(enemy.x, enemy.y, '#b45309', 18, 3.0);
+      triggerScreenShake(3.2, 0.22);
+      haptic('warning');
+      audio.sfxBurrow();
+      spawnFloatingText(enemy.x, enemy.y - 0.55, tr('float.burrowed'), '#f59e0b');
+      return;
+    }
+
+    if (action.burrowedChanged === 'surface') {
+      state.effects.push({
+        type: 'ring',
+        x: enemy.x,
+        y: enemy.y,
+        maxRadius: 2.3,
+        color: '#f97316',
+        life: 0.52,
+        maxLife: 0.52,
+        seismic: true,
+      });
+      spawnParticles(enemy.x, enemy.y, '#d97706', 24, 3.6);
+      triggerScreenShake(4.6, 0.3);
+      haptic('warning');
+      audio.sfxBurrow();
+      spawnFloatingText(enemy.x, enemy.y - 0.55, tr('float.surfaced'), '#fbbf24');
+      return;
+    }
+
+    if (action.chronoRewind) {
+      const rw = rewindChronoWeaver(
+        enemy,
+        state.mode === 'classic'
+          ? { mode: 'classic', classicMap: getClassicMapConfig(state.classicSectorId) }
+          : { mode: 'maze', distField: state.distField, currentPath: state.currentPath }
+      );
+      const hastened = applyChronoAllyHaste(enemy, state.enemies);
+      state.effects.push({
+        type: 'ring',
+        x: rw.fromX,
+        y: rw.fromY,
+        maxRadius: 1.85,
+        color: '#a855f7',
+        life: 0.55,
+        maxLife: 0.55,
+        chrono: true,
+      });
+      state.effects.push({
+        type: 'ring',
+        x: rw.toX,
+        y: rw.toY,
+        maxRadius: 2.1,
+        color: '#fbbf24',
+        life: 0.55,
+        maxLife: 0.55,
+        chrono: true,
+      });
+      if (rw.movedDist > 0.15) {
+        state.effects.push({
+          type: 'beam',
+          x1: rw.fromX,
+          y1: rw.fromY,
+          x2: rw.toX,
+          y2: rw.toY,
+          width: 0.18,
+          color: '#fbbf24',
+          life: 0.36,
+          maxLife: 0.36,
+        });
+      }
+      spawnParticles(rw.fromX, rw.fromY, '#a855f7', 14, 2.8);
+      spawnParticles(rw.toX, rw.toY, '#fbbf24', 18, 3.0);
+      for (const ally of hastened) {
+        spawnFloatingText(ally.x, ally.y - 0.32, tr('float.chronoHaste'), '#fde047');
+      }
+      triggerScreenShake(3.6, 0.24);
+      haptic('warning');
+      audio.sfxChronoRewind();
+      spawnFloatingText(enemy.x, enemy.y - 0.55, tr('float.chronoRewind'), '#c084fc');
+      return;
+    }
 
     if (action.armorShattered) {
       spawnCarapaceShards(enemy.x, enemy.y, '#f59e0b');
@@ -2304,7 +2438,13 @@ export function bootGame(): void {
       }
     }
     spawnParticles(enemy.x, enemy.y, particleColor, isBoss ? 28 : 10, 2.8);
-    audio.sfxEnemyDie(isBoss || enemy.kind === 'juggernaut' || enemy.kind === 'drake' || enemy.kind === 'drop_carrier');
+    audio.sfxEnemyDie(
+      isBoss ||
+        isMiniBossKind(enemy.kind) ||
+        enemy.kind === 'juggernaut' ||
+        enemy.kind === 'drake' ||
+        enemy.kind === 'drop_carrier'
+    );
     spawnFloatingText(enemy.x, enemy.y - textYOffset, `+${enemy.reward}${tr('unit.gold')}`, '#fbbf24');
 
     if (enemy.dropCount > 0) {
@@ -2371,8 +2511,23 @@ export function bootGame(): void {
     opts?: { isSplash?: boolean; skipSynergy?: boolean }
   ): void {
     if (enemy.dead) return;
+    if (isEnemyBurrowed(enemy) && !canTowerTargetOrDamageBurrowed(sourceTower?.type, opts?.isSplash)) {
+      return;
+    }
+    const phaseMod = getPhaseStalkerDamageMod(enemy, sourceTower?.type);
+    if (phaseMod.immune) {
+      if ((enemy.synergyFloatCd ?? 0) <= 0) {
+        spawnFloatingText(enemy.x, enemy.y - 0.42, tr('float.immune'), '#67e8f9');
+        enemy.synergyFloatCd = SYNERGY_FLOAT_COOLDOWN;
+      }
+      return;
+    }
     const dirMods = getDirectiveMods();
-    let effDmg = dmg;
+    let effDmg = dmg * phaseMod.damageMul;
+    const aegisMod = getAegisWalkerDamageMod(enemy, sourceTower?.type, opts?.isSplash);
+    if (aegisMod.damageMul !== 1) {
+      effDmg *= aegisMod.damageMul;
+    }
     if ((enemy.slowTimer > 0 || enemy.freezeTimer > 0) && dirMods.cryoShatterMul > 1) {
       effDmg *= dirMods.cryoShatterMul;
     }
@@ -2433,7 +2588,10 @@ export function bootGame(): void {
         : color || '#f8fafc';
     spawnFloatingText(enemy.x, enemy.y - 0.22, `-${Math.round(res.totalDealt)}`, shownColor);
     if (res.killed) killEnemy(enemy, '#84cc16', 0.45);
-    else checkBossPhase2(enemy);
+    else {
+      checkBileCarrierThresholds(enemy);
+      checkBossPhase2(enemy);
+    }
 
     if (synergy && synergy.aoeRadius > 0 && synergy.aoeDamageMul > 0) {
       const blastColor = synergy.aoeColor ?? synergy.color;
@@ -2462,6 +2620,12 @@ export function bootGame(): void {
   }
 
   function applyTowerEffects(towerStats: TowerStats, target: Enemy, sourceTower?: Tower): void {
+    if (isEnemyBurrowed(target) && !canTowerTargetOrDamageBurrowed(sourceTower?.type, towerStats.splash > 0)) {
+      return;
+    }
+    if (getPhaseStalkerDamageMod(target, sourceTower?.type).immune) {
+      return;
+    }
     const dirMods = getDirectiveMods();
     if (towerStats.slow > 0) {
       applySlowToEnemy(target, towerStats.slow, towerStats.slowDur);
@@ -2598,6 +2762,7 @@ export function bootGame(): void {
         for (let j = 0; j < state.enemies.length; j++) {
           const cand = state.enemies[j];
           if (cand.dead || hitSet.has(cand) || !canTargetEnemy(stats.targets, cand.flying)) continue;
+          if (isEnemyBurrowed(cand) && !canTowerTargetOrDamageBurrowed(tower.type)) continue;
           const d = Math.hypot(cand.x - cur.x, cand.y - cur.y);
           if (d <= bestDist) {
             bestDist = d;
@@ -2846,24 +3011,43 @@ export function bootGame(): void {
           burnDmg *= dirMods.airDamageMul;
         }
         e.burnTimer -= simDt;
-        const res = applyShieldedDamage(e, burnDmg, true);
-        state.totalDamageDealt += res.totalDealt;
-        if (e.burnSource) {
-          recordTowerDamage(e.burnSource, res.totalDealt, res.killed);
+        if (!isEnemyBurrowed(e) || canTowerTargetOrDamageBurrowed(e.burnSource?.type, false)) {
+          const res = applyShieldedDamage(e, burnDmg, true);
+          state.totalDamageDealt += res.totalDealt;
+          if (e.burnSource) {
+            recordTowerDamage(e.burnSource, res.totalDealt, res.killed);
+          }
+          if (res.shieldBroken) {
+            spawnCarapaceShards(e.x, e.y, '#38bdf8');
+            audio.sfxShieldBreak();
+            spawnFloatingText(e.x, e.y - 0.44, tr('float.shieldBreak'), '#7dd3fc');
+          }
+          if (res.killed) {
+            killEnemy(e, '#f97316', 0.35);
+            continue;
+          }
+          checkBileCarrierThresholds(e);
+          checkBossPhase2(e);
         }
-        if (res.shieldBroken) {
-          spawnCarapaceShards(e.x, e.y, '#38bdf8');
-          audio.sfxShieldBreak();
-          spawnFloatingText(e.x, e.y - 0.44, tr('float.shieldBreak'), '#7dd3fc');
-        }
-        if (res.killed) {
-          killEnemy(e, '#f97316', 0.35);
-          continue;
-        }
-        checkBossPhase2(e);
       }
 
       stepEnemyShield(e, simDt);
+
+      const phaseEvt = stepPhaseStalker(e, simDt);
+      if (phaseEvt.enteredPhase) {
+        state.effects.push({
+          type: 'ring',
+          x: e.x,
+          y: e.y,
+          maxRadius: 1.05,
+          color: '#22d3ee',
+          life: 0.35,
+          maxLife: 0.35,
+        });
+        spawnParticles(e.x, e.y, '#a855f7', 10, 2.2);
+        audio.sfxPhaseShift();
+        spawnFloatingText(e.x, e.y - 0.5, tr('float.phase'), '#67e8f9');
+      }
 
       const periodic = stepBossPeriodicAbility(e, simDt, state.towers);
       if (periodic) {
@@ -2874,6 +3058,26 @@ export function bootGame(): void {
             const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
             const hpScale = getHpScale(state.wave, effectiveId, state.difficulty, state.mode);
             spawnGroundTroopers(e, count, ENEMY_BASE_STATS.swarm.hp * hpScale, 1, 0.9, false);
+          }
+        }
+        if ((periodic.dropTroopers ?? 0) > 0) {
+          const aliveNow = state.enemies.filter((x) => !x.dead).length + (pendingSpawns?.length ?? 0);
+          const count = Math.max(0, Math.min(periodic.dropTroopers ?? 0, MAX_SPAWNED_MINIONS - aliveNow));
+          if (count > 0) {
+            const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
+            const hpScale = getHpScale(state.wave, effectiveId, state.difficulty, state.mode);
+            state.effects.push({
+              type: 'ring',
+              x: e.x,
+              y: e.y,
+              maxRadius: 1.25,
+              color: '#38bdf8',
+              life: 0.38,
+              maxLife: 0.38,
+            });
+            spawnGroundTroopers(e, count, ENEMY_BASE_STATS.fast.hp * hpScale * 0.85, 2, 0.95, true);
+            audio.sfxDropPod();
+            spawnFloatingText(e.x, e.y - 0.56, tr('float.troopsDropped', { n: count }), '#fbbf24');
           }
         }
         if (periodic.empRadius > 0) {
@@ -2887,6 +3091,10 @@ export function bootGame(): void {
 
       if ((e.enrageTimer ?? 0) > 0) {
         e.enrageTimer = Math.max(0, (e.enrageTimer ?? 0) - simDt);
+      }
+
+      if ((e.chronoHasteTimer ?? 0) > 0) {
+        e.chronoHasteTimer = Math.max(0, (e.chronoHasteTimer ?? 0) - simDt);
       }
 
       if (e.regen > 0 && e.hp < e.maxHp) {
@@ -2926,7 +3134,7 @@ export function bootGame(): void {
       }
 
       const enrageMul = getBossEnrageSpeedMul(e);
-      const effSpeed = e.speed * (1 - e.slowFactor) * enrageMul;
+      const effSpeed = e.speed * (1 - e.slowFactor) * enrageMul * getEnemyChronoHasteMul(e);
       let reachedExit = false;
       let exitX = EXIT.c + 0.5;
       let exitY = EXIT.r + 0.5;
@@ -2954,6 +3162,7 @@ export function bootGame(): void {
             if (tRes.killed) {
               killEnemy(e, '#38bdf8', 0.4);
             } else {
+              checkBileCarrierThresholds(e);
               checkBossPhase2(e);
             }
           }
@@ -3032,6 +3241,29 @@ export function bootGame(): void {
           e.y += (dy / dist) * step;
         }
         reachedExit = Math.hypot(e.x - exitX, e.y - exitY) < 0.22;
+      }
+
+      if (!reachedExit && isEnemyBurrowed(e)) {
+        if (Math.random() < simDt * 12) {
+          spawnParticles(e.x, e.y, '#b45309', 1, 1.0);
+        }
+        if (checkDreadBurrowerExitSurface(e, enemyExitDist(e))) {
+          state.effects.push({
+            type: 'ring',
+            x: e.x,
+            y: e.y,
+            maxRadius: 2.3,
+            color: '#f97316',
+            life: 0.52,
+            maxLife: 0.52,
+            seismic: true,
+          });
+          spawnParticles(e.x, e.y, '#d97706', 24, 3.6);
+          triggerScreenShake(4.6, 0.3);
+          haptic('warning');
+          audio.sfxBurrow();
+          spawnFloatingText(e.x, e.y - 0.55, tr('float.surfaced'), '#fbbf24');
+        }
       }
 
       if (reachedExit) {
@@ -3113,6 +3345,7 @@ export function bootGame(): void {
       if ((t.recoil ?? 0) > 0) t.recoil = Math.max(0, (t.recoil ?? 0) - simDt * 5.5);
       if ((t.muzzleFlash ?? 0) > 0) t.muzzleFlash = Math.max(0, (t.muzzleFlash ?? 0) - simDt);
       if ((t.fireAnimTimer ?? 0) > 0) t.fireAnimTimer = Math.max(0, (t.fireAnimTimer ?? 0) - simDt);
+      if ((t.sporeSlowTimer ?? 0) > 0) t.sporeSlowTimer = Math.max(0, (t.sporeSlowTimer ?? 0) - simDt);
       if (t.cooldown > 0) t.cooldown -= simDt;
       if ((t.stunTimer ?? 0) > 0) {
         t.stunTimer = Math.max(0, (t.stunTimer ?? 0) - simDt);
@@ -3139,6 +3372,7 @@ export function bootGame(): void {
         const e = state.enemies[j];
         if (e.dead) continue;
         if (!canTargetEnemy(stats.targets, e.flying)) continue;
+        if (isEnemyBurrowed(e) && !canTowerTargetOrDamageBurrowed(t.type)) continue;
         const detectMul = t.type === 'seismic_thumper' ? padSplashMul : padRangeMul;
         const effRange =
           getEffectiveTowerRange(stats.range, stats.targets, dirMods, e.flying) * detectMul;
@@ -3190,7 +3424,8 @@ export function bootGame(): void {
               mut.towerRateMul *
               nodeMul *
               dirMods.fireRateMul *
-              overclockMul);
+              overclockMul *
+              getTowerSporeSlowMul(t));
         }
       }
     }
@@ -3298,6 +3533,7 @@ export function bootGame(): void {
         state.towers[i].muzzleFlash = 0;
         state.towers[i].recoil = 0;
         state.towers[i].stunTimer = 0;
+        state.towers[i].sporeSlowTimer = 0;
       }
       if (shouldOfferDirective(clearedWave, sec.id, totalWaves, state.directives)) {
         const isDaily = !isClassic && sec.id === DAILY_SECTOR_ID;
@@ -3578,6 +3814,7 @@ export function bootGame(): void {
       state.flashInvalid = null;
       for (let i = 0; i < state.towers.length; i++) {
         state.towers[i].stunTimer = 0;
+        state.towers[i].sporeSlowTimer = 0;
       }
       state.phase =
         state.enemies.length > 0 || state.spawnQueue.length > 0 ? 'WAVE_COMBAT' : 'BUILD_READY';

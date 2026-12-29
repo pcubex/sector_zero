@@ -49,6 +49,7 @@ import {
   BARRICADE_MAX_LATE,
   BARRICADE_PLACE_COOLDOWN_SEC,
   BARRICADE_TIERS,
+  ENEMY_BARRICADE_DPS,
   canEnemyBypassBarricade,
   findBlockingBarricadeForEnemy,
   getBarricadeAt,
@@ -119,29 +120,60 @@ import {
   getTowerSpriteFilename,
 } from './game/sprites.ts';
 import {
+  AEGIS_WALKER_DIRECT_DAMAGE_MUL,
   ARMORED_HUSK_ARMOR_PCT,
   ARMORED_HUSK_FLAT_BLOCK,
   ARMORED_HUSK_SHELL_RATIO,
   ARMORED_HUSK_STRIPPED_SPEED_MUL,
   BANDED_ELITE_SCHEDULE,
+  BILE_SPORE_DURATION_SEC,
+  BILE_SPORE_RADIUS,
+  BILE_SPORE_SLOW_PCT,
   BOSS_DEFS,
   BOSS_KINDS,
+  CHRONO_ALLY_HASTE_MUL,
+  CHRONO_ALLY_HASTE_SEC,
+  CHRONO_ALLY_RADIUS,
+  CHRONO_HEAL_RATIO,
+  CHRONO_REWIND_TILES,
+  DREAD_BURROWER_BURROW_HP_RATIO,
+  DREAD_BURROWER_EXIT_SURFACE_DIST,
+  DREAD_BURROWER_SURFACE_HP_RATIO,
   DROP_CARRIER_MAX_TROOPS,
   DROP_CARRIER_MIN_TROOPS,
+  DUAL_BOSS_SPAWN_INTERVAL_SEC,
+  MINI_BOSS_KINDS,
+  PHASE_STALKER_CYCLE_SEC,
+  PHASE_STALKER_DURATION_SEC,
+  PHASE_STALKER_ENERGY_DAMAGE_MUL,
   SHIELD_REGEN_DELAY_SEC,
   SHIELD_REGEN_RATE,
   SHIELD_WEAVER_SHIELD_RATIO,
   SPLITTER_CHILD_COUNT,
   THREAT_KINDS,
+  applyChronoAllyHaste,
   applyShieldedDamage,
+  canTowerTargetOrDamageBurrowed,
+  checkDreadBurrowerExitSurface,
+  evaluateBileCarrierSporeCloud,
   evaluateBossPhaseTransition,
+  getAegisWalkerDamageMod,
   getBossEnrageSpeedMul,
   getBossKindForLevel,
+  getBossWaveKinds,
+  getEnemyChronoHasteMul,
+  getMiniBossKindForWave,
+  getPhaseStalkerDamageMod,
   getProgressionBand,
+  getTowerSporeSlowMul,
   isBossKind,
+  isEnemyBurrowed,
+  isMiniBossKind,
   pickFirstUnseenThreat,
+  rewindChronoWeaver,
   stepBossPeriodicAbility,
   stepEnemyShield,
+  stepPhaseStalker,
 } from './game/enemies.ts';
 import {
   CLASSIC_HIGH_GROUND_RANGE_MUL,
@@ -5399,5 +5431,568 @@ test('Sprint 14 barricades: 3 tiers, DPS, thorns, bypass, limits, cooldown, save
   assert.notEqual(
     getRawTranslation('uk', 'classic.pad.lowGroundTitle'),
     getRawTranslation('en', 'classic.pad.lowGroundTitle')
+  );
+});
+
+// ==================================================================
+// Sprint 15 Tests: Mini-Bosses, 3 New Final Bosses, Dual-Boss Waves,
+// Barricades, SFX, Codex, Sprites, and 6-Locale Parity
+// ==================================================================
+function makeS15Enemy(overrides: Partial<Enemy> = {}): Enemy {
+  return {
+    id: 1,
+    kind: 'normal',
+    x: 4.5,
+    y: 6.5,
+    heading: 0,
+    hp: 1000,
+    maxHp: 1000,
+    speed: 1.0,
+    reward: 20,
+    lifeCost: 2,
+    radius: 0.35,
+    flying: false,
+    slowTimer: 0,
+    slowFactor: 0,
+    freezeTimer: 0,
+    burnTimer: 0,
+    burnDps: 0,
+    hitFlash: 0,
+    dead: false,
+    armor: 0,
+    armorPct: 0,
+    regen: 0,
+    heal: 0,
+    splits: 0,
+    splitHp: 0,
+    armorHp: 0,
+    maxArmorHp: 0,
+    shield: 0,
+    maxShield: 0,
+    shieldDelayTimer: 0,
+    shieldRegenDelay: 0,
+    shieldRegenRate: 0,
+    dropCount: 0,
+    dropHp: 0,
+    ...overrides,
+  };
+}
+
+function makeS15Tower(c: number, r: number, type: Tower['type'] = 'gatling', isTemp = false): Tower {
+  return {
+    c,
+    r,
+    type,
+    level: 1,
+    isTemp,
+    cooldown: 0,
+    totalDamage: 0,
+    kills: 0,
+  };
+}
+
+test('Sprint 15 phase_stalker: phase cycle (7s/2.5s), kinetic immunity, +50% energy damage, freeze interaction', () => {
+  const stalker = makeS15Enemy({
+    kind: 'phase_stalker',
+    phaseActive: false,
+    phaseTimer: PHASE_STALKER_CYCLE_SEC,
+  });
+
+  // Normal state: all weapons deal 1x damage
+  assert.deepEqual(getPhaseStalkerDamageMod(stalker, 'gatling'), { immune: false, damageMul: 1 });
+  assert.deepEqual(getPhaseStalkerDamageMod(stalker, 'tesla_coil'), { immune: false, damageMul: 1 });
+
+  // Freeze prevents entering phase
+  stalker.freezeTimer = 2.0;
+  const frozenStep = stepPhaseStalker(stalker, PHASE_STALKER_CYCLE_SEC + 1);
+  assert.equal(frozenStep.enteredPhase, false);
+  assert.equal(stalker.phaseActive, false);
+
+  // Thaw and enter phase after 7s
+  stalker.freezeTimer = 0;
+  const midStep = stepPhaseStalker(stalker, 6.5);
+  assert.equal(midStep.enteredPhase, false);
+  const enterStep = stepPhaseStalker(stalker, 0.6);
+  assert.equal(enterStep.enteredPhase, true);
+  assert.equal(stalker.phaseActive, true);
+  assert.equal(stalker.phaseTimer, PHASE_STALKER_DURATION_SEC);
+
+  // While phased: kinetics immune, energy +50%, others 1x
+  for (const kin of ['gatling', 'railgun', 'flak_storm', 'mortar', 'seismic_thumper', 'sam'] as const) {
+    assert.deepEqual(getPhaseStalkerDamageMod(stalker, kin), { immune: true, damageMul: 0 });
+  }
+  for (const en of ['tesla_coil', 'ion_beam', 'laser', 'plasma', 'orbital_strike'] as const) {
+    assert.deepEqual(getPhaseStalkerDamageMod(stalker, en), {
+      immune: false,
+      damageMul: PHASE_STALKER_ENERGY_DAMAGE_MUL,
+    });
+  }
+  assert.deepEqual(getPhaseStalkerDamageMod(stalker, 'cryo'), { immune: false, damageMul: 1 });
+
+  // Even if frozen while phased, active phase timer still counts down and exits
+  stalker.freezeTimer = 3.0;
+  const exitStep = stepPhaseStalker(stalker, PHASE_STALKER_DURATION_SEC + 0.1);
+  assert.equal(exitStep.exitedPhase, true);
+  assert.equal(stalker.phaseActive, false);
+  assert.equal(stalker.phaseTimer, PHASE_STALKER_CYCLE_SEC);
+});
+
+test('Sprint 15 bile_carrier: spore cloud at 75%/50%/25% HP without double trigger and -25% tower fire rate debuff', () => {
+  const carrier = makeS15Enemy({
+    kind: 'bile_carrier',
+    x: 5.0,
+    y: 5.0,
+    hp: 1000,
+    maxHp: 1000,
+    sporeThresholdsTriggered: 0,
+  });
+  const nearTw = makeS15Tower(5, 4); // dist = 0.5 <= 2.4
+  const edgeTw = makeS15Tower(7, 4); // center (7.5,4.5) dist ~ 2.55 > 2.4
+  const tempTw = makeS15Tower(5, 5, 'gatling', true);
+  const towers = [nearTw, edgeTw, tempTw];
+
+  // Above 75% HP -> no trigger
+  carrier.hp = 760;
+  assert.equal(evaluateBileCarrierSporeCloud(carrier, towers), null);
+
+  // At 75% HP -> triggers once
+  carrier.hp = 750;
+  const r1 = evaluateBileCarrierSporeCloud(carrier, towers)!;
+  assert.equal(r1.triggeredCount, 1);
+  assert.equal(r1.radius, BILE_SPORE_RADIUS);
+  assert.equal(r1.affectedTowers.length, 1);
+  assert.equal(nearTw.sporeSlowTimer, BILE_SPORE_DURATION_SEC);
+  assert.equal(edgeTw.sporeSlowTimer, undefined);
+  assert.equal(tempTw.sporeSlowTimer, undefined);
+  assert.equal(getTowerSporeSlowMul(nearTw), 1 - BILE_SPORE_SLOW_PCT);
+  assert.equal(getTowerSporeSlowMul(edgeTw), 1);
+
+  // Same 75% band -> never double triggers
+  carrier.hp = 700;
+  assert.equal(evaluateBileCarrierSporeCloud(carrier, towers), null);
+
+  // At 50% HP -> triggers second time
+  carrier.hp = 500;
+  nearTw.sporeSlowTimer = 0.5;
+  const r2 = evaluateBileCarrierSporeCloud(carrier, towers)!;
+  assert.equal(r2.triggeredCount, 1);
+  assert.equal(nearTw.sporeSlowTimer, BILE_SPORE_DURATION_SEC);
+  assert.equal(evaluateBileCarrierSporeCloud(carrier, towers), null);
+
+  // At 25% HP -> triggers third time
+  carrier.hp = 240;
+  const r3 = evaluateBileCarrierSporeCloud(carrier, towers)!;
+  assert.equal(r3.triggeredCount, 1);
+  assert.equal(carrier.sporeThresholdsTriggered, 3);
+  assert.equal(evaluateBileCarrierSporeCloud(carrier, towers), null);
+});
+
+test('Sprint 15 aegis_walker: -40% direct single-target hits vs 100% splash/acid/burn/chain bypass', () => {
+  const walker = makeS15Enemy({ kind: 'aegis_walker' });
+
+  for (const direct of ['gatling', 'railgun', 'plasma', 'laser', 'sam', 'cryo', 'frost_shard', 'ion_beam'] as const) {
+    assert.deepEqual(getAegisWalkerDamageMod(walker, direct, false), {
+      blocked: true,
+      damageMul: AEGIS_WALKER_DIRECT_DAMAGE_MUL,
+    });
+  }
+  for (const bypass of [
+    'mortar',
+    'thermite_mortar',
+    'napalm_siege',
+    'seismic_thumper',
+    'acid_mist',
+    'gravity_well',
+    'orbital_strike',
+    'tesla_coil',
+  ] as const) {
+    assert.deepEqual(getAegisWalkerDamageMod(walker, bypass, false), {
+      blocked: false,
+      damageMul: 1,
+    });
+  }
+  // Splash flag bypasses even if towerType were direct
+  assert.deepEqual(getAegisWalkerDamageMod(walker, 'sam', true), { blocked: false, damageMul: 1 });
+  // Non-aegis enemies are unaffected
+  assert.deepEqual(getAegisWalkerDamageMod(makeS15Enemy({ kind: 'normal' }), 'gatling', false), {
+    blocked: false,
+    damageMul: 1,
+  });
+});
+
+test('Sprint 15 boss_dread_burrower: burrow at 70% HP, AoE-only targeting/damage, surface at 40% HP & near exit, barricade bypass while burrowed', () => {
+  const boss = makeS15Enemy({
+    kind: 'boss_dread_burrower',
+    hp: 1000,
+    maxHp: 1000,
+    speed: 1.0,
+    burrowed: false,
+  });
+
+  // Above 70% HP: surface, blocked by barricades
+  boss.hp = Math.round(boss.maxHp * (DREAD_BURROWER_BURROW_HP_RATIO + 0.05));
+  assert.equal(evaluateBossPhaseTransition(boss, []), null);
+  assert.equal(isEnemyBurrowed(boss), false);
+  assert.equal(canEnemyBypassBarricade(boss), false);
+
+  // At 70% HP: burrows underground
+  boss.hp = Math.round(boss.maxHp * DREAD_BURROWER_BURROW_HP_RATIO);
+  const burrowAct = evaluateBossPhaseTransition(boss, [])!;
+  assert.equal(burrowAct.burrowedChanged, 'burrow');
+  assert.equal(isEnemyBurrowed(boss), true);
+  assert.equal(canEnemyBypassBarricade(boss), true);
+
+  // Barricade helper bypasses only while burrowed
+  const c1 = getClassicMapConfig(1);
+  const roadTile = c1.paths[0][3];
+  const bar: ClassicBarricade = { c: roadTile.c, r: roadTile.r, tier: 'steel', hp: 200, maxHp: 200 };
+  const pos = { x: roadTile.c + 0.5, y: roadTile.r + 0.5, pathIndex: 0, waypointIndex: 4 };
+  assert.equal(findBlockingBarricadeForEnemy({ ...pos, kind: 'boss_dread_burrower', flying: false, burrowed: true }, c1, [bar]), null);
+  assert.equal(findBlockingBarricadeForEnemy({ ...pos, kind: 'boss_dread_burrower', flying: false, burrowed: false }, c1, [bar]), bar);
+
+  // Underground targeting/damage allow-list
+  for (const aoe of ['mortar', 'thermite_mortar', 'napalm_siege', 'acid_mist', 'orbital_strike', 'seismic_thumper', 'gravity_well'] as const) {
+    assert.equal(canTowerTargetOrDamageBurrowed(aoe), true, `${aoe} must hit burrowed boss`);
+  }
+  for (const single of ['gatling', 'railgun', 'plasma', 'laser', 'cryo', 'frost_shard', 'ion_beam', 'tesla_coil', 'sam'] as const) {
+    assert.equal(canTowerTargetOrDamageBurrowed(single), false, `${single} must NOT hit burrowed boss`);
+  }
+
+  // At 40% HP: surfaces with speed boost
+  boss.hp = Math.round(boss.maxHp * DREAD_BURROWER_SURFACE_HP_RATIO);
+  const surfaceAct = evaluateBossPhaseTransition(boss, [])!;
+  assert.equal(surfaceAct.burrowedChanged, 'surface');
+  assert.equal(isEnemyBurrowed(boss), false);
+  assert.equal(canEnemyBypassBarricade(boss), false);
+  assert.ok(boss.speed > 1.0);
+
+  // Exit proximity forced surface check
+  const boss2 = makeS15Enemy({ kind: 'boss_dread_burrower', hp: 600, maxHp: 1000, speed: 1.0, burrowed: true });
+  assert.equal(checkDreadBurrowerExitSurface(boss2, DREAD_BURROWER_EXIT_SURFACE_DIST + 0.5), false);
+  assert.equal(isEnemyBurrowed(boss2), true);
+  assert.equal(checkDreadBurrowerExitSurface(boss2, DREAD_BURROWER_EXIT_SURFACE_DIST), true);
+  assert.equal(isEnemyBurrowed(boss2), false);
+  assert.equal(boss2.burrowSurfaced, true);
+});
+
+test('Sprint 15 boss_sky_dreadnought: flying flag, periodic & phase 2 drops, barricade ignore', () => {
+  assert.equal(ENEMY_BASE_STATS.boss_sky_dreadnought.flying, true);
+  assert.equal(getEnemyBarricadeDps('boss_sky_dreadnought'), 0);
+  assert.equal(canEnemyBypassBarricade({ kind: 'boss_sky_dreadnought', flying: true }), true);
+
+  const sky = makeS15Enemy({
+    kind: 'boss_sky_dreadnought',
+    flying: true,
+    hp: 1000,
+    maxHp: 1000,
+    bossAbilityTimer: 0.2,
+  });
+
+  // Periodic drop pod action
+  const per = stepBossPeriodicAbility(sky, 0.3, [])!;
+  assert.equal(per.dropTroopers, BOSS_DEFS.boss_sky_dreadnought.periodicSpawnCount);
+  assert.equal(per.spawnSwarmlings, 0);
+
+  // Phase 2 at 50% HP launches drones + drops troopers
+  sky.hp = 500;
+  const p2 = evaluateBossPhaseTransition(sky, [])!;
+  assert.equal(p2.triggered, true);
+  assert.equal(p2.stage, 2);
+  assert.equal(p2.spawnAirDrones, BOSS_DEFS.boss_sky_dreadnought.phase2AirDrones);
+  assert.equal(p2.dropTroopers, BOSS_DEFS.boss_sky_dreadnought.phase2DropTroopers);
+});
+
+test('Sprint 15 boss_chrono_weaver: rewind at 60%/30% HP, bounds safety, +10% heal, debuff cleanse, +30% ally haste', () => {
+  const chrono = makeS15Enemy({
+    kind: 'boss_chrono_weaver',
+    hp: 1000,
+    maxHp: 1000,
+    slowTimer: 3,
+    slowFactor: 0.4,
+    freezeTimer: 1.5,
+    burnTimer: 4,
+    burnDps: 20,
+    acidTimer: 3,
+    gravityTimer: 2,
+  });
+
+  // Above 60% -> no rewind
+  chrono.hp = 650;
+  assert.equal(evaluateBossPhaseTransition(chrono, []), null);
+
+  // 60% HP -> first rewind, +10% heal, full debuff cleanse
+  chrono.hp = 600;
+  const p2 = evaluateBossPhaseTransition(chrono, [])!;
+  assert.equal(p2.chronoRewind, true);
+  assert.equal(p2.stage, 2);
+  assert.equal(p2.chronoHealed, Math.round(1000 * CHRONO_HEAL_RATIO));
+  assert.equal(chrono.hp, 700);
+  assert.equal(chrono.chronoRewindCount, 1);
+  assert.equal(chrono.slowTimer, 0);
+  assert.equal(chrono.slowFactor, 0);
+  assert.equal(chrono.freezeTimer, 0);
+  assert.equal(chrono.burnTimer, 0);
+  assert.equal(chrono.burnDps, 0);
+  assert.equal(chrono.acidTimer, 0);
+  assert.equal(chrono.gravityTimer, 0);
+
+  // Same band doesn't re-trigger
+  assert.equal(evaluateBossPhaseTransition(chrono, []), null);
+
+  // 30% HP -> second rewind
+  chrono.hp = 300;
+  chrono.burnTimer = 2;
+  const p3 = evaluateBossPhaseTransition(chrono, [])!;
+  assert.equal(p3.chronoRewind, true);
+  assert.equal(p3.stage, 3);
+  assert.equal(chrono.hp, 400);
+  assert.equal(chrono.chronoRewindCount, 2);
+  assert.equal(chrono.burnTimer, 0);
+  assert.equal(getBossEnrageSpeedMul(chrono), BOSS_DEFS.boss_chrono_weaver.phase3SurgeMul);
+
+  // Classic rewind moves safely backward and clamps at path[0]
+  const c1 = getClassicMapConfig(1);
+  const midWp = Math.min(c1.paths[0].length - 1, 8);
+  chrono.pathIndex = 0;
+  chrono.waypointIndex = midWp;
+  chrono.x = c1.paths[0][midWp].c + 0.5;
+  chrono.y = c1.paths[0][midWp].r + 0.5;
+  const rwClassic = rewindChronoWeaver(chrono, { mode: 'classic', classicMap: c1 }, CHRONO_REWIND_TILES);
+  assert.ok(rwClassic.movedDist >= 2.0 && rwClassic.movedDist <= CHRONO_REWIND_TILES + 0.2);
+  assert.ok((chrono.waypointIndex ?? 0) >= 0 && (chrono.waypointIndex ?? 0) < c1.paths[0].length);
+
+  // Classic near-spawn clamp never goes out of bounds
+  chrono.waypointIndex = 1;
+  chrono.x = c1.paths[0][0].c + 0.5;
+  chrono.y = c1.paths[0][0].r + 0.5;
+  rewindChronoWeaver(chrono, { mode: 'classic', classicMap: c1 }, 10);
+  assert.equal(chrono.x, Math.max(0.5, Math.min(COLS - 0.5, c1.paths[0][0].c + 0.5)));
+  assert.equal(chrono.y, Math.max(0.5, Math.min(ROWS - 0.5, c1.paths[0][0].r + 0.5)));
+
+  // Maze rewind along explicit path and distField fallback stays in bounds
+  const mazeGrid = createGridForSector(1);
+  const df = computeDistanceField(mazeGrid);
+  const mazePath = reconstructPath(df, SPAWN.c, SPAWN.r)!;
+  chrono.x = mazePath[6].c + 0.5;
+  chrono.y = mazePath[6].r + 0.5;
+  const rwMaze = rewindChronoWeaver(chrono, { mode: 'maze', distField: df, currentPath: mazePath }, CHRONO_REWIND_TILES);
+  assert.ok(rwMaze.movedDist >= 2.0);
+  assert.ok(chrono.x >= 0.5 && chrono.x <= COLS - 0.5);
+  assert.ok(chrono.y >= 0.5 && chrono.y <= ROWS - 0.5);
+
+  // Maze near-spawn clamp + ally haste within 2.5 tiles
+  chrono.x = 5.5;
+  chrono.y = 5.5;
+  const nearAlly = makeS15Enemy({ id: 2, kind: 'tank', x: 5.5 + 2.0, y: 5.5 });
+  const farAlly = makeS15Enemy({ id: 3, kind: 'tank', x: 5.5 + CHRONO_ALLY_RADIUS + 1.0, y: 5.5 });
+  const hastened = applyChronoAllyHaste(chrono, [chrono, nearAlly, farAlly]);
+  assert.deepEqual(hastened, [nearAlly]);
+  assert.equal(nearAlly.chronoHasteTimer, CHRONO_ALLY_HASTE_SEC);
+  assert.equal(getEnemyChronoHasteMul(nearAlly), CHRONO_ALLY_HASTE_MUL);
+  assert.equal(getEnemyChronoHasteMul(farAlly), 1);
+});
+
+test('Sprint 15 dual-boss insane waves, mini-boss scheduling, ENEMY_BARRICADE_DPS, SFX, Codex, sprites, and 6-locale parity', () => {
+  // 1. Insane dual-boss distinct pairs with stagger interval in both Maze & Classic
+  assert.deepEqual(
+    getBossWaveKinds(1, 20, 'insane', 'maze', false),
+    ['boss_titan', 'boss_emp']
+  );
+  assert.deepEqual(
+    getBossWaveKinds(12, 25, 'insane', 'maze', false),
+    ['boss_dread_burrower', 'boss_sky_dreadnought']
+  );
+  assert.deepEqual(
+    getBossWaveKinds(15, 28, 'insane', 'maze', true),
+    ['boss_chrono_weaver', 'boss_matriarch']
+  );
+
+  // Verify Classic C11/C12/C13 bosses and dual-boss queue stagger
+  assert.equal(getBossKindForLevel(5, 28, 'classic'), 'boss_dread_burrower');
+  assert.equal(getBossKindForLevel(14, 28, 'classic'), 'boss_sky_dreadnought');
+  assert.equal(getBossKindForLevel(9, 29, 'classic'), 'boss_chrono_weaver');
+
+  const insaneS12Final = getEffectiveTotalWaves(SECTORS[11], 'insane');
+  const dualQueue = buildWaveQueue(insaneS12Final, 12, 'insane', 'maze');
+  const bossesInQueue = dualQueue.filter((e) => isBossKind(e.kind));
+  assert.equal(bossesInQueue.length, 2);
+  assert.notEqual(bossesInQueue[0].kind, bossesInQueue[1].kind);
+  assert.equal(bossesInQueue[0].interval, DUAL_BOSS_SPAWN_INTERVAL_SEC);
+
+  // Classic C12 insane preview flags air & doubleBoss
+  const c12 = getClassicMapConfig(14);
+  const c12Preview = getNextWavePreview({
+    wave: getEffectiveTotalWaves(c12, 'insane'),
+    sectorId: 1,
+    classicSectorId: 14,
+    phase: 'BUILD_READY',
+    mode: 'classic',
+    difficulty: 'insane',
+  })!;
+  assert.equal(c12Preview.isBoss, true);
+  assert.equal(c12Preview.doubleBoss, true);
+  assert.equal(c12Preview.hasAir, true);
+  assert.deepEqual(c12Preview.bossKinds, ['boss_sky_dreadnought', 'boss_dread_burrower']);
+
+  // 2. Endless rotates all 7 bosses every 5 waves
+  assert.deepEqual(
+    [5, 10, 15, 20, 25, 30, 35].map((w) => getBossKindForLevel(0, w, 'maze')),
+    BOSS_KINDS
+  );
+
+  // 3. Mini-boss scheduling: absent in normal campaign, present in hard (+5), insane (+10), and endless
+  const s1Base = SECTORS[0].totalWaves;
+  for (let w = 1; w <= s1Base; w++) {
+    assert.equal(getMiniBossKindForWave(w, 1, s1Base, 'normal', 'maze'), null);
+  }
+  assert.ok(getMiniBossKindForWave(s1Base + 1, 1, s1Base, 'hard', 'maze'));
+  assert.ok(getMiniBossKindForWave(s1Base + 3, 1, s1Base, 'hard', 'maze'));
+  const insaneKinds = new Set<string>();
+  for (let w = 1; w < getEffectiveTotalWaves(SECTORS[0], 'insane'); w++) {
+    const mb = getMiniBossKindForWave(w, 1, s1Base, 'insane', 'maze');
+    if (mb) insaneKinds.add(mb.kind);
+  }
+  for (const k of MINI_BOSS_KINDS) {
+    assert.ok(insaneKinds.has(k), `Insane run must include mini-boss ${k}`);
+  }
+  assert.ok(getMiniBossKindForWave(8, 0, Infinity, 'normal', 'maze'));
+  assert.ok(buildWaveQueue(8, 0, 'normal', 'maze').some((e) => isMiniBossKind(e.kind)));
+
+  // 4. ENEMY_BARRICADE_DPS covers all 6 new kinds with expected ranges
+  for (const mb of MINI_BOSS_KINDS) {
+    assert.ok(ENEMY_BARRICADE_DPS[mb] >= 55 && ENEMY_BARRICADE_DPS[mb] <= 75, `${mb} DPS out of 55-75`);
+  }
+  assert.ok(ENEMY_BARRICADE_DPS.boss_dread_burrower >= 125 && ENEMY_BARRICADE_DPS.boss_dread_burrower <= 145);
+  assert.ok(ENEMY_BARRICADE_DPS.boss_chrono_weaver >= 125 && ENEMY_BARRICADE_DPS.boss_chrono_weaver <= 145);
+  assert.equal(ENEMY_BARRICADE_DPS.boss_sky_dreadnought, 0);
+
+  // 5. Sprint 15 SFX headless safety + mock AudioContext emit & cooldown
+  const prevWin = (globalThis as { window?: unknown }).window;
+  try {
+    delete (globalThis as { window?: unknown }).window;
+    const headless = createAudioController();
+    headless.unlock();
+    headless.sfxPhaseShift();
+    headless.sfxBileCloud();
+    headless.sfxBurrow();
+    headless.sfxChronoRewind();
+  } finally {
+    (globalThis as { window?: unknown }).window = prevWin;
+  }
+
+  let oscFired = 0;
+  let noiseFired = 0;
+  let fakeMs = 10000;
+  const param = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} });
+  class MockCtx15 {
+    currentTime = 0;
+    sampleRate = 44100;
+    state: AudioContextState = 'running';
+    destination = {};
+    createGain() { return { gain: param(), connect() {} }; }
+    createOscillator() {
+      oscFired += 1;
+      return { type: 'sine', frequency: param(), onended: null, connect() {}, start() {}, stop() {} };
+    }
+    createBuffer(_ch: number, len: number) {
+      const buf = new Float32Array(len);
+      return { getChannelData: () => buf };
+    }
+    createBufferSource() {
+      noiseFired += 1;
+      return { buffer: null, onended: null, connect() {}, start() {}, stop() {} };
+    }
+    createBiquadFilter() { return { type: 'lowpass', frequency: param(), Q: param(), connect() {} }; }
+    suspend() { return Promise.resolve(); }
+    resume() { return Promise.resolve(); }
+  }
+  const prevPerf = Object.getOwnPropertyDescriptor(globalThis, 'performance');
+  try {
+    (globalThis as { window?: unknown }).window = { AudioContext: MockCtx15 };
+    Object.defineProperty(globalThis, 'performance', { configurable: true, value: { now: () => fakeMs } });
+    const audio = createAudioController();
+    audio.unlock();
+    audio.sfxPhaseShift();
+    const afterShift = oscFired;
+    assert.ok(afterShift > 0 && noiseFired > 0);
+    // Cooldown throttles repeat call
+    fakeMs += SFX_COOLDOWNS_MS.phaseShift - 10;
+    audio.sfxPhaseShift();
+    assert.equal(oscFired, afterShift);
+    fakeMs += 500;
+    audio.sfxBileCloud();
+    audio.sfxBurrow();
+    audio.sfxChronoRewind();
+    assert.equal(oscFired, afterShift + 7);
+    assert.equal(noiseFired, 4);
+  } finally {
+    (globalThis as { window?: unknown }).window = prevWin;
+    if (prevPerf) Object.defineProperty(globalThis, 'performance', prevPerf);
+  }
+
+  // 6. Codex entries & all 6 new .webp sprites exist on disk
+  const imgDir = join(process.cwd(), 'public', 'assets', 'images');
+  const codexEnemies = buildCodexEnemyEntries();
+  const codexBosses = buildCodexBossEntries();
+  for (const mb of MINI_BOSS_KINDS) {
+    const entry = codexEnemies.find((e) => e.kind === mb);
+    assert.ok(entry && entry.isMiniBoss, `Codex must include mini-boss ${mb}`);
+    assert.ok(existsSync(join(imgDir, getEnemySpriteFilename(mb))), `Missing sprite for ${mb}`);
+  }
+  assert.equal(codexBosses.length, 7);
+  for (const bk of ['boss_dread_burrower', 'boss_sky_dreadnought', 'boss_chrono_weaver'] as const) {
+    const entry = codexBosses.find((b) => b.kind === bk);
+    assert.ok(entry, `Codex must include boss ${bk}`);
+    assert.ok(existsSync(join(imgDir, getEnemySpriteFilename(bk))), `Missing sprite for ${bk}`);
+  }
+  assert.equal(codexBosses.find((b) => b.kind === 'boss_sky_dreadnought')?.flying, true);
+
+  // 7. 6-locale parity for all 31 new Sprint 15 keys
+  const sprint15Keys = [
+    'enemy.phase_stalker.name',
+    'enemy.phase_stalker.desc',
+    'enemy.bile_carrier.name',
+    'enemy.bile_carrier.desc',
+    'enemy.aegis_walker.name',
+    'enemy.aegis_walker.desc',
+    'enemy.boss_dread_burrower.name',
+    'enemy.boss_dread_burrower.desc',
+    'enemy.boss_sky_dreadnought.name',
+    'enemy.boss_sky_dreadnought.desc',
+    'enemy.boss_chrono_weaver.name',
+    'enemy.boss_chrono_weaver.desc',
+    'float.phase',
+    'float.immune',
+    'float.sporeCloud',
+    'float.sporeSlow',
+    'float.burrowed',
+    'float.surfaced',
+    'float.chronoRewind',
+    'float.chronoHaste',
+    'codex.miniboss.badge',
+    'codex.xeno.phaseShift',
+    'codex.xeno.sporeCloud',
+    'codex.xeno.frontalShield',
+    'codex.boss.dreadBurrow',
+    'codex.boss.dreadSurface',
+    'codex.boss.skyPeriodic',
+    'codex.boss.skyP2',
+    'codex.boss.chronoRewind',
+    'codex.boss.chronoHaste',
+    'codex.boss.insaneDualNote',
+  ] as const;
+  for (const lang of LANGS) {
+    for (const key of sprint15Keys) {
+      const val = getRawTranslation(lang, key);
+      assert.ok(typeof val === 'string' && val.trim().length > 0, `${lang}:${key} must be non-empty`);
+    }
+  }
+  assert.notEqual(
+    getRawTranslation('uk', 'enemy.boss_dread_burrower.name'),
+    getRawTranslation('en', 'enemy.boss_dread_burrower.name')
+  );
+  assert.notEqual(
+    getRawTranslation('uk', 'enemy.phase_stalker.name'),
+    getRawTranslation('en', 'enemy.phase_stalker.name')
   );
 });

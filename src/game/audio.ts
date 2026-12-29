@@ -75,6 +75,10 @@ export const SFX_COOLDOWNS_MS: Readonly<Record<string, number>> = {
   dropPod: 120,
   debrisClear: 100,
   bossPhase2: 120,
+  phaseShift: 120,
+  bileCloud: 140,
+  burrow: 160,
+  chronoRewind: 180,
 };
 
 function getNowMs(): number {
@@ -595,6 +599,39 @@ export function createAudioController() {
       playTone(480, 0.18, 'square', 0.045, 140, 0.09);
       playTone(98, 0.32, 'sawtooth', 0.06, 48, 0.21);
       playNoise(0.26, 0.035, 'lowpass', 520, 140, 0.9, 0.02);
+    },
+    sfxPhaseShift(): void {
+      if (audioState.sfxMuted || audioState.adMuted) return;
+      if (!allowEvent('phaseShift')) return;
+      const j = jitterPitch(0.06);
+      playTone(520 * j, 0.16, 'sine', 0.045, 1280 * j);
+      playTone(980 * j, 0.18, 'triangle', 0.03, 360 * j, 0.04);
+      playNoise(0.18, 0.028, 'bandpass', 2200 * j, 3400 * j, 2.4);
+    },
+    sfxBileCloud(): void {
+      if (audioState.sfxMuted || audioState.adMuted) return;
+      if (!allowEvent('bileCloud')) return;
+      const j = jitterPitch(0.065);
+      playTone(185 * j, 0.16, 'sawtooth', 0.032, 92 * j);
+      playTone(260 * j, 0.11, 'sine', 0.026, 140 * j, 0.05);
+      playNoise(0.26, 0.036, 'bandpass', 900 * j, 420 * j, 1.3);
+    },
+    sfxBurrow(): void {
+      if (audioState.sfxMuted || audioState.adMuted) return;
+      if (!allowEvent('burrow')) return;
+      const j = jitterPitch(0.055);
+      playTone(112 * j, 0.32, 'sine', 0.065, 36 * j);
+      playTone(160 * j, 0.22, 'sawtooth', 0.032, 54 * j, 0.03);
+      playNoise(0.32, 0.05, 'lowpass', 480 * j, 110 * j, 0.85);
+    },
+    sfxChronoRewind(): void {
+      if (audioState.sfxMuted || audioState.adMuted) return;
+      if (!allowEvent('chronoRewind')) return;
+      const j = jitterPitch(0.05);
+      playTone(280 * j, 0.18, 'triangle', 0.042, 840 * j);
+      playTone(440 * j, 0.22, 'sine', 0.036, 1174 * j, 0.06);
+      playTone(660 * j, 0.2, 'sine', 0.03, 990 * j, 0.14);
+      playNoise(0.18, 0.022, 'highpass', 1900 * j, 3200 * j, 2.0, 0.04);
     },
     sfxArmorBreak(): void {
       if (audioState.sfxMuted || audioState.adMuted) return;

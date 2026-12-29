@@ -1145,6 +1145,100 @@ function drawSynergyStatusOverlays(
   }
 }
 
+function drawSprint15EnemyOverlays(
+  ctx: CanvasRenderingContext2D,
+  e: Enemy,
+  ex: number,
+  ey: number,
+  er: number,
+  animTime: number
+): void {
+  if (e.kind === 'aegis_walker') {
+    const arcR = er * 1.18;
+    const pulse = 0.72 + 0.28 * Math.sin(animTime * 6 + e.id);
+    ctx.save();
+    ctx.translate(ex, ey);
+    ctx.rotate(e.heading);
+    ctx.strokeStyle = `rgba(125, 211, 252, ${pulse.toFixed(2)})`;
+    ctx.lineWidth = Math.max(2.6, er * 0.2);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, 0, arcR, -0.88, 0.88);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.9)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, arcR + 1.5, -0.78, 0.78);
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (e.kind === 'boss_chrono_weaver') {
+    ctx.save();
+    ctx.translate(ex, ey);
+    ctx.rotate(animTime * 1.4 + e.id);
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.65)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    ctx.arc(0, 0, er * 1.28, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.rotate(-animTime * 3.1);
+    ctx.strokeStyle = 'rgba(168, 85, 247, 0.72)';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([4, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, er * 1.08, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+  if (e.kind === 'boss_sky_dreadnought') {
+    const bayPulse = 0.45 + 0.4 * Math.sin(animTime * 5 + e.id);
+    ctx.save();
+    ctx.translate(ex, ey);
+    ctx.rotate(e.heading);
+    ctx.strokeStyle = `rgba(56, 189, 248, ${bayPulse.toFixed(2)})`;
+    ctx.lineWidth = 1.5;
+    for (const sgn of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(-er * 0.12, sgn * er * 0.62, er * 0.22, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  if ((e.chronoHasteTimer ?? 0) > 0) {
+    const hPulse = 0.45 + 0.4 * Math.sin(animTime * 11 + e.id);
+    ctx.save();
+    ctx.strokeStyle = `rgba(250, 204, 21, ${hPulse.toFixed(2)})`;
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([5, 3]);
+    ctx.beginPath();
+    ctx.arc(ex, ey, er + 3.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+  if (e.kind === 'phase_stalker' && e.phaseActive) {
+    const gPulse = 0.6 + 0.4 * Math.sin(animTime * 22);
+    ctx.save();
+    ctx.strokeStyle = `rgba(34, 211, 238, ${gPulse.toFixed(2)})`;
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.arc(ex, ey, er + 3, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = `700 ${Math.max(8, Math.round(er * 0.56))}px monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = '#0f172a';
+    ctx.fillText('PHASE', ex + 1, ey - er - 9);
+    ctx.fillStyle = '#67e8f9';
+    ctx.fillText('PHASE', ex, ey - er - 10);
+    ctx.restore();
+  }
+}
+
 function drawXenosEnemy(
   ctx: CanvasRenderingContext2D,
   e: Enemy,
@@ -1153,23 +1247,78 @@ function drawXenosEnemy(
 ): void {
   const isAir = !!e.flying;
   const isBoss = isBossKind(e.kind);
-  const isCarrier = e.kind === 'drop_carrier';
-  const hoverBob = isAir ? Math.sin(animTime * (isCarrier ? 4.5 : 7) + e.id) * cell * (isCarrier ? 0.05 : 0.07) : 0;
-  const ex = e.x * cell;
+  const isHeavyAir = e.kind === 'drop_carrier' || e.kind === 'boss_sky_dreadnought';
+  const isPhased = e.kind === 'phase_stalker' && Boolean(e.phaseActive);
+  const hoverBob = isAir ? Math.sin(animTime * (isHeavyAir ? 4.5 : 7) + e.id) * cell * (isHeavyAir ? 0.05 : 0.07) : 0;
+  const glitchDx = isPhased ? Math.sin(animTime * 48 + e.id) * 2.2 : 0;
+  const ex = e.x * cell + glitchDx;
   const ey = e.y * cell + hoverBob;
   const er = e.radius * cell;
   const pulse = 1 + Math.sin(animTime * 8 + e.id) * 0.07;
   const legSwing = Math.sin(animTime * 16 + e.id) * 0.3;
 
-  // Contact / elevated shadow (deeper & offset under Drop Carrier to separate air/ground)
+  // Subterranean burrowed Dread Burrower: moving soil fissure, dirt mound & AoE pulse
+  if (e.kind === 'boss_dread_burrower' && e.burrowed) {
+    const tremor = Math.sin(animTime * 24 + e.id) * 1.4;
+    ctx.save();
+    ctx.translate(ex + tremor, ey);
+    ctx.rotate(e.heading);
+    // Trailing cracked soil wake behind the boss
+    ctx.strokeStyle = 'rgba(217, 119, 6, 0.45)';
+    ctx.lineWidth = 2.2;
+    for (let k = 1; k <= 3; k++) {
+      const tx = -er * (0.45 + k * 0.55);
+      const rMound = er * (0.58 - k * 0.11);
+      ctx.fillStyle = `rgba(69, 26, 3, ${(0.55 - k * 0.12).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.ellipse(tx, Math.sin(animTime * 14 + k * 2) * 2, rMound, rMound * 0.72, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    // Primary rumbling mound
+    ctx.fillStyle = 'rgba(41, 22, 12, 0.88)';
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, er * 0.92, er * 0.68, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Glowing ground fracture lines
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-er * 0.65, -er * 0.18);
+    ctx.lineTo(-er * 0.15, er * 0.08);
+    ctx.lineTo(er * 0.45, -er * 0.14);
+    ctx.moveTo(-er * 0.4, er * 0.28);
+    ctx.lineTo(er * 0.15, -er * 0.04);
+    ctx.lineTo(er * 0.62, er * 0.2);
+    ctx.stroke();
+    ctx.restore();
+    // AoE-targetable dashed indicator ring
+    const pRing = 0.45 + 0.4 * Math.sin(animTime * 9);
+    ctx.save();
+    ctx.strokeStyle = `rgba(251, 146, 60, ${pRing.toFixed(2)})`;
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.arc(ex, ey, er * 1.15, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+    drawEnemyOverheadBars(ctx, e, ex, ey, er);
+    return;
+  }
+
+  // Contact / elevated shadow (deeper & offset under heavy flyers to separate air/ground)
   ctx.save();
-  ctx.fillStyle = isCarrier ? 'rgba(0,0,0,0.42)' : isAir ? 'rgba(0,0,0,0.28)' : 'rgba(0,0,0,0.44)';
+  ctx.fillStyle = isHeavyAir ? 'rgba(0,0,0,0.44)' : isAir ? 'rgba(0,0,0,0.28)' : 'rgba(0,0,0,0.44)';
   ctx.beginPath();
   ctx.ellipse(
-    ex + (isCarrier ? cell * 0.24 : isAir ? cell * 0.18 : 1.5),
-    e.y * cell + (isCarrier ? cell * 0.34 : isAir ? cell * 0.24 : 2.5),
-    er * (isCarrier ? 0.95 : isAir ? 0.85 : 1.05),
-    er * (isCarrier ? 0.64 : isAir ? 0.56 : 0.72),
+    ex + (isHeavyAir ? cell * 0.26 : isAir ? cell * 0.18 : 1.5),
+    e.y * cell + (isHeavyAir ? cell * 0.36 : isAir ? cell * 0.24 : 2.5),
+    er * (isHeavyAir ? 1.02 : isAir ? 0.85 : 1.05),
+    er * (isHeavyAir ? 0.66 : isAir ? 0.56 : 0.72),
     e.heading,
     0,
     Math.PI * 2
@@ -1197,6 +1346,9 @@ function drawXenosEnemy(
     const frameIdx = e.freezeTimer > 0 ? 0 : Math.floor((animTime * 14 * speedMul + e.id * 3)) % sp.frames;
     const sz = Math.max(cell * 0.92, er * (isBoss ? 4.0 : 3.85));
     ctx.save();
+    if (isPhased) {
+      ctx.globalAlpha = 0.45 + 0.13 * Math.sin(animTime * 20);
+    }
     ctx.translate(ex, ey);
     ctx.rotate(e.heading);
     ctx.drawImage(sp.img, frameIdx * sp.frameSize, 0, sp.frameSize, sp.img.naturalHeight, -sz / 2, -sz / 2, sz, sz);
@@ -1221,16 +1373,21 @@ function drawXenosEnemy(
       ctx.restore();
     }
     drawSynergyStatusOverlays(ctx, e, ex, ey, er, animTime);
+    drawSprint15EnemyOverlays(ctx, e, ex, ey, er, animTime);
     if (isBoss && (e.enrageTimer ?? 0) > 0) {
       const auraPulse = 0.55 + 0.45 * Math.sin(animTime * 14);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.strokeStyle =
-        e.kind === 'boss_emp'
+        e.kind === 'boss_emp' || e.kind === 'boss_sky_dreadnought'
           ? `rgba(56, 189, 248, ${(0.55 + 0.35 * auraPulse).toFixed(2)})`
           : e.kind === 'boss_matriarch'
             ? `rgba(236, 72, 153, ${(0.55 + 0.35 * auraPulse).toFixed(2)})`
-            : `rgba(244, 63, 94, ${(0.55 + 0.35 * auraPulse).toFixed(2)})`;
+            : e.kind === 'boss_chrono_weaver'
+              ? `rgba(168, 85, 247, ${(0.55 + 0.35 * auraPulse).toFixed(2)})`
+              : e.kind === 'boss_dread_burrower'
+                ? `rgba(245, 158, 11, ${(0.55 + 0.35 * auraPulse).toFixed(2)})`
+                : `rgba(244, 63, 94, ${(0.55 + 0.35 * auraPulse).toFixed(2)})`;
       ctx.lineWidth = 2.6;
       ctx.beginPath();
       ctx.arc(ex, ey, er + 4 + auraPulse * 3, 0, Math.PI * 2);
@@ -1242,6 +1399,9 @@ function drawXenosEnemy(
   }
 
   ctx.save();
+  if (isPhased) {
+    ctx.globalAlpha = 0.46 + 0.14 * Math.sin(animTime * 20);
+  }
   ctx.translate(ex, ey);
   ctx.rotate(e.heading);
   ctx.scale(pulse, 2 - pulse);
@@ -1284,6 +1444,18 @@ function drawXenosEnemy(
     bodyColor = '#475569';
     carapaceColor = '#0f172a';
     coreColor = '#f97316';
+  } else if (e.kind === 'phase_stalker') {
+    bodyColor = '#7c3aed';
+    carapaceColor = '#1e1b4b';
+    coreColor = '#22d3ee';
+  } else if (e.kind === 'bile_carrier') {
+    bodyColor = '#4d7c0f';
+    carapaceColor = '#292524';
+    coreColor = '#a3e635';
+  } else if (e.kind === 'aegis_walker') {
+    bodyColor = '#475569';
+    carapaceColor = '#1e293b';
+    coreColor = '#38bdf8';
   } else if (e.kind === 'wasp') {
     bodyColor = '#38bdf8';
     carapaceColor = '#0c4a6e';
@@ -1316,6 +1488,18 @@ function drawXenosEnemy(
     bodyColor = e.phase3Triggered ? '#b91c1c' : e.phase2Triggered ? '#c2410c' : '#334155';
     carapaceColor = '#0f172a';
     coreColor = '#f97316';
+  } else if (e.kind === 'boss_dread_burrower') {
+    bodyColor = '#78350f';
+    carapaceColor = '#1c1917';
+    coreColor = '#f59e0b';
+  } else if (e.kind === 'boss_sky_dreadnought') {
+    bodyColor = '#0369a1';
+    carapaceColor = '#0f172a';
+    coreColor = '#fbbf24';
+  } else if (e.kind === 'boss_chrono_weaver') {
+    bodyColor = '#581c87';
+    carapaceColor = '#1e1b4b';
+    coreColor = '#fbbf24';
   }
 
   if (e.hitFlash > 0) {
@@ -1332,11 +1516,11 @@ function drawXenosEnemy(
 
   if (isAir) {
     // Flapping translucent wings for aerial Xenos
-    const flap = Math.sin(animTime * (e.kind === 'drake' || isCarrier ? 14 : 26) + e.id) * 0.45;
-    const wSpan = isCarrier ? er * 1.85 : e.kind === 'drake' ? er * 1.95 : er * 1.55;
+    const flap = Math.sin(animTime * (e.kind === 'drake' || isHeavyAir ? 14 : 26) + e.id) * 0.45;
+    const wSpan = isHeavyAir ? er * 1.95 : e.kind === 'drake' ? er * 1.95 : er * 1.55;
     ctx.save();
-    ctx.fillStyle = isCarrier
-      ? 'rgba(56, 189, 248, 0.35)'
+    ctx.fillStyle = isHeavyAir
+      ? 'rgba(56, 189, 248, 0.38)'
       : e.kind === 'drake'
         ? 'rgba(56, 189, 248, 0.45)'
         : 'rgba(224, 242, 254, 0.55)';
@@ -1362,7 +1546,7 @@ function drawXenosEnemy(
   }
 
   // Articulated chitin legs (ground only)
-  const legPairs = isAir ? 0 : isBoss ? 4 : e.kind === 'juggernaut' ? 4 : 3;
+  const legPairs = isAir ? 0 : isBoss ? 4 : e.kind === 'juggernaut' || e.kind === 'aegis_walker' ? 4 : 3;
   ctx.strokeStyle = carapaceColor;
   ctx.lineWidth = isBoss ? 2.4 : 1.5;
   ctx.lineCap = 'round';
@@ -1380,7 +1564,14 @@ function drawXenosEnemy(
   }
 
   // Segmented carapace body
-  const isWide = e.kind === 'tank' || isBoss || e.kind === 'armored' || e.kind === 'splitter' || isCarrier;
+  const isWide =
+    e.kind === 'tank' ||
+    isBoss ||
+    e.kind === 'armored' ||
+    e.kind === 'splitter' ||
+    e.kind === 'bile_carrier' ||
+    e.kind === 'aegis_walker' ||
+    isHeavyAir;
   ctx.fillStyle = carapaceColor;
   ctx.strokeStyle = '#07090d';
   ctx.lineWidth = 1.4;
@@ -1419,6 +1610,17 @@ function drawXenosEnemy(
     for (let k = -1; k <= 1; k += 2) {
       ctx.beginPath();
       ctx.arc(-er * 0.45, k * er * 0.34, er * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (e.kind === 'bile_carrier') {
+    ctx.fillStyle = '#a3e635';
+    for (const [sx, sy, sr] of [
+      [-0.36, -0.28, 0.19],
+      [-0.36, 0.28, 0.19],
+      [-0.08, 0, 0.21],
+    ]) {
+      ctx.beginPath();
+      ctx.arc(er * sx, er * sy, er * sr, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (e.kind === 'medic') {
@@ -1461,6 +1663,7 @@ function drawXenosEnemy(
     ctx.restore();
   }
   drawSynergyStatusOverlays(ctx, e, ex, ey, er, animTime);
+  drawSprint15EnemyOverlays(ctx, e, ex, ey, er, animTime);
 
   // Boss Phase 2 enrage aura
   if (isBoss && (e.enrageTimer ?? 0) > 0) {
@@ -1468,11 +1671,15 @@ function drawXenosEnemy(
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.strokeStyle =
-      e.kind === 'boss_emp'
+      e.kind === 'boss_emp' || e.kind === 'boss_sky_dreadnought'
         ? `rgba(56, 189, 248, ${(0.55 + 0.35 * auraPulse).toFixed(2)})`
         : e.kind === 'boss_matriarch'
           ? `rgba(236, 72, 153, ${(0.55 + 0.35 * auraPulse).toFixed(2)})`
-          : `rgba(244, 63, 94, ${(0.55 + 0.35 * auraPulse).toFixed(2)})`;
+          : e.kind === 'boss_chrono_weaver'
+            ? `rgba(168, 85, 247, ${(0.55 + 0.35 * auraPulse).toFixed(2)})`
+            : e.kind === 'boss_dread_burrower'
+              ? `rgba(245, 158, 11, ${(0.55 + 0.35 * auraPulse).toFixed(2)})`
+              : `rgba(244, 63, 94, ${(0.55 + 0.35 * auraPulse).toFixed(2)})`;
     ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.arc(ex, ey, er + 4 + auraPulse * 3, 0, Math.PI * 2);
@@ -2586,6 +2793,31 @@ export function renderCanvas(
       ctx.fillText('⚡', bx, by + 0.5);
       ctx.restore();
     }
+    if ((t.sporeSlowTimer ?? 0) > 0) {
+      const sPulse = 0.5 + 0.35 * Math.sin(state.animTime * 8 + i * 1.7);
+      ctx.save();
+      ctx.fillStyle = `rgba(132, 204, 22, ${(0.18 * sPulse).toFixed(2)})`;
+      ctx.fillRect(t.c * cell + 2, t.r * cell + 2, cell - 4, cell - 4);
+      ctx.strokeStyle = `rgba(163, 230, 53, ${(0.62 + 0.28 * sPulse).toFixed(2)})`;
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(t.c * cell + 2.5, t.r * cell + 2.5, cell - 5, cell - 5);
+      const badgeR = Math.max(5.5, cell * 0.16);
+      const bx = cx - cell * 0.26;
+      const by = cy - cell * 0.26;
+      ctx.fillStyle = '#365314';
+      ctx.beginPath();
+      ctx.arc(bx, by, badgeR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#bef264';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = '#ecfccb';
+      ctx.font = `bold ${Math.round(badgeR * 1.2)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('☣', bx, by + 0.5);
+      ctx.restore();
+    }
   }
 
   // 8. Selected Tile Highlight & Range Ring
@@ -2745,6 +2977,40 @@ export function renderCanvas(
           ctx.lineTo(ex + Math.cos(a) * outerR * 0.98, ey + Math.sin(a) * outerR * 0.98);
           ctx.stroke();
         }
+      } else if (ef.spore) {
+        const ex = ef.x * cell;
+        const ey = ef.y * cell;
+        const r = ef.maxRadius * cell * (0.25 + 0.75 * tNorm);
+        const grad = ctx.createRadialGradient(ex, ey, r * 0.15, ex, ey, r);
+        grad.addColorStop(0, 'rgba(132, 204, 22, 0.34)');
+        grad.addColorStop(0.7, 'rgba(101, 163, 13, 0.2)');
+        grad.addColorStop(1, 'rgba(77, 124, 15, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(ex, ey, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#a3e635';
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([5, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else if (ef.chrono) {
+        const ex = ef.x * cell;
+        const ey = ef.y * cell;
+        const outerR = ef.maxRadius * cell * (0.95 - 0.55 * tNorm);
+        const innerR = ef.maxRadius * cell * (0.25 + 0.65 * tNorm);
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.arc(ex, ey, outerR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#a855f7';
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.arc(ex, ey, innerR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
       } else {
         ctx.strokeStyle = ef.color;
         ctx.lineWidth = 3.2;

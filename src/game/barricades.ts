@@ -56,7 +56,7 @@ export const BARRICADE_DEFS: Record<BarricadeTier, BarricadeDef> = {
   },
 };
 
-const ENEMY_BARRICADE_DPS: Record<EnemyKind, number> = {
+export const ENEMY_BARRICADE_DPS: Readonly<Record<EnemyKind, number>> = {
   swarm: 8,
   fast: 12,
   burrower: 10,
@@ -68,6 +68,9 @@ const ENEMY_BARRICADE_DPS: Record<EnemyKind, number> = {
   splitter: 24,
   tank: 42,
   juggernaut: 65,
+  phase_stalker: 58,
+  bile_carrier: 64,
+  aegis_walker: 72,
   wasp: 0,
   drake: 0,
   drop_carrier: 0,
@@ -75,6 +78,9 @@ const ENEMY_BARRICADE_DPS: Record<EnemyKind, number> = {
   boss_matriarch: 115,
   boss_emp: 115,
   boss_leviathan: 160,
+  boss_dread_burrower: 140,
+  boss_sky_dreadnought: 0,
+  boss_chrono_weaver: 130,
 };
 
 export function isBarricadeTier(val: unknown): val is BarricadeTier {
@@ -117,8 +123,14 @@ export function getBarricadeAt(
   return null;
 }
 
-export function canEnemyBypassBarricade(enemy: Pick<Enemy, 'kind' | 'flying'>): boolean {
-  return Boolean(enemy.flying) || enemy.kind === 'burrower';
+export function canEnemyBypassBarricade(
+  enemy: Pick<Enemy, 'kind' | 'flying' | 'burrowed'>
+): boolean {
+  return (
+    Boolean(enemy.flying) ||
+    enemy.kind === 'burrower' ||
+    (enemy.kind === 'boss_dread_burrower' && Boolean(enemy.burrowed))
+  );
 }
 
 export function getEnemyBarricadeDps(kind: EnemyKind): number {
@@ -227,7 +239,7 @@ export function removeBarricade(
 }
 
 export function findBlockingBarricadeForEnemy(
-  enemy: Pick<Enemy, 'kind' | 'flying' | 'x' | 'y' | 'pathIndex' | 'waypointIndex'>,
+  enemy: Pick<Enemy, 'kind' | 'flying' | 'burrowed' | 'x' | 'y' | 'pathIndex' | 'waypointIndex'>,
   map: ClassicMapConfig,
   barricades: readonly ClassicBarricade[]
 ): ClassicBarricade | null {

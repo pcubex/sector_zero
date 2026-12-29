@@ -61,17 +61,23 @@ import {
   type DirectiveCategory,
 } from './directives.ts';
 import {
+  AEGIS_WALKER_DIRECT_DAMAGE_MUL,
   ARMORED_HUSK_SHELL_RATIO,
   ARMORED_HUSK_STRIPPED_SPEED_MUL,
+  BILE_SPORE_DURATION_SEC,
+  BILE_SPORE_SLOW_PCT,
   BOSS_DEFS,
   BOSS_KINDS,
   DROP_CARRIER_MAX_TROOPS,
   DROP_CARRIER_MIN_TROOPS,
+  PHASE_STALKER_DURATION_SEC,
+  PHASE_STALKER_ENERGY_DAMAGE_MUL,
   SHIELD_REGEN_DELAY_SEC,
   SHIELD_WEAVER_SHIELD_RATIO,
   getArchetypeCodexBandLabel,
   getArchetypeFirstUnlockWave,
   isBossKind,
+  isMiniBossKind,
 } from './enemies.ts';
 import { SECTORS } from './levels.ts';
 import {
@@ -183,10 +189,16 @@ export interface CodexEnemyTraits {
   regenPct: number;
   healPct: number;
   splits: number;
+  phaseDurSec: number;
+  phaseEnergyBonusPct: number;
+  sporeSlowPct: number;
+  sporeDurSec: number;
+  frontalBlockPct: number;
 }
 
 export interface CodexEnemyEntry {
   kind: Exclude<EnemyKind, BossKind>;
+  isMiniBoss: boolean;
   spriteUrl: string;
   spriteFrames: number;
   flying: boolean;
@@ -207,6 +219,7 @@ export interface CodexBossResist {
 
 export interface CodexBossEntry {
   kind: BossKind;
+  flying: boolean;
   spriteUrl: string;
   spriteFrames: number;
   classicRangeLabel: string;
@@ -241,6 +254,14 @@ export interface CodexBossEntry {
   phase2EmpCount: number;
   phase2EmpStunSec: number;
   phase2EmpIntervalSec: number;
+  burrowHpPct: number;
+  surfaceHpPct: number;
+  exitSurfaceDist: number;
+  chronoRewindTiles: number;
+  chronoHealPct: number;
+  chronoHasteRadius: number;
+  chronoHastePct: number;
+  chronoHasteSec: number;
 }
 
 export interface CodexAbilityEntry {
@@ -429,6 +450,7 @@ export function buildCodexEnemyEntries(): CodexEnemyEntry[] {
     const sample = makeEnemySpec(kind, unlockWave ?? 1, 1, 1);
     out.push({
       kind,
+      isMiniBoss: isMiniBossKind(kind),
       spriteUrl: getEnemySpriteUrl(kind),
       spriteFrames: ENEMY_SPRITE_FRAMES,
       flying: Boolean(base.flying),
@@ -450,6 +472,13 @@ export function buildCodexEnemyEntries(): CodexEnemyEntry[] {
         regenPct: Math.round((sample.regen ?? 0) * 100),
         healPct: Math.round((sample.heal ?? 0) * 100),
         splits: sample.splits ?? 0,
+        phaseDurSec: kind === 'phase_stalker' ? PHASE_STALKER_DURATION_SEC : 0,
+        phaseEnergyBonusPct:
+          kind === 'phase_stalker' ? Math.round((PHASE_STALKER_ENERGY_DAMAGE_MUL - 1) * 100) : 0,
+        sporeSlowPct: kind === 'bile_carrier' ? Math.round(BILE_SPORE_SLOW_PCT * 100) : 0,
+        sporeDurSec: kind === 'bile_carrier' ? BILE_SPORE_DURATION_SEC : 0,
+        frontalBlockPct:
+          kind === 'aegis_walker' ? Math.round((1 - AEGIS_WALKER_DIRECT_DAMAGE_MUL) * 100) : 0,
       },
     });
   }
@@ -470,6 +499,7 @@ export function buildCodexBossEntries(): CodexBossEntry[] {
     const def = BOSS_DEFS[kind];
     return {
       kind,
+      flying: Boolean(base.flying),
       spriteUrl: getEnemySpriteUrl(kind),
       spriteFrames: ENEMY_SPRITE_FRAMES,
       classicRangeLabel: def.classicRangeLabel,
@@ -504,6 +534,14 @@ export function buildCodexBossEntries(): CodexBossEntry[] {
       phase2EmpCount: def.phase2EmpCount,
       phase2EmpStunSec: def.phase2EmpStunSec,
       phase2EmpIntervalSec: def.phase2EmpIntervalSec,
+      burrowHpPct: Math.round((def.burrowHpRatio ?? 0) * 100),
+      surfaceHpPct: Math.round((def.surfaceHpRatio ?? 0) * 100),
+      exitSurfaceDist: def.exitSurfaceDist ?? 0,
+      chronoRewindTiles: def.chronoRewindTiles ?? 0,
+      chronoHealPct: Math.round((def.chronoHealRatio ?? 0) * 100),
+      chronoHasteRadius: def.chronoHasteRadius ?? 0,
+      chronoHastePct: def.chronoHasteMul ? Math.round((def.chronoHasteMul - 1) * 100) : 0,
+      chronoHasteSec: def.chronoHasteSec ?? 0,
     };
   });
 }

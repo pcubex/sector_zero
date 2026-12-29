@@ -3637,6 +3637,9 @@ html.tg-fullscreen .menu-emblem svg {
 .codex-pill.is-shield { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.55); background: rgba(12, 74, 110, 0.38); }
 .codex-pill.is-drop { color: #fde68a; border-color: rgba(245, 158, 11, 0.5); background: rgba(120, 53, 15, 0.32); }
 .codex-pill.is-band { color: #c4b5fd; border-color: rgba(139, 92, 246, 0.42); background: rgba(76, 29, 149, 0.25); }
+.codex-pill.is-phase { color: #67e8f9; border-color: rgba(34, 211, 238, 0.5); background: rgba(22, 78, 99, 0.35); }
+.codex-pill.is-spore { color: #bef264; border-color: rgba(132, 204, 22, 0.5); background: rgba(54, 83, 20, 0.38); }
+.target-badge.miniboss { color: #e9d5ff; border-color: rgba(168, 85, 247, 0.55); background: rgba(88, 28, 135, 0.48); }
 .codex-boss-zone {
   font-family: var(--font-mono);
   font-size: 9.5px;

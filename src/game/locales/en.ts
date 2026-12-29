@@ -565,7 +565,7 @@ export const en = {
   'codex.boss.empP2': '≤{hp}% HP: radius {r}, up to {count} towers ({stun}s), every {sec}s',
   'codex.boss.levP2': '≤{hp}% HP: sheds outer layer ({arm}% left), drops {drop} troopers, +{spd}% surge',
   'codex.boss.levP3': '≤{hp}% HP: core exposed (0% armor), drops {drop} troopers, +{perm}% base speed',
-  'codex.boss.dailyEndlessNote': 'Daily picks a boss from the UTC seed. Endless rotates all 4 bosses every 5 waves.',
+  'codex.boss.dailyEndlessNote': 'Daily picks a boss from the UTC seed. Endless rotates all 7 bosses every 5 waves.',
 
   // ---- sectors
   'sec.0.name': 'Endless Breach',
@@ -809,6 +809,39 @@ export const en = {
   'codex.mech.terrain2.body': 'Terrain 2.0: High Ground gives +{hgRange}% range to ballistics, beams, and AA, but -{hgSplash}% splash radius to ground shockwave/gas/gravity/mortar towers. Low Ground basins give +{lgSplash}% splash radius to seismic, gas, gravity, and mortar towers, but -{lgRange}% range to direct beam/sniper/ballistic towers.',
   'codex.mech.barricades.title': 'CLASSIC ROAD BARRICADES',
   'codex.mech.barricades.body': 'Deploy destructible road barricades directly on Classic lanes to stall ground Xenos. Limits: {early} active on C1–C7, {late} on C8–C15 ({cd}s cooldown). Swarms chip slowly; tanks, juggernauts, and bosses smash fast. Flyers and Burrowers bypass them.',
+
+  // ---- sprint 15: mini-bosses, 3 new final bosses, dual-boss insane waves
+  'enemy.phase_stalker.name': 'Phase Stalker',
+  'enemy.phase_stalker.desc': 'Phases out every 7s: immune to kinetics, takes +50% energy/lightning DMG. Counter: Tesla, Ion, Laser, Plasma.',
+  'enemy.bile_carrier.name': 'Bile Carrier',
+  'enemy.bile_carrier.desc': 'Releases toxic spore clouds every -25% HP, slowing nearby towers by 25%. Counter: long-range burst.',
+  'enemy.aegis_walker.name': 'Aegis Walker',
+  'enemy.aegis_walker.desc': 'Frontal crystal shield cuts direct single-target hits by 40%. Counter: splash AoE, acid, burn, and Tesla chains.',
+  'enemy.boss_dread_burrower.name': 'Dread Burrower',
+  'enemy.boss_dread_burrower.desc': 'Burrows at 70% HP; only splash/AoE towers hit it underground. Counter: Seismic Thumper, Mortar, Napalm, Orbital.',
+  'enemy.boss_sky_dreadnought.name': 'Sky Dreadnought',
+  'enemy.boss_sky_dreadnought.desc': 'Colossal flying bio-carrier that ignores barricades and drops troops. Counter: SAM, Flak Storm, Sky-Shield.',
+  'enemy.boss_chrono_weaver.name': 'Chrono Weaver',
+  'enemy.boss_chrono_weaver.desc': 'Rewinds along the lane at 60% & 30% HP, heals, cleanses debuffs, and hastes allies. Counter: sustained DPS & burst.',
+  'float.phase': 'PHASE',
+  'float.immune': 'IMMUNE',
+  'float.sporeCloud': 'SPORES!',
+  'float.sporeSlow': '-25% SPD',
+  'float.burrowed': 'BURROWED!',
+  'float.surfaced': 'SURFACED!',
+  'float.chronoRewind': 'REWIND!',
+  'float.chronoHaste': '+30% SPD',
+  'codex.miniboss.badge': 'MINI-BOSS',
+  'codex.xeno.phaseShift': 'Phase {dur}s · +{bonus}% energy',
+  'codex.xeno.sporeCloud': 'Spores -{pct}% SPD ({dur}s)',
+  'codex.xeno.frontalShield': 'Front shield -{pct}%',
+  'codex.boss.dreadBurrow': '≤{hp}% HP: burrows underground (AoE-only); forces surface {exit} tiles before exit',
+  'codex.boss.dreadSurface': '≤{hp}% HP: erupts to surface (+{spd}% permanent speed), vulnerable to all ground towers',
+  'codex.boss.skyPeriodic': 'Every {sec}s: drops {count} troopers beneath the hull',
+  'codex.boss.skyP2': '≤{hp}% HP: launches {drones} Wasp drones and drops {drop} troopers',
+  'codex.boss.chronoRewind': 'At {hp} HP: rewinds {tiles} tiles, heals {heal}% max HP, and cleanses all debuffs',
+  'codex.boss.chronoHaste': 'On rewind: hastes allies within {r} tiles (+{pct}% SPD for {sec}s)',
+  'codex.boss.insaneDualNote': 'Insane spawns staggered dual-boss pairs (e.g. EMP + Titan, Dread Burrower + Sky Dreadnought, Chrono Weaver + Matriarch).',
 } as const;
 
 export type TKey = keyof typeof en;

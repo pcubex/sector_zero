@@ -18,11 +18,13 @@ import {
   DROP_CARRIER_MAX_TROOPS,
   DROP_CARRIER_MIN_TROOPS,
   DROP_CARRIER_THREE_WAVE,
+  DUAL_BOSS_SPAWN_INTERVAL_SEC,
   SHIELD_REGEN_DELAY_SEC,
   SHIELD_REGEN_RATE,
   SHIELD_WEAVER_SHIELD_RATIO,
   SPLITTER_CHILD_COUNT,
-  getBossKindForLevel,
+  getBossWaveKinds,
+  getMiniBossKindForWave,
   getUnlockedElitesForContext,
   isBossKind,
 } from './enemies.ts';
@@ -1005,6 +1007,12 @@ export const ENEMY_BASE_STATS: Record<EnemyKind, EnemyBase> = {
   boss_matriarch: { hp: 780, speed: 0.78, reward: 42, lifeCost: 5, radius: 0.43, interval: 1.7 },
   boss_emp: { hp: 760, speed: 0.88, reward: 46, lifeCost: 5, radius: 0.42, interval: 1.65 },
   boss_leviathan: { hp: 980, speed: 0.74, reward: 60, lifeCost: 6, radius: 0.46, interval: 1.85 },
+  phase_stalker: { hp: 360, speed: 1.32, reward: 16, lifeCost: 2, radius: 0.35, interval: 1.25 },
+  bile_carrier: { hp: 420, speed: 0.94, reward: 18, lifeCost: 2, radius: 0.38, interval: 1.35 },
+  aegis_walker: { hp: 460, speed: 0.88, reward: 18, lifeCost: 2, radius: 0.38, interval: 1.35 },
+  boss_dread_burrower: { hp: 860, speed: 0.82, reward: 50, lifeCost: 5, radius: 0.44, interval: 1.75 },
+  boss_sky_dreadnought: { hp: 820, speed: 0.84, reward: 52, lifeCost: 5, radius: 0.45, interval: 1.75, flying: true },
+  boss_chrono_weaver: { hp: 900, speed: 0.8, reward: 56, lifeCost: 6, radius: 0.44, interval: 1.8 },
 };
 
 export const ALL_ENEMY_KINDS: EnemyKind[] = [
@@ -1022,10 +1030,16 @@ export const ALL_ENEMY_KINDS: EnemyKind[] = [
   'drake',
   'drop_carrier',
   'shield_weaver',
+  'phase_stalker',
+  'bile_carrier',
+  'aegis_walker',
   'boss_titan',
   'boss_matriarch',
   'boss_emp',
   'boss_leviathan',
+  'boss_dread_burrower',
+  'boss_sky_dreadnought',
+  'boss_chrono_weaver',
 ];
 
 /** Elite kinds, the wave they first appear on, and how often (every N-th slot) they show up. */
@@ -1303,6 +1317,7 @@ export interface NextWavePreview {
   wave: number;
   isBoss: boolean;
   bossKind: BossKind | null;
+  bossKinds?: BossKind[];
   doubleBoss: boolean;
   isPureAir: boolean;
   hasMixedAir: boolean;
@@ -1329,32 +1344,41 @@ export function getNextWavePreview(
   if (sec.id !== 0 && targetWave > totalWaves) return null;
 
   const isBoss = sec.id !== 0 ? targetWave === totalWaves : targetWave % 5 === 0;
-  const bossKind = isBoss ? getBossKindForLevel(effectiveId, targetWave, mode, state.dailyDate) : null;
-  const doubleBoss = isBoss && sec.id !== 0 && sec.doubleBoss;
+  const bossKinds = isBoss
+    ? getBossWaveKinds(effectiveId, targetWave, difficulty, mode, sec.id !== 0 && sec.doubleBoss, state.dailyDate)
+    : undefined;
+  const bossKind = bossKinds ? bossKinds[0] : null;
+  const doubleBoss = Boolean(bossKinds && bossKinds.length >= 2);
   const isPureAir = isAirWave(targetWave, effectiveId, mode, difficulty);
   const hasMixedAir = !isPureAir && isMixedAirWave(targetWave, effectiveId, mode, difficulty);
   const classicRank = mode === 'classic' ? getClassicMapOrderIndex(effectiveId) + 1 : 0;
   const drakeWave =
     mode === 'classic' ? (classicRank >= 7 ? 8 : classicRank >= 4 ? 9 : 12) : effectiveId >= 11 ? 8 : 12;
   const featured = isPureAir ? null : getFeaturedElite(targetWave, effectiveId, mode, difficulty);
+  const miniBoss = isBoss
+    ? null
+    : getMiniBossKindForWave(targetWave, effectiveId, sec.totalWaves, difficulty, mode);
   const carrierInWave =
     featured?.kind === 'drop_carrier' ||
     ((isPureAir || hasMixedAir) &&
       getUnlockedElitesForContext(targetWave, effectiveId, mode).some(
         (e) => e.kind === 'drop_carrier'
       ));
-  const hasAir = isPureAir || hasMixedAir || targetWave >= drakeWave || carrierInWave;
+  const hasFlyingBoss = Boolean(bossKinds?.some((k) => ENEMY_BASE_STATS[k].flying));
+  const hasAir = isPureAir || hasMixedAir || hasFlyingBoss || targetWave >= drakeWave || carrierInWave;
+  const eliteKind = miniBoss?.kind ?? featured?.kind ?? null;
 
   return {
     wave: targetWave,
     isBoss,
     bossKind,
+    bossKinds,
     doubleBoss,
     isPureAir,
     hasMixedAir,
     hasAir,
-    hasElite: featured !== null,
-    eliteKind: featured?.kind ?? null,
+    hasElite: eliteKind !== null,
+    eliteKind,
     mutator: getWaveMutator(targetWave).id,
   };
 }
@@ -1490,15 +1514,35 @@ export function buildWaveQueue(
       airAdded += 1;
     }
 
-    const bossKind = getBossKindForLevel(sectorId, wave, mode, dailyDate);
-    const bossCount = isCampaign && sector.doubleBoss ? 2 : 1;
-    for (let b = 0; b < bossCount; b++) {
-      const spec = makeEnemySpec(bossKind, wave, hpScale * (bossCount === 2 ? 0.8 : 1), speedScale);
+    const bossKinds = getBossWaveKinds(
+      sectorId,
+      wave,
+      difficulty,
+      mode,
+      isCampaign && sector.doubleBoss,
+      dailyDate
+    );
+    const isDualBoss = bossKinds.length >= 2;
+    for (let b = 0; b < bossKinds.length; b++) {
+      const spec = makeEnemySpec(bossKinds[b], wave, hpScale * (isDualBoss ? 0.8 : 1), speedScale);
       spec.reward = Math.max(spec.reward, 35 + wave * 2);
+      if (isDualBoss && b === 0) {
+        spec.interval = DUAL_BOSS_SPAWN_INTERVAL_SEC;
+      }
       queue.push(spec);
     }
     return stampClassicPaths();
   }
+
+  const miniBoss = getMiniBossKindForWave(wave, sectorId, sector.totalWaves, difficulty, mode);
+  const pushMiniBosses = (): void => {
+    if (!miniBoss) return;
+    for (let m = 0; m < miniBoss.count; m++) {
+      const mbSpec = makeEnemySpec(miniBoss.kind, wave, hpScale, speedScale);
+      mbSpec.interval = 1.4;
+      queue.push(mbSpec);
+    }
+  };
 
   if (isAirWave(wave, sectorId, mode, difficulty)) {
     const count = 8 + Math.min(16, Math.floor(wave * 1.1));
@@ -1509,6 +1553,7 @@ export function buildWaveQueue(
       else if (i % 5 === 0) kind = 'fast'; // light ground scout mix
       queue.push(makeEnemySpec(kind, wave, hpScale, speedScale));
     }
+    pushMiniBosses();
     return stampClassicPaths();
   }
 
@@ -1548,6 +1593,7 @@ export function buildWaveQueue(
     queue.push({ ...makeEnemySpec(airKind, wave, hpScale, speedScale), interval: 0.45 });
     airAdded += 1;
   }
+  pushMiniBosses();
   return stampClassicPaths();
 }
 

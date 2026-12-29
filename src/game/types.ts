@@ -160,7 +160,16 @@ export const CLASSIC_BUILD_ORDER: readonly BaseElement[] = [
   'seismic_thumper',
 ];
 
-export type BossKind = 'boss_titan' | 'boss_matriarch' | 'boss_emp' | 'boss_leviathan';
+export type BossKind =
+  | 'boss_titan'
+  | 'boss_matriarch'
+  | 'boss_emp'
+  | 'boss_leviathan'
+  | 'boss_dread_burrower'
+  | 'boss_sky_dreadnought'
+  | 'boss_chrono_weaver';
+
+export type MiniBossKind = 'phase_stalker' | 'bile_carrier' | 'aegis_walker';
 
 export type EnemyKind =
   | 'normal'
@@ -177,6 +186,7 @@ export type EnemyKind =
   | 'drake'
   | 'drop_carrier'
   | 'shield_weaver'
+  | MiniBossKind
   | BossKind;
 
 export type EnemySpriteVariant =
@@ -193,6 +203,7 @@ export type ThreatKind =
   | 'drop_carrier'
   | 'shield_weaver'
   | 'splitter'
+  | MiniBossKind
   | BossKind;
 
 export type GameScreen = 'title' | 'sectors' | 'playing' | 'paused' | 'victory' | 'gameover';
@@ -305,6 +316,7 @@ export interface Tower {
   fireAnimTimer?: number;
   fireAnimDur?: number;
   stunTimer?: number;
+  sporeSlowTimer?: number;
 }
 
 export interface EnemySpec {
@@ -402,6 +414,14 @@ export interface Enemy {
   phase2Triggered?: boolean;
   phase3Triggered?: boolean;
   enrageTimer?: number;
+  phaseActive?: boolean;
+  phaseTimer?: number;
+  sporeThresholdsTriggered?: number;
+  burrowed?: boolean;
+  burrowTriggered?: boolean;
+  burrowSurfaced?: boolean;
+  chronoRewindCount?: number;
+  chronoHasteTimer?: number;
   visualVariant?: EnemySpriteVariant;
   pathIndex?: number;
   waypointIndex?: number;
@@ -429,6 +449,8 @@ export type VisualEffect =
       life: number;
       maxLife: number;
       seismic?: boolean;
+      spore?: boolean;
+      chrono?: boolean;
     }
   | {
       type: 'vortex';

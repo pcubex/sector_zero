@@ -1,13 +1,21 @@
 import { getClassicMapOrderIndex } from './classic.ts';
 import { getDailySeed, getUtcDateString } from './daily.ts';
-import type {
-  BossKind,
-  Enemy,
-  EnemyKind,
-  EnemySpriteVariant,
-  GameMode,
-  ThreatKind,
-  Tower,
+import {
+  COLS,
+  ROWS,
+  SPAWN,
+  type BossKind,
+  type ClassicMapConfig,
+  type DifficultyId,
+  type Enemy,
+  type EnemyKind,
+  type EnemySpriteVariant,
+  type GameMode,
+  type GridPoint,
+  type MiniBossKind,
+  type ThreatKind,
+  type Tower,
+  type TowerId,
 } from './types.ts';
 
 export const BOSS_KINDS: readonly BossKind[] = [
@@ -15,6 +23,15 @@ export const BOSS_KINDS: readonly BossKind[] = [
   'boss_matriarch',
   'boss_emp',
   'boss_leviathan',
+  'boss_dread_burrower',
+  'boss_sky_dreadnought',
+  'boss_chrono_weaver',
+];
+
+export const MINI_BOSS_KINDS: readonly MiniBossKind[] = [
+  'phase_stalker',
+  'bile_carrier',
+  'aegis_walker',
 ];
 
 export const THREAT_KINDS: readonly ThreatKind[] = [
@@ -22,10 +39,16 @@ export const THREAT_KINDS: readonly ThreatKind[] = [
   'drop_carrier',
   'shield_weaver',
   'splitter',
+  'phase_stalker',
+  'bile_carrier',
+  'aegis_walker',
   'boss_titan',
   'boss_matriarch',
   'boss_emp',
   'boss_leviathan',
+  'boss_dread_burrower',
+  'boss_sky_dreadnought',
+  'boss_chrono_weaver',
 ];
 
 export function isBossKind(kind: EnemyKind): kind is BossKind {
@@ -33,8 +56,15 @@ export function isBossKind(kind: EnemyKind): kind is BossKind {
     kind === 'boss_titan' ||
     kind === 'boss_matriarch' ||
     kind === 'boss_emp' ||
-    kind === 'boss_leviathan'
+    kind === 'boss_leviathan' ||
+    kind === 'boss_dread_burrower' ||
+    kind === 'boss_sky_dreadnought' ||
+    kind === 'boss_chrono_weaver'
   );
+}
+
+export function isMiniBossKind(kind: EnemyKind): kind is MiniBossKind {
+  return kind === 'phase_stalker' || kind === 'bile_carrier' || kind === 'aegis_walker';
 }
 
 export function isThreatKind(val: unknown): val is ThreatKind {
@@ -64,7 +94,89 @@ export const MAX_SPAWNED_MINIONS = 120;
 export const MAX_DEATH_SPAWN_ENEMIES = 140;
 
 // ------------------------------------------------------------------
-// 4 Unique Boss Definitions (SSOT for Simulation & Codex)
+// Sprint 15 Mini-Boss & Boss Combat Constants
+// ------------------------------------------------------------------
+export const PHASE_STALKER_CYCLE_SEC = 7.0;
+export const PHASE_STALKER_DURATION_SEC = 2.5;
+export const PHASE_STALKER_ENERGY_DAMAGE_MUL = 1.5;
+
+export const PHASE_KINETIC_TOWERS: ReadonlySet<TowerId> = new Set<TowerId>([
+  'gatling',
+  'railgun',
+  'flak_storm',
+  'mortar',
+  'seismic_thumper',
+  'sam',
+]);
+
+export const PHASE_ENERGY_TOWERS: ReadonlySet<TowerId> = new Set<TowerId>([
+  'tesla_coil',
+  'ion_beam',
+  'laser',
+  'plasma',
+  'orbital_strike',
+]);
+
+export const BILE_CARRIER_THRESHOLDS = [0.75, 0.5, 0.25] as const;
+export const BILE_SPORE_RADIUS = 2.4;
+export const BILE_SPORE_SLOW_PCT = 0.25;
+export const BILE_SPORE_DURATION_SEC = 4.0;
+
+export const AEGIS_WALKER_DIRECT_DAMAGE_MUL = 0.6;
+export const AEGIS_DIRECT_TOWERS: ReadonlySet<TowerId> = new Set<TowerId>([
+  'gatling',
+  'railgun',
+  'plasma',
+  'laser',
+  'sam',
+  'cryo',
+  'frost_shard',
+  'ion_beam',
+]);
+export const AEGIS_BYPASS_TOWERS: ReadonlySet<TowerId> = new Set<TowerId>([
+  'mortar',
+  'thermite_mortar',
+  'napalm_siege',
+  'seismic_thumper',
+  'acid_mist',
+  'gravity_well',
+  'orbital_strike',
+  'tesla_coil',
+]);
+
+export const DREAD_BURROWER_BURROW_HP_RATIO = 0.7;
+export const DREAD_BURROWER_SURFACE_HP_RATIO = 0.4;
+export const DREAD_BURROWER_EXIT_SURFACE_DIST = 1.5;
+export const BURROW_VULNERABLE_TOWERS: ReadonlySet<TowerId> = new Set<TowerId>([
+  'mortar',
+  'thermite_mortar',
+  'napalm_siege',
+  'acid_mist',
+  'orbital_strike',
+  'seismic_thumper',
+  'gravity_well',
+]);
+
+export const CHRONO_REWIND_TILES = 2.8;
+export const CHRONO_HEAL_RATIO = 0.1;
+export const CHRONO_ALLY_RADIUS = 2.5;
+export const CHRONO_ALLY_HASTE_MUL = 1.3;
+export const CHRONO_ALLY_HASTE_SEC = 3.5;
+
+export const DUAL_BOSS_SPAWN_INTERVAL_SEC = 4.2;
+
+export const INSANE_DUAL_BOSS_PARTNER: Readonly<Record<BossKind, BossKind>> = {
+  boss_titan: 'boss_emp',
+  boss_emp: 'boss_titan',
+  boss_dread_burrower: 'boss_sky_dreadnought',
+  boss_sky_dreadnought: 'boss_dread_burrower',
+  boss_chrono_weaver: 'boss_matriarch',
+  boss_matriarch: 'boss_chrono_weaver',
+  boss_leviathan: 'boss_sky_dreadnought',
+};
+
+// ------------------------------------------------------------------
+// 7 Unique Boss Definitions (SSOT for Simulation & Codex)
 // ------------------------------------------------------------------
 export interface BossDef {
   id: BossKind;
@@ -98,6 +210,14 @@ export interface BossDef {
   phase2EmpIntervalSec: number;
   strippedVariant?: EnemySpriteVariant;
   stage3Variant?: EnemySpriteVariant;
+  burrowHpRatio?: number;
+  surfaceHpRatio?: number;
+  exitSurfaceDist?: number;
+  chronoRewindTiles?: number;
+  chronoHealRatio?: number;
+  chronoHasteRadius?: number;
+  chronoHasteMul?: number;
+  chronoHasteSec?: number;
 }
 
 export const BOSS_DEFS: Record<BossKind, BossDef> = {
@@ -167,7 +287,7 @@ export const BOSS_DEFS: Record<BossKind, BossDef> = {
   boss_emp: {
     id: 'boss_emp',
     classicRangeLabel: 'C7–C9',
-    mazeRangeLabel: 'S11–S13',
+    mazeRangeLabel: 'S11',
     accent: '#38bdf8',
     armorPct: 0.1,
     armorLayers: 0,
@@ -197,8 +317,8 @@ export const BOSS_DEFS: Record<BossKind, BossDef> = {
   },
   boss_leviathan: {
     id: 'boss_leviathan',
-    classicRangeLabel: 'C10',
-    mazeRangeLabel: 'S14–S15',
+    classicRangeLabel: 'C10, C15',
+    mazeRangeLabel: 'S14',
     accent: '#ef4444',
     armorPct: 0.3,
     armorLayers: 2,
@@ -227,6 +347,107 @@ export const BOSS_DEFS: Record<BossKind, BossDef> = {
     phase2EmpIntervalSec: 0,
     strippedVariant: 'boss_leviathan_p2',
     stage3Variant: 'boss_leviathan_p3',
+  },
+  boss_dread_burrower: {
+    id: 'boss_dread_burrower',
+    classicRangeLabel: 'C11',
+    mazeRangeLabel: 'S12',
+    accent: '#f59e0b',
+    armorPct: 0.25,
+    armorLayers: 0,
+    initialShieldRatio: 0,
+    phase2HpRatio: DREAD_BURROWER_BURROW_HP_RATIO,
+    phase3HpRatio: DREAD_BURROWER_SURFACE_HP_RATIO,
+    phase2ShieldRatio: 0,
+    phase2ShieldDurSec: 0,
+    phase2SpeedPermMul: 1.0,
+    phase2SurgeSec: 2.5,
+    phase2SurgeMul: 1.15,
+    phase3SurgeSec: 3.5,
+    phase3SurgeMul: 1.25,
+    phase3SpeedPermMul: 1.1,
+    phase2AirDrones: 0,
+    phase2DropTroopers: 0,
+    phase3DropTroopers: 0,
+    periodicIntervalSec: 0,
+    periodicSpawnCount: 0,
+    empRadius: 0,
+    empCount: 0,
+    empStunSec: 0,
+    phase2EmpRadius: 0,
+    phase2EmpCount: 0,
+    phase2EmpStunSec: 0,
+    phase2EmpIntervalSec: 0,
+    burrowHpRatio: DREAD_BURROWER_BURROW_HP_RATIO,
+    surfaceHpRatio: DREAD_BURROWER_SURFACE_HP_RATIO,
+    exitSurfaceDist: DREAD_BURROWER_EXIT_SURFACE_DIST,
+  },
+  boss_sky_dreadnought: {
+    id: 'boss_sky_dreadnought',
+    classicRangeLabel: 'C12',
+    mazeRangeLabel: 'S13',
+    accent: '#0ea5e9',
+    armorPct: 0.15,
+    armorLayers: 0,
+    initialShieldRatio: 0.15,
+    phase2HpRatio: 0.5,
+    phase3HpRatio: null,
+    phase2ShieldRatio: 0,
+    phase2ShieldDurSec: 0,
+    phase2SpeedPermMul: 1.0,
+    phase2SurgeSec: 3.5,
+    phase2SurgeMul: 1.18,
+    phase3SurgeSec: 0,
+    phase3SurgeMul: 1,
+    phase3SpeedPermMul: 1,
+    phase2AirDrones: 2,
+    phase2DropTroopers: 3,
+    phase3DropTroopers: 0,
+    periodicIntervalSec: 6.0,
+    periodicSpawnCount: 2,
+    empRadius: 0,
+    empCount: 0,
+    empStunSec: 0,
+    phase2EmpRadius: 0,
+    phase2EmpCount: 0,
+    phase2EmpStunSec: 0,
+    phase2EmpIntervalSec: 0,
+  },
+  boss_chrono_weaver: {
+    id: 'boss_chrono_weaver',
+    classicRangeLabel: 'C13–C14',
+    mazeRangeLabel: 'S15',
+    accent: '#a855f7',
+    armorPct: 0.15,
+    armorLayers: 0,
+    initialShieldRatio: 0.15,
+    phase2HpRatio: 0.6,
+    phase3HpRatio: 0.3,
+    phase2ShieldRatio: 0,
+    phase2ShieldDurSec: 0,
+    phase2SpeedPermMul: 1.0,
+    phase2SurgeSec: 3.0,
+    phase2SurgeMul: 1.15,
+    phase3SurgeSec: 3.5,
+    phase3SurgeMul: 1.2,
+    phase3SpeedPermMul: 1,
+    phase2AirDrones: 0,
+    phase2DropTroopers: 0,
+    phase3DropTroopers: 0,
+    periodicIntervalSec: 0,
+    periodicSpawnCount: 0,
+    empRadius: 0,
+    empCount: 0,
+    empStunSec: 0,
+    phase2EmpRadius: 0,
+    phase2EmpCount: 0,
+    phase2EmpStunSec: 0,
+    phase2EmpIntervalSec: 0,
+    chronoRewindTiles: CHRONO_REWIND_TILES,
+    chronoHealRatio: CHRONO_HEAL_RATIO,
+    chronoHasteRadius: CHRONO_ALLY_RADIUS,
+    chronoHasteMul: CHRONO_ALLY_HASTE_MUL,
+    chronoHasteSec: CHRONO_ALLY_HASTE_SEC,
   },
 };
 
@@ -328,6 +549,10 @@ export function getBossKindForLevel(
     if (rank <= 3) return 'boss_titan';
     if (rank <= 6) return 'boss_matriarch';
     if (rank <= 9) return 'boss_emp';
+    if (rank === 10) return 'boss_leviathan';
+    if (rank === 11) return 'boss_dread_burrower';
+    if (rank === 12) return 'boss_sky_dreadnought';
+    if (rank <= 14) return 'boss_chrono_weaver';
     return 'boss_leviathan';
   }
   if (sectorId === -1) {
@@ -340,8 +565,76 @@ export function getBossKindForLevel(
   }
   if (sectorId <= 5) return 'boss_titan';
   if (sectorId <= 10) return 'boss_matriarch';
-  if (sectorId <= 13) return 'boss_emp';
-  return 'boss_leviathan';
+  if (sectorId === 11) return 'boss_emp';
+  if (sectorId === 12) return 'boss_dread_burrower';
+  if (sectorId === 13) return 'boss_sky_dreadnought';
+  if (sectorId === 14) return 'boss_leviathan';
+  return 'boss_chrono_weaver';
+}
+
+export function getBossWaveKinds(
+  sectorId: number,
+  wave: number,
+  difficulty: DifficultyId = 'normal',
+  mode: GameMode = 'maze',
+  doubleBoss = false,
+  dailyDate?: string
+): BossKind[] {
+  const primary = getBossKindForLevel(sectorId, wave, mode, dailyDate);
+  if (sectorId !== 0 && difficulty === 'insane') {
+    return [primary, INSANE_DUAL_BOSS_PARTNER[primary]];
+  }
+  if (sectorId !== 0 && doubleBoss) {
+    return [primary, primary];
+  }
+  return [primary];
+}
+
+export function getMiniBossKindForWave(
+  wave: number,
+  sectorId: number,
+  baseTotalWaves: number,
+  difficulty: DifficultyId = 'normal',
+  mode: GameMode = 'maze'
+): { kind: MiniBossKind; count: number } | null {
+  if (mode !== 'classic' && sectorId === 0) {
+    if (wave >= 8 && wave % 5 === 3) {
+      const idx = Math.floor((wave - 8) / 5) % MINI_BOSS_KINDS.length;
+      return { kind: MINI_BOSS_KINDS[idx], count: wave >= 23 ? 2 : 1 };
+    }
+    return null;
+  }
+  if (sectorId <= 0 || !Number.isFinite(baseTotalWaves)) return null;
+  if (difficulty === 'normal') return null;
+
+  const sectorRank =
+    mode === 'classic' ? getClassicMapOrderIndex(sectorId) : Math.max(0, sectorId - 1);
+
+  if (difficulty === 'hard') {
+    if (wave === baseTotalWaves + 1) {
+      return { kind: MINI_BOSS_KINDS[sectorRank % MINI_BOSS_KINDS.length], count: 1 };
+    }
+    if (wave === baseTotalWaves + 3) {
+      return { kind: MINI_BOSS_KINDS[(sectorRank + 1) % MINI_BOSS_KINDS.length], count: 1 };
+    }
+    return null;
+  }
+
+  // Insane: mid-battle mini-boss + 3 escalations across the +10 extra waves
+  const midWave = Math.max(6, Math.floor(baseTotalWaves * 0.65));
+  if (wave === midWave) {
+    return { kind: MINI_BOSS_KINDS[sectorRank % MINI_BOSS_KINDS.length], count: 1 };
+  }
+  if (wave === baseTotalWaves + 1) {
+    return { kind: MINI_BOSS_KINDS[(sectorRank + 1) % MINI_BOSS_KINDS.length], count: 1 };
+  }
+  if (wave === baseTotalWaves + 4) {
+    return { kind: MINI_BOSS_KINDS[(sectorRank + 2) % MINI_BOSS_KINDS.length], count: 1 };
+  }
+  if (wave === baseTotalWaves + 7) {
+    return { kind: MINI_BOSS_KINDS[(sectorRank + 3) % MINI_BOSS_KINDS.length], count: 2 };
+  }
+  return null;
 }
 
 export function getArchetypeCodexBandLabel(kind: EnemyKind): string | null {
@@ -361,6 +654,10 @@ export function getArchetypeCodexBandLabel(kind: EnemyKind): string | null {
       return 'C5+ · S7+';
     case 'juggernaut':
       return 'C7+ · S10+';
+    case 'phase_stalker':
+    case 'bile_carrier':
+    case 'aegis_walker':
+      return 'HARD · INSANE · EX';
     default:
       return null;
   }
@@ -503,6 +800,325 @@ export function stepEnemyShield(
   return { rechargedFromZero, expired };
 }
 
+export function stepPhaseStalker(
+  enemy: Enemy,
+  dt: number
+): { enteredPhase: boolean; exitedPhase: boolean } {
+  if (enemy.kind !== 'phase_stalker' || enemy.dead) {
+    return { enteredPhase: false, exitedPhase: false };
+  }
+  // Freeze pauses entering phase, while an already active phase still counts down to expire.
+  if (!enemy.phaseActive && enemy.freezeTimer > 0) {
+    return { enteredPhase: false, exitedPhase: false };
+  }
+  const timer = (enemy.phaseTimer ?? PHASE_STALKER_CYCLE_SEC) - dt;
+  if (timer > 0) {
+    enemy.phaseTimer = timer;
+    return { enteredPhase: false, exitedPhase: false };
+  }
+  const nextActive = !enemy.phaseActive;
+  enemy.phaseActive = nextActive;
+  enemy.phaseTimer = nextActive ? PHASE_STALKER_DURATION_SEC : PHASE_STALKER_CYCLE_SEC;
+  return { enteredPhase: nextActive, exitedPhase: !nextActive };
+}
+
+export function getPhaseStalkerDamageMod(
+  enemy: Pick<Enemy, 'kind' | 'phaseActive'>,
+  towerType: TowerId | undefined
+): { immune: boolean; damageMul: number } {
+  if (enemy.kind !== 'phase_stalker' || !enemy.phaseActive || !towerType) {
+    return { immune: false, damageMul: 1 };
+  }
+  if (PHASE_KINETIC_TOWERS.has(towerType)) {
+    return { immune: true, damageMul: 0 };
+  }
+  if (PHASE_ENERGY_TOWERS.has(towerType)) {
+    return { immune: false, damageMul: PHASE_STALKER_ENERGY_DAMAGE_MUL };
+  }
+  return { immune: false, damageMul: 1 };
+}
+
+export function evaluateBileCarrierSporeCloud(
+  enemy: Enemy,
+  towers: Tower[]
+): { triggeredCount: number; affectedTowers: Tower[]; radius: number } | null {
+  if (enemy.kind !== 'bile_carrier' || enemy.dead || enemy.hp <= 0 || enemy.maxHp <= 0) {
+    return null;
+  }
+  const ratio = enemy.hp / enemy.maxHp;
+  let crossed = 0;
+  for (let i = 0; i < BILE_CARRIER_THRESHOLDS.length; i++) {
+    if (ratio <= BILE_CARRIER_THRESHOLDS[i]) crossed += 1;
+  }
+  const prev = enemy.sporeThresholdsTriggered ?? 0;
+  if (crossed <= prev) return null;
+  enemy.sporeThresholdsTriggered = crossed;
+
+  const affectedTowers: Tower[] = [];
+  for (let i = 0; i < towers.length; i++) {
+    const tw = towers[i];
+    if (tw.isTemp) continue;
+    if (Math.hypot(tw.c + 0.5 - enemy.x, tw.r + 0.5 - enemy.y) <= BILE_SPORE_RADIUS) {
+      tw.sporeSlowTimer = Math.max(tw.sporeSlowTimer ?? 0, BILE_SPORE_DURATION_SEC);
+      affectedTowers.push(tw);
+    }
+  }
+  return {
+    triggeredCount: crossed - prev,
+    affectedTowers,
+    radius: BILE_SPORE_RADIUS,
+  };
+}
+
+export function getTowerSporeSlowMul(tower: Pick<Tower, 'sporeSlowTimer'>): number {
+  return (tower.sporeSlowTimer ?? 0) > 0 ? 1 - BILE_SPORE_SLOW_PCT : 1;
+}
+
+export function getAegisWalkerDamageMod(
+  enemy: Pick<Enemy, 'kind'>,
+  towerType: TowerId | undefined,
+  isSplash = false
+): { blocked: boolean; damageMul: number } {
+  if (enemy.kind !== 'aegis_walker' || isSplash || !towerType || AEGIS_BYPASS_TOWERS.has(towerType)) {
+    return { blocked: false, damageMul: 1 };
+  }
+  if (AEGIS_DIRECT_TOWERS.has(towerType)) {
+    return { blocked: true, damageMul: AEGIS_WALKER_DIRECT_DAMAGE_MUL };
+  }
+  return { blocked: false, damageMul: 1 };
+}
+
+export function isEnemyBurrowed(enemy: Pick<Enemy, 'kind' | 'burrowed'>): boolean {
+  return enemy.kind === 'boss_dread_burrower' && Boolean(enemy.burrowed);
+}
+
+export function canTowerTargetOrDamageBurrowed(
+  towerType: TowerId | undefined,
+  isSplash = false
+): boolean {
+  if (towerType) return BURROW_VULNERABLE_TOWERS.has(towerType);
+  return isSplash;
+}
+
+export function checkDreadBurrowerExitSurface(enemy: Enemy, exitDistTiles: number): boolean {
+  if (
+    enemy.kind !== 'boss_dread_burrower' ||
+    !enemy.burrowed ||
+    enemy.dead ||
+    exitDistTiles > DREAD_BURROWER_EXIT_SURFACE_DIST
+  ) {
+    return false;
+  }
+  enemy.burrowed = false;
+  enemy.burrowSurfaced = true;
+  enemy.phase3Triggered = true;
+  const def = BOSS_DEFS.boss_dread_burrower;
+  enemy.speed = +(enemy.speed * def.phase3SpeedPermMul).toFixed(3);
+  enemy.enrageTimer = Math.max(enemy.enrageTimer ?? 0, def.phase3SurgeSec);
+  return true;
+}
+
+export function getEnemyChronoHasteMul(enemy: Pick<Enemy, 'chronoHasteTimer'>): number {
+  return (enemy.chronoHasteTimer ?? 0) > 0 ? CHRONO_ALLY_HASTE_MUL : 1;
+}
+
+export function applyChronoAllyHaste(
+  boss: Pick<Enemy, 'x' | 'y'>,
+  allies: Enemy[],
+  radius = CHRONO_ALLY_RADIUS,
+  durationSec = CHRONO_ALLY_HASTE_SEC
+): Enemy[] {
+  const hastened: Enemy[] = [];
+  for (let i = 0; i < allies.length; i++) {
+    const ally = allies[i];
+    if (ally.dead || ally.kind === 'boss_chrono_weaver') continue;
+    if (Math.hypot(ally.x - boss.x, ally.y - boss.y) <= radius) {
+      ally.chronoHasteTimer = Math.max(ally.chronoHasteTimer ?? 0, durationSec);
+      hastened.push(ally);
+    }
+  }
+  return hastened;
+}
+
+export function rewindChronoWeaver(
+  enemy: Enemy,
+  ctx:
+    | { mode: 'classic'; classicMap: ClassicMapConfig }
+    | { mode: 'maze'; distField: number[][] | null; currentPath?: readonly GridPoint[] },
+  tiles = CHRONO_REWIND_TILES
+): { fromX: number; fromY: number; toX: number; toY: number; movedDist: number } {
+  const fromX = enemy.x;
+  const fromY = enemy.y;
+  let remaining = Math.max(0, tiles);
+
+  if (ctx.mode === 'classic') {
+    const paths = ctx.classicMap.paths;
+    const pIdx =
+      typeof enemy.pathIndex === 'number' && enemy.pathIndex >= 0 && enemy.pathIndex < paths.length
+        ? enemy.pathIndex
+        : 0;
+    const path = paths[pIdx];
+    if (path && path.length > 0) {
+      const wpIdx =
+        typeof enemy.waypointIndex === 'number' && Number.isFinite(enemy.waypointIndex)
+          ? Math.max(0, Math.min(path.length - 1, Math.floor(enemy.waypointIndex)))
+          : 1;
+      let prevIdx = Math.max(0, wpIdx - 1);
+      let cx = enemy.x;
+      let cy = enemy.y;
+      while (remaining > 1e-6 && prevIdx >= 0) {
+        const pt = path[prevIdx];
+        const tx = pt.c + 0.5;
+        const ty = pt.r + 0.5;
+        const dx = tx - cx;
+        const dy = ty - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= remaining) {
+          cx = tx;
+          cy = ty;
+          remaining -= dist;
+          if (prevIdx === 0) break;
+          prevIdx -= 1;
+        } else if (dist > 0) {
+          cx += (dx / dist) * remaining;
+          cy += (dy / dist) * remaining;
+          remaining = 0;
+        }
+      }
+      enemy.x = Math.max(0.5, Math.min(COLS - 0.5, cx));
+      enemy.y = Math.max(0.5, Math.min(ROWS - 0.5, cy));
+      const nextWp = Math.min(path.length - 1, prevIdx + 1);
+      enemy.waypointIndex = nextWp;
+      const fwd = path[nextWp];
+      if (fwd) {
+        const fdx = fwd.c + 0.5 - enemy.x;
+        const fdy = fwd.r + 0.5 - enemy.y;
+        if (Math.hypot(fdx, fdy) > 0.001) {
+          enemy.heading = Math.atan2(fdy, fdx);
+        }
+      }
+    }
+    return {
+      fromX,
+      fromY,
+      toX: enemy.x,
+      toY: enemy.y,
+      movedDist: Math.hypot(enemy.x - fromX, enemy.y - fromY),
+    };
+  }
+
+  // Maze mode: prefer explicit currentPath when enemy is near it, else walk up distField.
+  const path = ctx.currentPath;
+  if (path && path.length > 0) {
+    let bestIdx = -1;
+    let bestDistSq = 2.25; // within 1.5 tiles
+    for (let i = 0; i < path.length; i++) {
+      const dSq = (path[i].c + 0.5 - enemy.x) ** 2 + (path[i].r + 0.5 - enemy.y) ** 2;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx >= 0) {
+      let prevIdx = Math.max(0, bestIdx - 1);
+      let cx = enemy.x;
+      let cy = enemy.y;
+      while (remaining > 1e-6 && prevIdx >= 0) {
+        const pt = path[prevIdx];
+        const tx = pt.c + 0.5;
+        const ty = pt.r + 0.5;
+        const dx = tx - cx;
+        const dy = ty - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= remaining) {
+          cx = tx;
+          cy = ty;
+          remaining -= dist;
+          if (prevIdx === 0) break;
+          prevIdx -= 1;
+        } else if (dist > 0) {
+          cx += (dx / dist) * remaining;
+          cy += (dy / dist) * remaining;
+          remaining = 0;
+        }
+      }
+      enemy.x = Math.max(0.5, Math.min(COLS - 0.5, cx));
+      enemy.y = Math.max(0.5, Math.min(ROWS - 0.5, cy));
+      const fwd = path[Math.min(path.length - 1, prevIdx + 1)];
+      if (fwd) {
+        const fdx = fwd.c + 0.5 - enemy.x;
+        const fdy = fwd.r + 0.5 - enemy.y;
+        if (Math.hypot(fdx, fdy) > 0.001) {
+          enemy.heading = Math.atan2(fdy, fdx);
+        }
+      }
+      return {
+        fromX,
+        fromY,
+        toX: enemy.x,
+        toY: enemy.y,
+        movedDist: Math.hypot(enemy.x - fromX, enemy.y - fromY),
+      };
+    }
+  }
+
+  // Fallback maze rewind using distance field uphill walk toward SPAWN.
+  const df = ctx.distField;
+  if (df && df.length === ROWS) {
+    let cc = Math.max(0, Math.min(COLS - 1, Math.floor(enemy.x)));
+    let cr = Math.max(0, Math.min(ROWS - 1, Math.floor(enemy.y)));
+    const steps = Math.max(1, Math.round(remaining));
+    const dirs: ReadonlyArray<[number, number]> = [
+      [0, -1],
+      [-1, 0],
+      [1, 0],
+      [0, 1],
+    ];
+    for (let s = 0; s < steps; s++) {
+      const curD = df[cr]?.[cc] ?? Infinity;
+      if (!Number.isFinite(curD)) break;
+      let bestC = cc;
+      let bestR = cr;
+      let bestSpawnDist = Infinity;
+      for (let d = 0; d < 4; d++) {
+        const nc = cc + dirs[d][0];
+        const nr = cr + dirs[d][1];
+        if (nc < 0 || nc >= COLS || nr < 0 || nr >= ROWS) continue;
+        if (df[nr]?.[nc] === curD + 1) {
+          const sd = Math.hypot(nc - SPAWN.c, nr - SPAWN.r);
+          if (sd < bestSpawnDist) {
+            bestSpawnDist = sd;
+            bestC = nc;
+            bestR = nr;
+          }
+        }
+      }
+      if (bestC === cc && bestR === cr) break;
+      cc = bestC;
+      cr = bestR;
+    }
+    enemy.x = Math.max(0.5, Math.min(COLS - 0.5, cc + 0.5));
+    enemy.y = Math.max(0.5, Math.min(ROWS - 0.5, cr + 0.5));
+  } else {
+    // Minimal safe clamp toward SPAWN when neither path nor distField is available
+    const dx = SPAWN.c + 0.5 - enemy.x;
+    const dy = SPAWN.r + 0.5 - enemy.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 0.001) {
+      const move = Math.min(dist, remaining);
+      enemy.x = Math.max(0.5, Math.min(COLS - 0.5, enemy.x + (dx / dist) * move));
+      enemy.y = Math.max(0.5, Math.min(ROWS - 0.5, enemy.y + (dy / dist) * move));
+    }
+  }
+  return {
+    fromX,
+    fromY,
+    toX: enemy.x,
+    toY: enemy.y,
+    movedDist: Math.hypot(enemy.x - fromX, enemy.y - fromY),
+  };
+}
+
 export interface BossPhaseAction {
   triggered: boolean;
   stage: 2 | 3;
@@ -512,6 +1128,9 @@ export interface BossPhaseAction {
   empRadius: number;
   spawnAirDrones: number;
   dropTroopers: number;
+  burrowedChanged?: 'burrow' | 'surface';
+  chronoRewind?: boolean;
+  chronoHealed?: number;
 }
 
 function stunNearestTowers(
@@ -628,6 +1247,118 @@ export function evaluateBossPhaseTransition(enemy: Enemy, towers: Tower[]): Boss
     };
   }
 
+  if (enemy.kind === 'boss_dread_burrower') {
+    if (!enemy.phase2Triggered && ratio <= def.phase2HpRatio) {
+      enemy.phase2Triggered = true;
+      enemy.burrowTriggered = true;
+      if (def.phase3HpRatio !== null && ratio <= def.phase3HpRatio) {
+        enemy.phase3Triggered = true;
+        enemy.burrowed = false;
+        enemy.burrowSurfaced = true;
+        enemy.speed = +(enemy.speed * def.phase3SpeedPermMul).toFixed(3);
+        enemy.enrageTimer = def.phase3SurgeSec;
+        return {
+          triggered: true,
+          stage: 3,
+          armorShattered: false,
+          shieldGranted: 0,
+          stunnedTowers: [],
+          empRadius: 0,
+          spawnAirDrones: 0,
+          dropTroopers: 0,
+          burrowedChanged: 'surface',
+        };
+      }
+      enemy.burrowed = true;
+      enemy.enrageTimer = def.phase2SurgeSec;
+      return {
+        triggered: true,
+        stage: 2,
+        armorShattered: false,
+        shieldGranted: 0,
+        stunnedTowers: [],
+        empRadius: 0,
+        spawnAirDrones: 0,
+        dropTroopers: 0,
+        burrowedChanged: 'burrow',
+      };
+    }
+    if (enemy.burrowed && def.phase3HpRatio !== null && !enemy.phase3Triggered && ratio <= def.phase3HpRatio) {
+      enemy.phase3Triggered = true;
+      enemy.burrowed = false;
+      enemy.burrowSurfaced = true;
+      enemy.speed = +(enemy.speed * def.phase3SpeedPermMul).toFixed(3);
+      enemy.enrageTimer = def.phase3SurgeSec;
+      return {
+        triggered: true,
+        stage: 3,
+        armorShattered: false,
+        shieldGranted: 0,
+        stunnedTowers: [],
+        empRadius: 0,
+        spawnAirDrones: 0,
+        dropTroopers: 0,
+        burrowedChanged: 'surface',
+      };
+    }
+    return null;
+  }
+
+  if (enemy.kind === 'boss_sky_dreadnought') {
+    if (enemy.phase2Triggered || ratio > def.phase2HpRatio) return null;
+    enemy.phase2Triggered = true;
+    enemy.enrageTimer = def.phase2SurgeSec;
+    return {
+      triggered: true,
+      stage: 2,
+      armorShattered: false,
+      shieldGranted: 0,
+      stunnedTowers: [],
+      empRadius: 0,
+      spawnAirDrones: def.phase2AirDrones,
+      dropTroopers: def.phase2DropTroopers,
+    };
+  }
+
+  if (enemy.kind === 'boss_chrono_weaver') {
+    let stage: 2 | 3 | null = null;
+    if (!enemy.phase2Triggered && ratio <= def.phase2HpRatio) {
+      enemy.phase2Triggered = true;
+      stage = 2;
+    } else if (def.phase3HpRatio !== null && !enemy.phase3Triggered && ratio <= def.phase3HpRatio) {
+      enemy.phase3Triggered = true;
+      stage = 3;
+    }
+    if (stage === null) return null;
+    enemy.chronoRewindCount = (enemy.chronoRewindCount ?? 0) + 1;
+    const prevHp = enemy.hp;
+    const healAmt = Math.round(enemy.maxHp * (def.chronoHealRatio ?? CHRONO_HEAL_RATIO));
+    enemy.hp = Math.min(enemy.maxHp, enemy.hp + healAmt);
+    const actualHealed = Math.max(0, enemy.hp - prevHp);
+    // Cleanse all negative status effects on temporal rewind
+    enemy.slowTimer = 0;
+    enemy.slowFactor = 0;
+    enemy.freezeTimer = 0;
+    enemy.burnTimer = 0;
+    enemy.burnDps = 0;
+    enemy.burnSource = undefined;
+    enemy.acidTimer = 0;
+    enemy.gravityTimer = 0;
+    enemy.enrageTimer = stage === 3 ? def.phase3SurgeSec : def.phase2SurgeSec;
+    return {
+      triggered: true,
+      stage,
+      armorShattered: false,
+      shieldGranted: 0,
+      stunnedTowers: [],
+      empRadius: 0,
+      spawnAirDrones: 0,
+      dropTroopers: 0,
+      chronoRewind: true,
+      chronoHealed: actualHealed,
+    };
+  }
+
   // boss_leviathan — 2 armor shedding thresholds (66% and 33% HP)
   let triggered = false;
   let stage: 2 | 3 = 2;
@@ -672,6 +1403,7 @@ export function evaluateBossPhaseTransition(enemy: Enemy, towers: Tower[]): Boss
 
 export interface BossPeriodicAction {
   spawnSwarmlings: number;
+  dropTroopers?: number;
   stunnedTowers: Tower[];
   empRadius: number;
 }
@@ -698,6 +1430,15 @@ export function stepBossPeriodicAbility(
     };
   }
 
+  if (enemy.kind === 'boss_sky_dreadnought' && def.periodicSpawnCount > 0) {
+    return {
+      spawnSwarmlings: 0,
+      dropTroopers: def.periodicSpawnCount,
+      stunnedTowers: [],
+      empRadius: 0,
+    };
+  }
+
   if (enemy.kind === 'boss_emp') {
     const radius = enemy.empPulseRadius ?? def.empRadius;
     const count = enemy.empPulseCount ?? def.empCount;
@@ -719,8 +1460,8 @@ export function getBossEnrageSpeedMul(
   if ((enemy.enrageTimer ?? 0) <= 0) return 1;
   if (isBossKind(enemy.kind)) {
     const def = BOSS_DEFS[enemy.kind];
-    if (enemy.kind === 'boss_leviathan') {
-      return enemy.phase3Triggered ? def.phase3SurgeMul : def.phase2SurgeMul;
+    if (enemy.phase3Triggered && def.phase3SurgeMul > 1) {
+      return def.phase3SurgeMul;
     }
     return def.phase2SurgeMul;
   }

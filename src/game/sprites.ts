@@ -62,6 +62,12 @@ const ENEMY_FILES: Record<EnemyKind, string> = {
   boss_matriarch: 'xeno_boss_matriarch_idle.webp',
   boss_emp: 'xeno_boss_emp_idle.webp',
   boss_leviathan: 'xeno_boss_leviathan_idle.webp',
+  phase_stalker: 'xeno_phase_stalker_idle.webp',
+  bile_carrier: 'xeno_bile_carrier_idle.webp',
+  aegis_walker: 'xeno_aegis_walker_idle.webp',
+  boss_dread_burrower: 'xeno_boss_dread_burrower_idle.webp',
+  boss_sky_dreadnought: 'xeno_boss_sky_dreadnought_idle.webp',
+  boss_chrono_weaver: 'xeno_boss_chrono_weaver_idle.webp',
 };
 
 const ENEMY_VARIANT_FILES: Record<EnemySpriteVariant, string> = {
