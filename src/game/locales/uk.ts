@@ -664,6 +664,7 @@ export const uk: Record<TKey, string> = {
   'hub.tab.contracts': 'Контракти',
   'hub.tab.codex': 'Кодекс',
   'hub.mode.aria': 'Вибір режиму гри',
+  'hub.mode.selected': 'ОБРАНО',
   'hub.mode.classic.title': 'КЛАСИКА',
   'hub.mode.classic.sub': 'Готові доріжки · Пряма покупка',
   'hub.mode.maze.title': 'ЛАБІРИНТ',

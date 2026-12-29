@@ -671,6 +671,7 @@ export const ptBr: Record<TKey, string> = {
   'hub.tab.contracts': 'Contratos',
   'hub.tab.codex': 'Códice',
   'hub.mode.aria': 'Escolher modo de jogo',
+  'hub.mode.selected': 'ATIVO',
   'hub.mode.classic.title': 'CLÁSSICO',
   'hub.mode.classic.sub': 'Rotas fixas · Compra direta',
   'hub.mode.maze.title': 'LABIRINTO',

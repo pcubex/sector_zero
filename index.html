@@ -333,7 +333,25 @@
       <!-- Full Main Menu Hub Screen -->
       <section id="menu-screen" class="visible" aria-label="Main Menu" data-i18n-aria="menu.aria">
         <div class="menu-top-bar">
-          <div id="menu-stars-label" class="sector-star-total tabular-nums">★ 0/75</div>
+          <div class="menu-stars-hud">
+            <div class="menu-stars-row">
+              <div id="menu-stars-label" class="sector-star-total tabular-nums">★ 0/90</div>
+              <svg class="menu-stars-telemetry" width="44" height="12" viewBox="0 0 44 12" fill="none" aria-hidden="true">
+                <rect x="0" y="9" width="3" height="3" fill="currentColor" opacity="0.35" />
+                <rect x="5" y="6" width="3" height="6" fill="currentColor" opacity="0.55" />
+                <rect x="10" y="8" width="3" height="4" fill="currentColor" opacity="0.35" />
+                <rect x="15" y="3" width="3" height="9" fill="currentColor" opacity="0.7" />
+                <rect x="20" y="7" width="3" height="5" fill="currentColor" opacity="0.45" />
+                <rect x="25" y="5" width="3" height="7" fill="currentColor" opacity="0.6" />
+                <rect x="30" y="9" width="3" height="3" fill="currentColor" opacity="0.35" />
+                <rect x="35" y="4" width="3" height="8" fill="currentColor" opacity="0.7" />
+                <rect x="40" y="8" width="4" height="4" fill="currentColor" opacity="0.4" />
+              </svg>
+            </div>
+            <div class="menu-stars-track" aria-hidden="true">
+              <div id="menu-stars-fill" class="menu-stars-fill"></div>
+            </div>
+          </div>
           <div class="menu-top-actions">
             <button id="btn-menu-lang" type="button" class="lang-btn" data-i18n-title="lang.tip" aria-label="Language">EN</button>
             <button
@@ -356,9 +374,17 @@
         <div id="hub-viewport" class="hub-viewport">
           <div id="hub-panel-play" class="hub-panel hub-panel-play" role="tabpanel" aria-labelledby="hub-tab-play">
             <div id="menu-hero" class="menu-hero">
+              <div class="hero-armor-overlay" aria-hidden="true">
+                <span class="hero-corner hero-corner-tl"></span>
+                <span class="hero-corner hero-corner-tr"></span>
+                <span class="hero-corner hero-corner-bl"></span>
+                <span class="hero-corner hero-corner-br"></span>
+                <span class="hero-side-ticks hero-side-ticks-l"></span>
+                <span class="hero-side-ticks hero-side-ticks-r"></span>
+              </div>
               <div class="menu-badge" data-i18n="menu.badge">TACTICAL DEFENSE · v2.13</div>
               <div class="menu-hero-text">
-                <h1 class="menu-title">SECTOR ZERO</h1>
+                <h1 class="menu-title"><span class="title-sector">SECTOR</span> <span class="title-zero">ZERO</span></h1>
                 <p class="menu-tagline" data-i18n="menu.tagline">Fortify 15 colonial sectors against ground &amp; aerial Xenos swarms.</p>
               </div>
             </div>
@@ -374,10 +400,33 @@
               >
                 <span class="hub-mode-head">
                   <span class="hub-mode-title" data-i18n="hub.mode.classic.title">CLASSIC</span>
-                  <span class="hub-mode-check" aria-hidden="true">✓</span>
+                  <span class="hub-mode-status">
+                    <span class="hub-mode-selected-pill" data-i18n="hub.mode.selected">SELECTED</span>
+                    <span class="hub-mode-check" aria-hidden="true">✓</span>
+                  </span>
                 </span>
                 <span class="hub-mode-sub" data-i18n="hub.mode.classic.sub">Fixed lanes · Direct buy</span>
-                <span id="mode-classic-stars" class="hub-mode-stars tabular-nums">★ 0/30</span>
+                <span id="mode-classic-stars" class="hub-mode-stars tabular-nums">★ 0/45</span>
+                <svg class="hub-mode-blueprint hub-bp-classic" viewBox="0 0 124 78" fill="none" aria-hidden="true">
+                  <!-- Isometric tactical grid -->
+                  <path d="M62 8L116 39L62 70L8 39Z" stroke="currentColor" stroke-width="0.9" stroke-opacity="0.45" />
+                  <path d="M35 23.5L89 54.5M89 23.5L35 54.5M48.5 15.8L102.5 46.8M21.5 31.3L75.5 62.3M75.5 15.8L21.5 46.8M102.5 31.3L48.5 62.3" stroke="currentColor" stroke-width="0.55" stroke-opacity="0.28" />
+                  <!-- Winding classic lane path -->
+                  <path d="M22 44L44 31L66 44L88 31L104 40" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.24" />
+                  <path d="M22 44L44 31L66 44L88 31L104 40" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 3" />
+                  <!-- Direction chevron -->
+                  <path d="M97 33.5L105 40.5L95 41.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+                  <!-- Isometric Turret 1 (upper left) -->
+                  <polygon points="44,14 54,19.8 44,25.5 34,19.8" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.1" />
+                  <path d="M34 19.8V24.5L44 30.2L54 24.5V19.8" stroke="currentColor" stroke-width="1" stroke-opacity="0.75" />
+                  <circle cx="44" cy="19.5" r="3" stroke="currentColor" stroke-width="1.1" />
+                  <path d="M46.5 18.2L54 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                  <!-- Isometric Turret 2 (lower center) -->
+                  <polygon points="74,44 84,49.8 74,55.5 64,49.8" fill="currentColor" fill-opacity="0.22" stroke="currentColor" stroke-width="1.1" />
+                  <path d="M64 49.8V54.5L74 60.2L84 54.5V49.8" stroke="currentColor" stroke-width="1" stroke-opacity="0.75" />
+                  <circle cx="74" cy="49.5" r="3" stroke="currentColor" stroke-width="1.1" />
+                  <path d="M71.5 48.2L63.5 43.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                </svg>
               </button>
 
               <button
@@ -390,10 +439,31 @@
               >
                 <span class="hub-mode-head">
                   <span class="hub-mode-title" data-i18n="hub.mode.maze.title">MAZE</span>
-                  <span class="hub-mode-check" aria-hidden="true">✓</span>
+                  <span class="hub-mode-status">
+                    <span class="hub-mode-selected-pill" data-i18n="hub.mode.selected">SELECTED</span>
+                    <span class="hub-mode-check" aria-hidden="true">✓</span>
+                  </span>
                 </span>
                 <span class="hub-mode-sub" data-i18n="hub.mode.maze.sub">Build maze · 5 drop-pods</span>
                 <span id="mode-maze-stars" class="hub-mode-stars tabular-nums">★ 0/45</span>
+                <svg class="hub-mode-blueprint hub-bp-maze" viewBox="0 0 124 78" fill="none" aria-hidden="true">
+                  <!-- Isometric base platform -->
+                  <polygon points="62,10 114,40 62,70 10,40" fill="currentColor" fill-opacity="0.06" stroke="currentColor" stroke-width="1" stroke-opacity="0.55" />
+                  <path d="M10 40V45L62 75L114 45V40" stroke="currentColor" stroke-width="0.9" stroke-opacity="0.45" />
+                  <!-- Isometric extruded barricade walls -->
+                  <polygon points="62,17 88,32 82,35.5 56,20.5" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.05" />
+                  <path d="M56 20.5V27L82 42L88 38.5V32" stroke="currentColor" stroke-width="0.95" />
+                  <polygon points="36,32 62,47 56,50.5 30,35.5" fill="currentColor" fill-opacity="0.24" stroke="currentColor" stroke-width="1.05" />
+                  <path d="M30 35.5V42L56 57L62 53.5V47" stroke="currentColor" stroke-width="0.95" />
+                  <polygon points="68,42 94,27 100,30.5 74,45.5" fill="currentColor" fill-opacity="0.2" stroke="currentColor" stroke-width="1.05" />
+                  <path d="M68 42V48.5L74 52L100 37V30.5" stroke="currentColor" stroke-width="0.95" />
+                  <!-- Drop-pod nodes inside maze -->
+                  <ellipse cx="62" cy="36" rx="4.5" ry="2.6" fill="currentColor" fill-opacity="0.32" stroke="currentColor" stroke-width="1.1" />
+                  <path d="M57.5 36V30.5M66.5 36V30.5" stroke="currentColor" stroke-width="1" />
+                  <ellipse cx="62" cy="30.5" rx="4.5" ry="2.6" fill="currentColor" fill-opacity="0.45" stroke="currentColor" stroke-width="1.1" />
+                  <circle cx="44" cy="28" r="2.2" fill="currentColor" fill-opacity="0.7" />
+                  <circle cx="80" cy="52" r="2.2" fill="currentColor" fill-opacity="0.7" />
+                </svg>
               </button>
             </div>
 
@@ -403,16 +473,51 @@
                 <span data-i18n="deploy.tag">DEPLOY ›</span>
               </button>
               <button id="btn-menu-play" type="button" class="menu-btn menu-btn-primary">
-                PLAY: CLASSIC
+                <span class="cta-wing cta-wing-left" aria-hidden="true">
+                  <span class="cta-hazard"></span>
+                  <span class="cta-vent"></span>
+                </span>
+                <span class="cta-core">
+                  <svg class="cta-play-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+                    <polygon points="3,1.5 14.5,8 3,14.5" fill="currentColor" />
+                  </svg>
+                  <span id="menu-play-label">PLAY: CLASSIC</span>
+                </span>
+                <span class="cta-wing cta-wing-right" aria-hidden="true">
+                  <span class="cta-vent"></span>
+                  <span class="cta-hazard"></span>
+                </span>
+                <span class="cta-subtag" aria-hidden="true">DEPLOY / ENGAGE</span>
               </button>
               <div class="hub-special-row">
                 <button id="btn-menu-daily" type="button" class="menu-btn hub-special-btn hub-btn-daily">
-                  <span class="hub-special-title" data-i18n="daily.title">Daily Sector</span>
-                  <span id="menu-daily-status" class="hub-special-meta tabular-nums">Not cleared today</span>
+                  <span class="hub-special-body">
+                    <span class="hub-special-title" data-i18n="daily.title">Daily Sector</span>
+                    <span id="menu-daily-status" class="hub-special-meta tabular-nums">Not cleared today</span>
+                  </span>
+                  <svg class="hub-daily-radar" width="46" height="46" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+                    <circle cx="32" cy="32" r="27" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.65" />
+                    <circle cx="32" cy="32" r="19" stroke="currentColor" stroke-width="0.9" stroke-opacity="0.45" stroke-dasharray="3 2.5" />
+                    <circle cx="32" cy="32" r="11" stroke="currentColor" stroke-width="0.9" stroke-opacity="0.4" />
+                    <line x1="32" y1="3" x2="32" y2="61" stroke="currentColor" stroke-width="0.8" stroke-opacity="0.35" />
+                    <line x1="3" y1="32" x2="61" y2="32" stroke="currentColor" stroke-width="0.8" stroke-opacity="0.35" />
+                    <path d="M32 32L51 13A27 27 0 0 1 59 32Z" fill="currentColor" fill-opacity="0.22" />
+                    <line x1="32" y1="32" x2="51" y2="13" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.9" />
+                    <circle cx="43" cy="23" r="2.2" fill="#fbbf24" />
+                    <circle cx="24" cy="40" r="1.5" fill="currentColor" fill-opacity="0.85" />
+                    <circle cx="32" cy="32" r="2.4" fill="currentColor" />
+                  </svg>
                 </button>
                 <button id="btn-menu-endless" type="button" class="menu-btn hub-special-btn menu-btn-endless">
-                  <span class="hub-special-title" data-i18n="menu.endless">ENDLESS BREACH</span>
-                  <span id="menu-endless-best" class="hub-special-meta tabular-nums">BEST WAVE 1</span>
+                  <span class="hub-special-body">
+                    <span class="hub-special-title" data-i18n="menu.endless">ENDLESS BREACH</span>
+                    <span id="menu-endless-best" class="hub-special-meta tabular-nums">BEST WAVE 1</span>
+                  </span>
+                  <svg class="hub-endless-warn" width="24" height="22" viewBox="0 0 28 24" fill="none" aria-hidden="true">
+                    <path d="M14 2L26.2 22.5H1.8L14 2Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round" fill="currentColor" fill-opacity="0.14" />
+                    <line x1="14" y1="9" x2="14" y2="15.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
+                    <circle cx="14" cy="19" r="1.35" fill="currentColor" />
+                  </svg>
                 </button>
               </div>
             </div>

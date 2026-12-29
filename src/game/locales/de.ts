@@ -671,6 +671,7 @@ export const de: Record<TKey, string> = {
   'hub.tab.contracts': 'Verträge',
   'hub.tab.codex': 'Kodex',
   'hub.mode.aria': 'Spielmodus wählen',
+  'hub.mode.selected': 'AKTIV',
   'hub.mode.classic.title': 'KLASSIK',
   'hub.mode.classic.sub': 'Feste Spuren · Direktkauf',
   'hub.mode.maze.title': 'LABYRINTH',

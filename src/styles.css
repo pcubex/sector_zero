@@ -6562,4 +6562,2389 @@ html.tg-fullscreen .menu-emblem svg {
   }
 }
 
+/* ==================================================================
+   TACTICAL SCI-FI ARMORED HUD — UNIFIED DESIGN SYSTEM (ALL SCREENS)
+   Chamfered 45deg steel frames, dual-layer borders, amber/cyan/red
+   neon accents, hazard stripes, isometric blueprints & telemetry.
+   ================================================================== */
+
+:root {
+  /* Progressive gradient interpolation color space */
+  --in-oklab: ;
+  /* Armored Steel Palette */
+  --hud-bg-deep: #070c14;
+  --hud-bg-mid: #0d1522;
+  --hud-panel-top: #141f30;
+  --hud-panel-bot: #09101b;
+  --hud-surface-hi: #1b2a3f;
+  --hud-surface-lo: #0c1421;
+  --hud-steel-edge: #3d526b;
+  --hud-steel-hi: #647f9e;
+  --hud-steel-dark: #1d2b3c;
+
+  /* Tactical Accents */
+  --hud-amber: #f59e0b;
+  --hud-amber-bright: #fbbf24;
+  --hud-amber-pale: #fef3c7;
+  --hud-amber-glow: rgba(245, 158, 11, 0.36);
+
+  --hud-cyan: #38bdf8;
+  --hud-cyan-bright: #7dd3fc;
+  --hud-cyan-pale: #e0f2fe;
+  --hud-cyan-glow: rgba(56, 189, 248, 0.32);
+
+  --hud-danger: #ef4444;
+  --hud-danger-warm: #f97316;
+  --hud-danger-glow: rgba(239, 68, 68, 0.34);
+
+  --hud-emerald: #22c55e;
+  --hud-emerald-glow: rgba(34, 197, 94, 0.34);
+
+  /* 45-degree Chamfered Polygon Primitives (outer + matched 1.5px inner) */
+  --hud-poly-xs: polygon(
+    6px 0, calc(100% - 6px) 0,
+    100% 6px, 100% calc(100% - 6px),
+    calc(100% - 6px) 100%, 6px 100%,
+    0 calc(100% - 6px), 0 6px
+  );
+  --hud-poly-xs-in: polygon(
+    5.3px 0, calc(100% - 5.3px) 0,
+    100% 5.3px, 100% calc(100% - 5.3px),
+    calc(100% - 5.3px) 100%, 5.3px 100%,
+    0 calc(100% - 5.3px), 0 5.3px
+  );
+  --hud-poly-sm: polygon(
+    8px 0, calc(100% - 8px) 0,
+    100% 8px, 100% calc(100% - 8px),
+    calc(100% - 8px) 100%, 8px 100%,
+    0 calc(100% - 8px), 0 8px
+  );
+  --hud-poly-sm-in: polygon(
+    7.3px 0, calc(100% - 7.3px) 0,
+    100% 7.3px, 100% calc(100% - 7.3px),
+    calc(100% - 7.3px) 100%, 7.3px 100%,
+    0 calc(100% - 7.3px), 0 7.3px
+  );
+  --hud-poly-md: polygon(
+    11px 0, calc(100% - 11px) 0,
+    100% 11px, 100% calc(100% - 11px),
+    calc(100% - 11px) 100%, 11px 100%,
+    0 calc(100% - 11px), 0 11px
+  );
+  --hud-poly-md-in: polygon(
+    10.2px 0, calc(100% - 10.2px) 0,
+    100% 10.2px, 100% calc(100% - 10.2px),
+    calc(100% - 10.2px) 100%, 10.2px 100%,
+    0 calc(100% - 10.2px), 0 10.2px
+  );
+  --hud-poly-lg: polygon(
+    15px 0, calc(100% - 15px) 0,
+    100% 15px, 100% calc(100% - 15px),
+    calc(100% - 15px) 100%, 15px 100%,
+    0 calc(100% - 15px), 0 15px
+  );
+  --hud-poly-lg-in: polygon(
+    14.1px 0, calc(100% - 14.1px) 0,
+    100% 14.1px, 100% calc(100% - 14.1px),
+    calc(100% - 14.1px) 100%, 14.1px 100%,
+    0 calc(100% - 14.1px), 0 14.1px
+  );
+
+  /* Hazard Stripe Textures */
+  --hud-hazard-amber: repeating-linear-gradient(
+    -45deg,
+    #f59e0b 0 6px,
+    #111824 6px 12px
+  );
+  --hud-hazard-red: repeating-linear-gradient(
+    -45deg,
+    rgba(239, 68, 68, 0.85) 0 5px,
+    rgba(16, 12, 16, 0.9) 5px 10px
+  );
+
+  /* Shared metallic frame border & interior gradients */
+  --hud-frame-steel: linear-gradient(145deg, #647f9e 0%, #2c3e55 38%, #1e2d40 64%, #4f6c8c 100%);
+  --hud-frame-cyan: linear-gradient(145deg, #7dd3fc 0%, #0ea5e9 34%, #1e3a5f 65%, #38bdf8 100%);
+  --hud-frame-amber: linear-gradient(145deg, #fde68a 0%, #f59e0b 38%, #92400e 68%, #fbbf24 100%);
+  --hud-frame-danger: linear-gradient(145deg, #f97316 0%, #ef4444 42%, #7f1d1d 70%, #f97316 100%);
+  --hud-frame-emerald: linear-gradient(145deg, #86efac 0%, #22c55e 40%, #14532d 70%, #4ade80 100%);
+
+  --hud-fill-steel: linear-gradient(180deg, #162233 0%, #0b121e 100%);
+  --hud-fill-dark: linear-gradient(180deg, #101a29 0%, #080d16 100%);
+  --hud-fill-cyan: linear-gradient(180deg, #13293f 0%, #0a1624 100%);
+  --hud-fill-amber: linear-gradient(180deg, #2e200f 0%, #151009 100%);
+  --hud-fill-danger: linear-gradient(180deg, #2c1415 0%, #140a0c 100%);
+
+  /* Override base palette tokens so legacy rules stay harmonious */
+  --bg-outer: #050910;
+  --bg-app: #080e18;
+  --bg-panel: #070c14;
+  --bg-surface: #111c2b;
+  --bg-elevated: #18263a;
+  --border-subtle: #25364c;
+  --border-strong: #3e5572;
+}
+
+@supports (background: linear-gradient(in oklab, white, black)) {
+  :root {
+    --in-oklab: in oklab;
+  }
+}
+
+/* Global Steel Tactical Background & Subtle Scanline Grid */
+html,
+body {
+  background-color: var(--hud-bg-deep);
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgba(56, 189, 248, 0.08), transparent 55%),
+    linear-gradient(180deg var(--in-oklab), var(--hud-bg-deep) 0%, var(--hud-bg-mid) 100%);
+}
+
+#app-shell {
+  background-color: var(--hud-bg-deep);
+  background-image:
+    linear-gradient(180deg var(--in-oklab), rgba(13, 21, 34, 0.96) 0%, rgba(7, 12, 20, 0.98) 100%);
+  border-left-color: rgba(56, 189, 248, 0.16);
+  border-right-color: rgba(56, 189, 248, 0.16);
+  box-shadow: 0 0 42px rgba(0, 0, 0, 0.72);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--hud-amber-bright);
+  outline-offset: 2px;
+}
+
+/* ==================================================================
+   MAIN MENU — TACTICAL SCI-FI ARMORED HUB
+   ================================================================== */
+#menu-screen {
+  background:
+    radial-gradient(ellipse at 50% 10%, rgba(56, 189, 248, 0.12) 0%, transparent 52%),
+    radial-gradient(ellipse at 50% 62%, rgba(245, 158, 11, 0.08) 0%, transparent 54%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(148, 163, 184, 0.022) 0,
+      rgba(148, 163, 184, 0.022) 1px,
+      transparent 1px,
+      transparent 24px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(148, 163, 184, 0.018) 0,
+      rgba(148, 163, 184, 0.018) 1px,
+      transparent 1px,
+      transparent 24px
+    ),
+    linear-gradient(180deg var(--in-oklab), #0d1522 0%, #070c14 100%);
+}
+
+#menu-screen::before {
+  height: 4px;
+  background-image: var(--hud-hazard-amber);
+  border-bottom: 1px solid rgba(251, 191, 36, 0.35);
+  box-shadow: 0 1px 10px rgba(245, 158, 11, 0.25);
+}
+
+/* Top Bar: Star Telemetry Progress + Octagonal Buttons */
+.menu-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.menu-stars-hud {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 132px;
+  padding: 5px 10px 6px;
+  background: linear-gradient(90deg, rgba(19, 30, 46, 0.86) 0%, rgba(11, 18, 29, 0.4) 100%);
+  border-top: 1px solid rgba(100, 127, 158, 0.42);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.22);
+}
+
+.menu-stars-hud::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: 0;
+  width: 34px;
+  height: 3px;
+  background: repeating-linear-gradient(
+    -55deg,
+    rgba(125, 211, 252, 0.55) 0 3px,
+    transparent 3px 6px
+  );
+  pointer-events: none;
+}
+
+.menu-stars-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.menu-stars-hud #menu-stars-label {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--hud-amber-bright);
+  text-shadow: 0 0 10px var(--hud-amber-glow);
+}
+
+.menu-stars-telemetry {
+  color: var(--hud-cyan-bright);
+  opacity: 0.65;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.menu-stars-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  background: rgba(15, 23, 38, 0.95);
+  border: 1px solid rgba(100, 127, 158, 0.36);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.menu-stars-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #d97706 0%, #fbbf24 65%, #fef08a 100%);
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.7);
+  transition: width 240ms ease-out;
+}
+
+/* Octagonal Chamfered Top Action Buttons (Lang & Settings) */
+.menu-top-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.55));
+}
+
+#btn-menu-lang,
+#btn-lang,
+#btn-sectors-back,
+.btn-hub-settings {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  min-height: 36px;
+  padding: 0 12px;
+  clip-path: var(--hud-poly-sm);
+  background: var(--hud-frame-steel);
+  color: var(--hud-cyan-pale);
+  font-family: var(--font-mono);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  transition: transform var(--motion-state), filter 140ms ease, color 140ms ease;
+}
+
+#btn-menu-lang::before,
+#btn-lang::before,
+#btn-sectors-back::before,
+.btn-hub-settings::before {
+  content: '';
+  position: absolute;
+  inset: 1.5px;
+  z-index: -1;
+  clip-path: var(--hud-poly-sm-in);
+  background: linear-gradient(180deg, #1b283b 0%, #0d1624 100%);
+  pointer-events: none;
+}
+
+#btn-menu-lang {
+  background: var(--hud-frame-amber);
+  color: var(--hud-amber-pale);
+  min-width: 54px;
+}
+
+#btn-menu-lang::before {
+  background: linear-gradient(180deg, #272017 0%, #12151e 100%);
+}
+
+#btn-menu-lang::after {
+  color: var(--hud-amber-bright);
+  opacity: 0.95;
+}
+
+.btn-hub-settings {
+  background: linear-gradient(145deg, #7dd3fc 0%, #3b5370 42%, #1d2c40 68%, #647f9e 100%);
+  color: #cbd5e1;
+  min-width: 40px;
+  padding: 0 10px;
+}
+
+#btn-menu-lang:hover,
+#btn-lang:hover,
+#btn-sectors-back:hover,
+.btn-hub-settings:hover {
+  filter: brightness(1.16);
+}
+
+/* ==================================================================
+   HERO BANNER — ARMORED CHAMFERED VIEWPORT + DUAL-TONE TITLE
+   ================================================================== */
+.menu-hero {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  overflow: visible;
+  padding: 14px 16px 15px;
+  filter:
+    drop-shadow(0 10px 24px rgba(0, 0, 0, 0.72))
+    drop-shadow(0 0 10px rgba(56, 189, 248, 0.16));
+}
+
+/* Outer metallic chamfered bezel */
+.menu-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  clip-path: var(--hud-poly-lg);
+  background: linear-gradient(
+    145deg,
+    #7dd3fc 0%,
+    #3d5572 24%,
+    #1b2a3e 50%,
+    #38bdf8 78%,
+    #647f9e 100%
+  );
+  pointer-events: none;
+}
+
+/* Inner clipped hero canvas (fallback tactical bg + hero_banner.webp) */
+.menu-hero::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  z-index: 0;
+  clip-path: var(--hud-poly-lg-in);
+  background-color: #0b121e;
+  background-image:
+    linear-gradient(180deg, rgba(7, 12, 20, 0.68) 0%, rgba(7, 12, 20, 0.14) 44%, rgba(7, 12, 20, 0.94) 100%),
+    radial-gradient(ellipse at 78% 28%, rgba(245, 158, 11, 0.34) 0%, rgba(234, 88, 12, 0.14) 36%, transparent 66%),
+    radial-gradient(ellipse at 18% 72%, rgba(56, 189, 248, 0.24) 0%, transparent 58%),
+    linear-gradient(135deg, #1b283a 0%, #0d1522 54%, #1e1511 100%);
+  background-size: cover;
+  background-position: center;
+  pointer-events: none;
+}
+
+.menu-hero.has-hero-banner::after {
+  background-image:
+    linear-gradient(180deg, rgba(7, 12, 20, 0.56) 0%, rgba(7, 12, 20, 0.08) 42%, rgba(7, 12, 20, 0.92) 96%),
+    var(--hero-banner-url);
+  background-size: cover;
+  background-position: center;
+}
+
+/* Reinforced Corner Brackets + Side Technical Ticks */
+.hero-armor-overlay {
+  position: absolute;
+  inset: 2px;
+  z-index: 1;
+  clip-path: var(--hud-poly-lg-in);
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(125, 211, 252, 0.03) 0,
+    rgba(125, 211, 252, 0.03) 1px,
+    transparent 1px,
+    transparent 4px
+  );
+  box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.2);
+}
+
+.hero-corner {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  pointer-events: none;
+}
+
+.hero-corner-tl {
+  top: 6px;
+  left: 6px;
+  border-top: 2px solid var(--hud-cyan-bright);
+  border-left: 2px solid var(--hud-cyan-bright);
+  box-shadow: -2px -2px 8px rgba(56, 189, 248, 0.35);
+}
+
+.hero-corner-tr {
+  top: 6px;
+  right: 6px;
+  border-top: 2px solid var(--hud-cyan-bright);
+  border-right: 2px solid var(--hud-cyan-bright);
+  box-shadow: 2px -2px 8px rgba(56, 189, 248, 0.35);
+}
+
+.hero-corner-bl {
+  bottom: 6px;
+  left: 6px;
+  border-bottom: 2px solid rgba(251, 191, 36, 0.8);
+  border-left: 2px solid rgba(251, 191, 36, 0.8);
+}
+
+.hero-corner-br {
+  bottom: 6px;
+  right: 6px;
+  border-bottom: 2px solid rgba(56, 189, 248, 0.8);
+  border-right: 2px solid rgba(56, 189, 248, 0.8);
+}
+
+.hero-side-ticks {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 4px;
+  height: 44px;
+  background: repeating-linear-gradient(
+    180deg,
+    rgba(125, 211, 252, 0.65) 0 3px,
+    transparent 3px 8px
+  );
+  pointer-events: none;
+}
+
+.hero-side-ticks-l {
+  left: 3px;
+}
+
+.hero-side-ticks-r {
+  right: 3px;
+}
+
+/* Chamfered Cyan Version Badge (keeps ::before emerald LED dot!) */
+.menu-hero .menu-badge {
+  position: relative;
+  isolation: isolate;
+  z-index: 2;
+  border: 0;
+  border-radius: 0;
+  padding: 4px 11px;
+  clip-path: var(--hud-poly-xs);
+  background: linear-gradient(135deg, rgba(125, 211, 252, 0.9) 0%, rgba(14, 165, 233, 0.55) 100%);
+  color: var(--hud-cyan-pale);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  backdrop-filter: blur(4px);
+}
+
+.menu-hero .menu-badge::after {
+  content: '';
+  position: absolute;
+  inset: 1.25px;
+  z-index: -1;
+  clip-path: var(--hud-poly-xs-in);
+  background: rgba(8, 16, 28, 0.88);
+  pointer-events: none;
+}
+
+.menu-hero-text {
+  z-index: 2;
+}
+
+/* Dual-tone SECTOR (Amber Gold) + ZERO (Tactical Cyan) Title */
+.menu-hero .menu-title {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  line-height: 1.02;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.24em;
+  text-shadow: none;
+}
+
+.menu-title .title-sector {
+  background: linear-gradient(180deg, #fef3c7 0%, #fbbf24 44%, #d97706 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 10px rgba(245, 158, 11, 0.45));
+}
+
+.menu-title .title-zero {
+  background: linear-gradient(180deg, #e0f2fe 0%, #7dd3fc 42%, #0284c7 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 10px rgba(56, 189, 248, 0.42));
+}
+
+.menu-hero .menu-tagline {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.36;
+  color: #dbeafe;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.95);
+}
+
+/* ==================================================================
+   MODE CARDS — DUAL-LAYER CHAMFERED ARMOR + ISOMETRIC SVG BLUEPRINTS
+   ================================================================== */
+.hub-mode-card {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+  min-height: 98px;
+  padding: 11px 12px 10px;
+  gap: 5px;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.52));
+  transition: transform var(--motion-state), filter 160ms ease;
+}
+
+.hub-mode-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: var(--hud-poly-md);
+  background: var(--hud-frame-steel);
+  pointer-events: none;
+  transition: background 160ms ease;
+}
+
+.hub-mode-card::after {
+  content: '';
+  position: absolute;
+  inset: 1.8px;
+  z-index: -1;
+  clip-path: var(--hud-poly-md-in);
+  background: var(--hud-fill-steel);
+  pointer-events: none;
+  transition: background 160ms ease;
+}
+
+/* Classic Card: Warm Amber Frame (subtle when inactive, glowing when active) */
+.hub-mode-card[data-hub-mode="classic"]::before {
+  background: linear-gradient(145deg, rgba(251, 191, 36, 0.62) 0%, rgba(146, 64, 14, 0.55) 55%, rgba(245, 158, 11, 0.52) 100%);
+}
+
+.hub-mode-card[data-hub-mode="classic"]::after {
+  background:
+    radial-gradient(circle at 86% 88%, rgba(245, 158, 11, 0.14), transparent 58%),
+    linear-gradient(180deg, #1b1a1d 0%, #0d1119 100%);
+}
+
+.hub-mode-card[data-hub-mode="classic"][aria-checked="true"] {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  filter:
+    drop-shadow(0 5px 14px rgba(0, 0, 0, 0.62))
+    drop-shadow(0 0 11px rgba(245, 158, 11, 0.34));
+}
+
+.hub-mode-card[data-hub-mode="classic"][aria-checked="true"]::before {
+  background: var(--hud-frame-amber);
+}
+
+.hub-mode-card[data-hub-mode="classic"][aria-checked="true"]::after {
+  background:
+    radial-gradient(circle at 84% 86%, rgba(245, 158, 11, 0.24), transparent 62%),
+    linear-gradient(180deg, rgba(56, 36, 14, 0.96) 0%, #141216 100%);
+}
+
+/* Maze Card: Cold Tactical Cyan Frame */
+.hub-mode-card[data-hub-mode="maze"]::before {
+  background: linear-gradient(145deg, rgba(125, 211, 252, 0.72) 0%, rgba(30, 58, 95, 0.72) 55%, rgba(56, 189, 248, 0.66) 100%);
+}
+
+.hub-mode-card[data-hub-mode="maze"]::after {
+  background:
+    radial-gradient(circle at 86% 88%, rgba(56, 189, 248, 0.16), transparent 60%),
+    linear-gradient(180deg, #112236 0%, #09131f 100%);
+}
+
+.hub-mode-card[data-hub-mode="maze"][aria-checked="true"] {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  filter:
+    drop-shadow(0 5px 14px rgba(0, 0, 0, 0.62))
+    drop-shadow(0 0 11px rgba(56, 189, 248, 0.36));
+}
+
+.hub-mode-card[data-hub-mode="maze"][aria-checked="true"]::before {
+  background: var(--hud-frame-cyan);
+}
+
+.hub-mode-card[data-hub-mode="maze"][aria-checked="true"]::after {
+  background:
+    radial-gradient(circle at 84% 86%, rgba(56, 189, 248, 0.26), transparent 62%),
+    linear-gradient(180deg, rgba(14, 46, 72, 0.96) 0%, #091522 100%);
+}
+
+.hub-mode-head {
+  position: relative;
+  z-index: 2;
+  min-height: 20px;
+}
+
+.hub-mode-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.hub-mode-selected-pill {
+  display: none;
+  align-items: center;
+  padding: 2px 6px;
+  clip-path: var(--hud-poly-xs);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  line-height: 1.1;
+}
+
+.hub-mode-card[data-hub-mode="classic"][aria-checked="true"] .hub-mode-selected-pill {
+  display: inline-flex;
+  background: rgba(245, 158, 11, 0.24);
+  color: var(--hud-amber-pale);
+  box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.72);
+}
+
+.hub-mode-card[data-hub-mode="maze"][aria-checked="true"] .hub-mode-selected-pill {
+  display: inline-flex;
+  background: rgba(56, 189, 248, 0.22);
+  color: var(--hud-cyan-pale);
+  box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.72);
+}
+
+.hub-mode-check {
+  border-color: rgba(148, 163, 184, 0.45);
+}
+
+.hub-mode-sub,
+.hub-mode-stars {
+  position: relative;
+  z-index: 2;
+}
+
+.hub-mode-sub {
+  max-width: 74%;
+  color: #cbd5e1;
+}
+
+.hub-mode-card[data-hub-mode="maze"] .hub-mode-stars {
+  color: var(--hud-cyan-bright);
+}
+
+.hub-mode-blueprint {
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  width: 88px;
+  height: 56px;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.28;
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.hub-bp-classic {
+  color: var(--hud-amber-bright);
+}
+
+.hub-bp-maze {
+  color: var(--hud-cyan-bright);
+}
+
+.hub-mode-card[aria-checked="true"] .hub-mode-blueprint {
+  opacity: 0.36;
+}
+
+/* ==================================================================
+   INDUSTRIAL ARMORED PRIMARY CTA ("PLAY: CLASSIC / MAZE")
+   Side steel wings + hazard stripes + glowing amber chamfered core
+   ================================================================== */
+#btn-menu-play.menu-btn-primary {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(26px, 52px) minmax(0, 1fr) minmax(26px, 52px);
+  align-items: stretch;
+  width: 100%;
+  min-height: 62px;
+  padding: 0 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+  filter:
+    drop-shadow(0 6px 14px rgba(0, 0, 0, 0.7))
+    drop-shadow(0 0 12px rgba(245, 158, 11, 0.26));
+  transition: transform var(--motion-state), filter 160ms ease;
+}
+
+#btn-menu-play.menu-btn-primary:hover {
+  filter:
+    drop-shadow(0 7px 16px rgba(0, 0, 0, 0.76))
+    drop-shadow(0 0 18px rgba(251, 191, 36, 0.44));
+}
+
+#btn-menu-play.menu-btn-primary:active {
+  transform: translateY(1px) scale(0.992);
+}
+
+/* Armored backing plate connecting wings and core */
+#btn-menu-play.menu-btn-primary::before {
+  content: '';
+  position: absolute;
+  inset: 4px 0 8px;
+  z-index: -2;
+  clip-path: var(--hud-poly-md);
+  background: linear-gradient(180deg, #4b617a 0%, #1c2838 50%, #3a4f66 100%);
+  pointer-events: none;
+}
+
+#btn-menu-play.menu-btn-primary::after {
+  content: '';
+  position: absolute;
+  inset: 5.5px 1.5px 9.5px;
+  z-index: -1;
+  clip-path: var(--hud-poly-md-in);
+  background: linear-gradient(180deg, #1b2635 0%, #0d1420 100%);
+  pointer-events: none;
+}
+
+.cta-wing {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 9px 6px 10px;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.cta-hazard {
+  display: block;
+  width: 100%;
+  height: 7px;
+  background-image: var(--hud-hazard-amber);
+  border: 1px solid rgba(251, 191, 36, 0.32);
+  opacity: 0.92;
+  pointer-events: none;
+}
+
+.cta-vent {
+  display: block;
+  width: 72%;
+  height: 12px;
+  margin-inline: auto;
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(100, 127, 158, 0.45) 0 2px,
+    rgba(7, 12, 20, 0.85) 2px 5px
+  );
+  border: 1px solid rgba(71, 85, 105, 0.55);
+  pointer-events: none;
+}
+
+.cta-core {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 52px;
+  padding: 0 14px;
+  clip-path: var(--hud-poly-md);
+  background: linear-gradient(180deg, #fef08a 0%, #f59e0b 48%, #b45309 100%);
+  color: var(--hud-amber-pale);
+  font-family: var(--font-mono);
+  font-size: 14.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85), 0 0 12px rgba(251, 191, 36, 0.5);
+  pointer-events: none;
+}
+
+.cta-core::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  z-index: -1;
+  clip-path: var(--hud-poly-md-in);
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(251, 191, 36, 0.36) 0%, transparent 68%),
+    linear-gradient(180deg, #633b0c 0%, #3d2207 48%, #281504 100%);
+  pointer-events: none;
+}
+
+.cta-play-icon {
+  color: #fde68a;
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.75));
+  pointer-events: none;
+}
+
+#menu-play-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cta-subtag {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  padding: 1px 10px;
+  clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 100%, 0 100%);
+  background: #141e2d;
+  color: #94a3b8;
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: inset 0 1px 0 rgba(251, 191, 36, 0.45);
+}
+
+/* Continue Mission Bar (Armored Emerald/Cyan Strip) */
+.menu-btn-continue,
+.btn-resume-mission {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.5));
+}
+
+.menu-btn-continue::before,
+.btn-resume-mission::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: var(--hud-poly-sm);
+  background: var(--hud-frame-emerald);
+  pointer-events: none;
+}
+
+.menu-btn-continue::after,
+.btn-resume-mission::after {
+  content: '';
+  position: absolute;
+  inset: 1.5px;
+  z-index: -1;
+  clip-path: var(--hud-poly-sm-in);
+  background: linear-gradient(180deg, rgba(20, 56, 36, 0.96) 0%, #0a1b14 100%);
+  pointer-events: none;
+}
+
+/* ==================================================================
+   SPECIAL CARDS: DAILY SECTOR (RADAR) & ENDLESS BREACH (HAZARD)
+   ================================================================== */
+.hub-special-btn {
+  position: relative;
+  isolation: isolate;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 62px;
+  padding: 9px 10px 9px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.55));
+  transition: transform var(--motion-state), filter 150ms ease;
+}
+
+.hub-special-row .menu-btn-endless {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.hub-special-btn:hover {
+  filter: drop-shadow(0 5px 14px rgba(0, 0, 0, 0.65)) brightness(1.1);
+}
+
+.hub-special-body {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.hub-btn-daily::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: var(--hud-poly-sm);
+  background: linear-gradient(145deg, #7dd3fc 0%, #3b5575 45%, #1d3550 72%, #38bdf8 100%);
+  pointer-events: none;
+}
+
+.hub-btn-daily::after {
+  content: '';
+  position: absolute;
+  inset: 1.5px;
+  z-index: -1;
+  clip-path: var(--hud-poly-sm-in);
+  background:
+    radial-gradient(circle at 84% 50%, rgba(56, 189, 248, 0.16), transparent 60%),
+    linear-gradient(180deg, #132234 0%, #0a121f 100%);
+  pointer-events: none;
+}
+
+.hub-daily-radar {
+  position: relative;
+  z-index: 1;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  color: var(--hud-amber-bright);
+  opacity: 0.82;
+  filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.32));
+  pointer-events: none;
+}
+
+/* Endless Breach: Red Hazard Stripes + Warning Triangle */
+.hub-special-row .menu-btn-endless::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: var(--hud-poly-sm);
+  background: var(--hud-frame-danger);
+  pointer-events: none;
+}
+
+.hub-special-row .menu-btn-endless::after {
+  content: '';
+  position: absolute;
+  inset: 1.5px;
+  z-index: -1;
+  clip-path: var(--hud-poly-sm-in);
+  background:
+    var(--hud-hazard-red) 0 0 / 68% 5px no-repeat,
+    var(--hud-hazard-red) 100% 100% / 44% 4px no-repeat,
+    radial-gradient(circle at 86% 52%, rgba(239, 68, 68, 0.18), transparent 60%),
+    linear-gradient(180deg, #281316 0%, #130a0d 100%);
+  pointer-events: none;
+}
+
+.hub-special-row .menu-btn-endless .hub-special-title {
+  color: #fff1f2;
+}
+
+.hub-special-row .menu-btn-endless #menu-endless-best {
+  color: #fb923c;
+}
+
+.hub-endless-warn {
+  position: relative;
+  z-index: 1;
+  width: 24px;
+  height: 22px;
+  flex-shrink: 0;
+  color: #f97316;
+  filter: drop-shadow(0 0 8px rgba(239, 68, 68, 0.55));
+  pointer-events: none;
+}
+
+/* Sync Footer Strip (preserves ::before LED dot) */
+#menu-footer.menu-footer {
+  position: relative;
+  isolation: isolate;
+  align-self: center;
+  padding: 5px 18px;
+  clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 100%, 0 100%);
+  background: linear-gradient(180deg, rgba(100, 127, 158, 0.55) 0%, rgba(37, 54, 76, 0.35) 100%);
+  color: #94a3b8;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+#menu-footer.menu-footer::after {
+  content: '';
+  position: absolute;
+  inset: 1px 1.5px 0;
+  z-index: -1;
+  clip-path: polygon(9.5px 0, calc(100% - 9.5px) 0, 100% 100%, 0 100%);
+  background: linear-gradient(180deg, #121c2b 0%, #090f19 100%);
+  pointer-events: none;
+}
+
+/* Bottom Hub Navigation Console */
+.hub-nav {
+  position: relative;
+  background: linear-gradient(180deg, #121c2c 0%, #080d16 100%);
+  border-top: 1px solid rgba(100, 127, 158, 0.55);
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(125, 211, 252, 0.16);
+}
+
+.hub-nav-btn {
+  border-top: 2px solid transparent;
+  overflow: hidden;
+}
+
+.hub-nav-btn[aria-selected="true"] {
+  color: var(--hud-amber-bright);
+  border-top-color: var(--hud-amber-bright);
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(251, 191, 36, 0.32) 0%, rgba(245, 158, 11, 0.08) 54%, transparent 88%),
+    linear-gradient(180deg, rgba(245, 158, 11, 0.18) 0%, rgba(245, 158, 11, 0.02) 100%);
+  box-shadow: inset 0 2px 10px rgba(251, 191, 36, 0.3);
+}
+
+.hub-nav-btn[aria-selected="true"] svg {
+  filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.65));
+}
+
+.hub-nav-badge {
+  border-radius: 999px;
+  font-weight: 900;
+}
+
+/* ==================================================================
+   SECTOR / MAP SELECT SCREEN (C1-C15, S1-S15)
+   ================================================================== */
+#sector-screen {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(56, 189, 248, 0.1) 0%, transparent 48%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(148, 163, 184, 0.018) 0,
+      rgba(148, 163, 184, 0.018) 1px,
+      transparent 1px,
+      transparent 24px
+    ),
+    linear-gradient(180deg var(--in-oklab), #0d1522 0%, #070c14 100%);
+}
+
+.sector-header {
+  border-bottom: 1px solid rgba(56, 189, 248, 0.24);
+}
+
+.sector-header::after {
+  background: linear-gradient(90deg, var(--hud-amber) 0%, var(--hud-cyan) 65%, transparent 100%);
+}
+
+.sector-star-total {
+  border-radius: 0;
+  clip-path: var(--hud-poly-xs);
+  border: 0;
+  padding: 5px 11px;
+  background: rgba(15, 24, 38, 0.92);
+  box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.45);
+}
+
+.sector-loadout-bar {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 11px 12px;
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.5));
+}
+
+.sector-loadout-bar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: var(--hud-poly-md);
+  background: var(--hud-frame-steel);
+  pointer-events: none;
+}
+
+.sector-loadout-bar::after {
+  content: '';
+  position: absolute;
+  inset: 1.5px;
+  z-index: -1;
+  clip-path: var(--hud-poly-md-in);
+  background: var(--hud-fill-dark);
+  pointer-events: none;
+}
+
+/* Difficulty Tabs */
+.diff-btn {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #cbd5e1;
+}
+
+.diff-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: var(--hud-poly-xs);
+  background: var(--hud-frame-steel);
+  pointer-events: none;
+}
+
+.diff-btn::after {
+  content: '';
+  position: absolute;
+  inset: 1.5px;
+  z-index: -1;
+  clip-path: var(--hud-poly-xs-in);
+  background: var(--hud-fill-steel);
+  pointer-events: none;
+}
+
+.diff-btn.active[data-diff='normal'] {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--hud-cyan-pale);
+  filter: drop-shadow(0 0 8px var(--hud-cyan-glow));
+}
+.diff-btn.active[data-diff='normal']::before { background: var(--hud-frame-cyan); }
+.diff-btn.active[data-diff='normal']::after { background: var(--hud-fill-cyan); }
+
+.diff-btn.active[data-diff='hard'] {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--hud-amber-pale);
+  filter: drop-shadow(0 0 8px var(--hud-amber-glow));
+}
+.diff-btn.active[data-diff='hard']::before { background: var(--hud-frame-amber); }
+.diff-btn.active[data-diff='hard']::after { background: var(--hud-fill-amber); }
+
+.diff-btn.active[data-diff='insane'] {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #ffe4e6;
+  filter: drop-shadow(0 0 8px var(--hud-danger-glow));
+}
+.diff-btn.active[data-diff='insane']::before { background: var(--hud-frame-danger); }
+.diff-btn.active[data-diff='insane']::after { background: var(--hud-fill-danger); }
+
+/* Orbital Module Selector Chips */
+.ability-chip {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 5px 9px;
+}
+
+.ability-chip::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: var(--hud-poly-xs);
+  background: var(--hud-frame-steel);
+  pointer-events: none;
+}
+
+.ability-chip::after {
+  content: '';
+  position: absolute;
+  inset: 1.5px;
+  z-index: -1;
+  clip-path: var(--hud-poly-xs-in);
+  background: var(--hud-fill-steel);
+  pointer-events: none;
+}
+
+.ability-chip.equipped {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 0 8px var(--hud-cyan-glow));
+}
+.ability-chip.equipped::before { background: var(--hud-frame-cyan); }
+.ability-chip.equipped::after { background: var(--hud-fill-cyan); }
+
+.ability-slot-badge {
+  border-radius: 0;
+  clip-path: var(--hud-poly-xs);
+}
+
+/* Sector / Map Tiles (C1-C15, S1-S15) */
+.sector-card {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.48));
+  transition: transform var(--motion-state), filter 150ms ease;
+}
+
+.sector-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: var(--hud-poly-sm);
+  background: linear-gradient(145deg, #526a87 0%, #26364c 52%, #445c78 100%);
+  pointer-events: none;
+}
+
+.sector-card::after {
+  content: '';
+  position: absolute;
+  inset: 1.5px;
+  z-index: -1;
+  clip-path: var(--hud-poly-sm-in);
+  background: linear-gradient(180deg, #162234 0%, #0b121e 100%);
+  pointer-events: none;
+}
+
+.sector-card:hover:not(.locked) {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.56)) drop-shadow(0 0 8px rgba(56, 189, 248, 0.22));
+}
+
+.sector-card:hover:not(.locked)::before {
+  background: var(--hud-frame-cyan);
+}
+
+.sector-card.active-mission {
+  border: 0;
+  box-shadow: none;
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 10px var(--hud-amber-glow));
+}
+.sector-card.active-mission::before { background: var(--hud-frame-amber); }
+.sector-card.active-mission::after { background: var(--hud-fill-amber); }
+
+.sector-card.locked::before {
+  background: linear-gradient(145deg, #2d3c4e 0%, #17202d 100%);
+}
+.sector-card.locked::after {
+  background:
+    repeating-linear-gradient(-45deg, rgba(148, 163, 184, 0.03) 0 6px, transparent 6px 12px),
+    linear-gradient(180deg, #0e1520 0%, #090e16 100%);
+}
+
+.sector-swatch {
+  border-radius: 0;
+  clip-path: var(--hud-poly-xs);
+  border: 0;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+
+.sector-deploy-tag {
+  clip-path: var(--hud-poly-xs);
+  padding: 2px 7px;
+  background: rgba(245, 158, 11, 0.14);
+  color: var(--hud-amber-bright);
+  letter-spacing: 0.06em;
+}
+
+/* ==================================================================
+   BATTLE HUD — TOP BAR, PHASE BANNER, DOCK, ABILITIES & SIDEBAR
+   ================================================================== */
+#top-bar {
+  background: linear-gradient(180deg, #131e2e 0%, #080e18 100%);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.24);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+}
+
+.hud-stat {
+  padding: 3px 8px;
+  clip-path: var(--hud-poly-xs);
+  background: rgba(15, 25, 39, 0.85);
+  box-shadow: inset 0 0 0 1px rgba(100, 127, 158, 0.34);
+}
+
+.icon-btn {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5));
+}
+
+.icon-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: var(--hud-poly-xs);
+  background: var(--hud-frame-steel);
+  pointer-events: none;
+}
+
+.icon-btn::after {
+  content: '';
+  position: absolute;
+  inset: 1.4px;
+  z-index: -1;
+  clip-path: var(--hud-poly-xs-in);
+  background: var(--hud-fill-steel);
+  pointer-events: none;
+}
+
+.icon-btn:hover::before {
+  background: var(--hud-frame-cyan);
+}
+
+.icon-btn.active-speed::before {
+  background: var(--hud-frame-amber);
+}
+.icon-btn.active-speed::after {
+  background: var(--hud-fill-amber);
+}
+
+.icon-btn.speed-3x::before {
+  background: var(--hud-frame-danger);
+}
+.icon-btn.speed-3x::after {
+  background: var(--hud-fill-danger);
+}
+
+#phase-banner {
+  background: linear-gradient(180deg, #0d1624 0%, #09101a 100%);
+  border-bottom: 1px solid rgba(100, 127, 158, 0.28);
+}
+
+.directives-pill,
+.path-len-badge,
+.wave-preview-pills {
+  border-radius: 0;
+  clip-path: var(--hud-poly-xs);
+}
+
+.autowave-pill {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  clip-path: var(--hud-poly-xs);
+  background: var(--hud-frame-steel);
+}
+
+.autowave-pill::after {
+  content: '';
+  position: absolute;
+  inset: 1.3px;
+  z-index: -1;
+  clip-path: var(--hud-poly-xs-in);
+  background: #0d1624;
+  pointer-events: none;
+}
+
+.autowave-pill.on {
+  background: var(--hud-frame-emerald);
+}
+.autowave-pill.on::after {
+  background: #0b2217;
+}
+
+/* Tutorial & Threat Banners */
+.tutorial-banner,
+.threat-banner {
+  border-radius: 0;
+  clip-path: var(--hud-poly-sm);
+}
+
+/* Bottom Command Dock */
+#bottom-dock {
+  background: linear-gradient(180deg, #0f1928 0%, #070c14 100%);
+  border-top: 1px solid rgba(56, 189, 248, 0.26);
+  box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.6);
+}
+
+#bottom-dock::before {
+  background: linear-gradient(90deg, transparent 0%, rgba(56, 189, 248, 0.45) 30%, rgba(245, 158, 11, 0.55) 70%, transparent 100%);
+}
+
+/* Orbital Ability Buttons */
+.ability-btn {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.48));
+}
+
+.ability-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: var(--hud-poly-xs);
+  background: var(--hud-frame-steel);
+  pointer-events: none;
+}
+
+.ability-btn::after {
+  content: '';
+  position: absolute;
+  inset: 1.5px;
+  z-index: -1;
+  clip-path: var(--hud-poly-xs-in);
+  background: var(--hud-fill-steel);
+  pointer-events: none;
+}
+
+.ability-btn.is-ready {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 0 8px var(--hud-cyan-glow));
+}
+.ability-btn.is-ready::before { background: var(--hud-frame-cyan); }
+.ability-btn.is-ready::after { background: var(--hud-fill-cyan); }
+
+.ability-btn.is-active {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 0 10px var(--hud-amber-glow));
+}
+.ability-btn.is-active::before { background: var(--hud-frame-amber); }
+.ability-btn.is-active::after { background: var(--hud-fill-amber); }
+
+/* Dock Action Buttons (Mini Armored Wave CTA, Early Wave, Recipes, Undo, Preview) */
+.btn-primary-cta,
+.btn-early-wave,
+.btn-recipes,
+.btn-undo,
+.btn-wave-preview,
+.btn-cancel-autowave {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.52));
+}
+
+.btn-primary-cta::before,
+.btn-early-wave::before,
+.btn-recipes::before,
+.btn-undo::before,
+.btn-wave-preview::before,
+.btn-cancel-autowave::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: var(--hud-poly-sm);
+  background: var(--hud-frame-steel);
+  pointer-events: none;
+}
+
+.btn-primary-cta::after,
+.btn-early-wave::after,
+.btn-recipes::after,
+.btn-undo::after,
+.btn-wave-preview::after,
+.btn-cancel-autowave::after {
+  content: '';
+  position: absolute;
+  inset: 1.5px;
+  z-index: -1;
+  clip-path: var(--hud-poly-sm-in);
+  background: var(--hud-fill-steel);
+  pointer-events: none;
+}
+
+/* Active Wave / Launch CTA in mini-industrial armored amber */
+.btn-primary-cta:not(:disabled) {
+  color: var(--hud-amber-pale);
+  filter: drop-shadow(0 3px 10px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 8px var(--hud-amber-glow));
+}
+
+.btn-primary-cta:not(:disabled)::before {
+  background: var(--hud-frame-amber);
+}
+
+.btn-primary-cta:not(:disabled)::after {
+  background:
+    var(--hud-hazard-amber) 0 0 / 12px 100% no-repeat,
+    var(--hud-hazard-amber) 100% 0 / 12px 100% no-repeat,
+    radial-gradient(ellipse at 50% 0%, rgba(251, 191, 36, 0.34), transparent 72%),
+    linear-gradient(180deg, #5c370b 0%, #2a1705 100%);
+}
+
+.btn-primary-cta.cta-keep:not(:disabled) {
+  color: #dcfce7;
+  filter: drop-shadow(0 3px 10px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 8px var(--hud-emerald-glow));
+}
+.btn-primary-cta.cta-keep:not(:disabled)::before { background: var(--hud-frame-emerald); }
+.btn-primary-cta.cta-keep:not(:disabled)::after {
+  background: linear-gradient(180deg, #164e2e 0%, #0b2416 100%);
+}
+
+.btn-primary-cta.cta-auto:not(:disabled)::before { background: var(--hud-frame-cyan); }
+.btn-primary-cta.cta-auto:not(:disabled)::after {
+  background: linear-gradient(180deg, #123752 0%, #091b2b 100%);
+}
+
+.btn-early-wave {
+  color: var(--hud-amber-pale);
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 8px rgba(245, 158, 11, 0.3));
+}
+.btn-early-wave::before { background: var(--hud-frame-amber); }
+.btn-early-wave::after {
+  background: linear-gradient(180deg, #4b2d0a 0%, #221304 100%);
+}
+
+.btn-recipes.has-fusions::before { background: var(--hud-frame-amber); }
+.btn-recipes.has-fusions::after { background: var(--hud-fill-amber); }
+
+.btn-wave-preview::before { background: var(--hud-frame-cyan); }
+.btn-wave-preview::after { background: var(--hud-fill-cyan); }
+
+.btn-cancel-autowave::before { background: var(--hud-frame-danger); }
+.btn-cancel-autowave::after { background: var(--hud-fill-danger); }
+
+/* Wave Preview Popover (preserves anchor positioning) */
+.wave-preview-popover {
+  border-radius: 0;
+  clip-path: var(--hud-poly-md);
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  background:
+    linear-gradient(180deg, rgba(16, 28, 44, 0.98) 0%, rgba(8, 14, 24, 0.98) 100%);
+  box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.2), 0 16px 38px rgba(0, 0, 0, 0.78);
+}
+
+.wave-preview-row {
+  border-radius: 0;
+  clip-path: var(--hud-poly-xs);
+  background: rgba(20, 34, 52, 0.65);
+}
+
+/* ==================================================================
+   INSPECTOR, BUILD BUTTONS, T2 EVOLUTIONS & BARRICADES
+   ================================================================== */
+#inspector-row {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 9px 11px;
+}
+
+#inspector-row::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: var(--hud-poly-sm);
+  background: linear-gradient(145deg, rgba(125, 211, 252, 0.55) 0%, #2c3f56 48%, rgba(245, 158, 11, 0.4) 100%);
+  pointer-events: none;
+}
+
+#inspector-row::after {
+  content: '';
+  position: absolute;
+  inset: 1.5px;
+  z-index: -1;
+  clip-path: var(--hud-poly-sm-in);
+  background: linear-gradient(180deg, #131f30 0%, #09101b 100%);
+  pointer-events: none;
+}
+
+#inspector-icon {
+  border-radius: 0;
+  clip-path: var(--hud-poly-xs);
+}
+
+.tower-icon-slot {
+  border-radius: 0;
+  clip-path: var(--hud-poly-xs);
+}
+
+/* Inspector Action Buttons: Upgrade (Gold), Priority (Cyan), Sell (Red-Steel) */
+.inspector-action-btn,
+.barricade-upgrade-btn {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.45));
+}
+
+.inspector-action-btn::before,
+.barricade-upgrade-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: var(--hud-poly-xs);
+  background: var(--hud-frame-steel);
+  pointer-events: none;
+}
+
+.inspector-action-btn::after,
+.barricade-upgrade-btn::after {
+  content: '';
+  position: absolute;
+  inset: 1.4px;
+  z-index: -1;
+  clip-path: var(--hud-poly-xs-in);
+  background: var(--hud-fill-steel);
+  pointer-events: none;
+}
+
+.inspector-action-btn.upgrade-ready,
+.barricade-upgrade-btn:not(:disabled) {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--hud-amber-pale);
+  filter: drop-shadow(0 0 8px var(--hud-amber-glow));
+}
+.inspector-action-btn.upgrade-ready::before,
+.barricade-upgrade-btn:not(:disabled)::before { background: var(--hud-frame-amber); }
+.inspector-action-btn.upgrade-ready::after,
+.barricade-upgrade-btn:not(:disabled)::after { background: var(--hud-fill-amber); }
+
+.inspector-action-btn.prio-btn {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--hud-cyan-pale);
+}
+.inspector-action-btn.prio-btn::before { background: var(--hud-frame-cyan); }
+.inspector-action-btn.prio-btn::after { background: var(--hud-fill-cyan); }
+
+.inspector-action-btn.sell-tower,
+.inspector-action-btn.remove-wall {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #fecaca;
+}
+.inspector-action-btn.sell-tower::before,
+.inspector-action-btn.remove-wall::before { background: var(--hud-frame-danger); }
+.inspector-action-btn.sell-tower::after,
+.inspector-action-btn.remove-wall::after { background: var(--hud-fill-danger); }
+
+.inspector-action-btn.is-full-refund::before { background: var(--hud-frame-emerald); }
+
+/* Classic Build, T2 Evolution & Road Barricade Cards */
+.classic-buy-btn,
+.classic-evolve-btn,
+.barricade-tier-btn {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
+}
+
+.classic-buy-btn::before,
+.classic-evolve-btn::before,
+.barricade-tier-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: var(--hud-poly-xs);
+  background: var(--hud-frame-steel);
+  pointer-events: none;
+}
+
+.classic-buy-btn::after,
+.classic-evolve-btn::after,
+.barricade-tier-btn::after {
+  content: '';
+  position: absolute;
+  inset: 1.5px;
+  z-index: -1;
+  clip-path: var(--hud-poly-xs-in);
+  background: var(--hud-fill-steel);
+  pointer-events: none;
+}
+
+.classic-buy-btn:not(:disabled):hover::before,
+.classic-evolve-btn:not(:disabled):hover::before,
+.barricade-tier-btn:not(:disabled):hover::before {
+  background: var(--hud-frame-amber);
+}
+
+.classic-evolve-btn:not(:disabled)::before {
+  background: linear-gradient(145deg, #fde68a 0%, #38bdf8 55%, #f59e0b 100%);
+}
+
+/* Desktop Sidebar & Tech Fusion Armory Drawer */
+@media (min-width: 960px) {
+  #desktop-sidebar {
+    background: linear-gradient(180deg, #0f1928 0%, #070c14 100%);
+    border-left: 1px solid rgba(56, 189, 248, 0.24);
+  }
+
+  .sidebar-heading {
+    color: var(--hud-cyan-bright);
+    letter-spacing: 0.1em;
+  }
+
+  .sidebar-dir-pill {
+    border-radius: 0;
+    clip-path: var(--hud-poly-xs);
+    background: rgba(17, 28, 43, 0.9);
+  }
+}
+
+#recipes-drawer {
+  background: linear-gradient(180deg, #111d2e 0%, #070c14 100%);
+  border-top: 1px solid rgba(251, 191, 36, 0.45);
+}
+
+.recipe-row {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.recipe-row::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: var(--hud-poly-sm);
+  background: var(--hud-frame-steel);
+  pointer-events: none;
+}
+
+.recipe-row::after {
+  content: '';
+  position: absolute;
+  inset: 1.5px;
+  z-index: -1;
+  clip-path: var(--hud-poly-sm-in);
+  background: var(--hud-fill-dark);
+  pointer-events: none;
+}
+
+.recipe-row.craftable {
+  border: 0;
+  box-shadow: none;
+  filter: drop-shadow(0 0 8px var(--hud-amber-glow));
+}
+.recipe-row.craftable::before { background: var(--hud-frame-amber); }
+.recipe-row.craftable::after { background: var(--hud-fill-amber); }
+
+.btn-fuse {
+  border-radius: 0;
+  clip-path: var(--hud-poly-xs);
+}
+
+/* ==================================================================
+   COMMAND LAB, COMBAT CONTRACTS (32 ACHIEVEMENTS) & TACTICAL CODEX
+   ================================================================== */
+.lab-budget-bar,
+.contracts-progress-wrap,
+.codex-intro-banner {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 10px 14px;
+}
+
+.lab-budget-bar::before,
+.contracts-progress-wrap::before,
+.codex-intro-banner::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: var(--hud-poly-sm);
+  background: var(--hud-frame-cyan);
+  pointer-events: none;
+}
+
+.lab-budget-bar::after,
+.contracts-progress-wrap::after,
+.codex-intro-banner::after {
+  content: '';
+  position: absolute;
+  inset: 1.5px;
+  z-index: -1;
+  clip-path: var(--hud-poly-sm-in);
+  background: var(--hud-fill-cyan);
+  pointer-events: none;
+}
+
+.lab-perk-card,
+.contract-card,
+.codex-card {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.45));
+}
+
+.lab-perk-card::before,
+.contract-card::before,
+.codex-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: var(--hud-poly-sm);
+  background: var(--hud-frame-steel);
+  pointer-events: none;
+}
+
+.lab-perk-card::after,
+.contract-card::after,
+.codex-card::after {
+  content: '';
+  position: absolute;
+  inset: 1.5px;
+  z-index: -1;
+  clip-path: var(--hud-poly-sm-in);
+  background: var(--hud-fill-dark);
+  pointer-events: none;
+}
+
+.contract-card.unlocked::before {
+  background: var(--hud-frame-emerald);
+}
+.contract-card.unlocked::after {
+  background: linear-gradient(180deg, rgba(16, 44, 30, 0.94) 0%, #091410 100%);
+}
+
+.codex-card {
+  border-left: 0;
+}
+
+.codex-card::before {
+  background: linear-gradient(135deg, var(--card-accent, #38bdf8) 0%, #2c3e55 34%, #1f2e42 74%, #4f6c8c 100%);
+}
+
+.lab-perk-icon,
+.lab-buy-btn,
+.lab-respec-btn,
+.codex-sprite-frame,
+.codex-evo-chip,
+.codex-pill,
+.target-badge {
+  border-radius: 0;
+  clip-path: var(--hud-poly-xs);
+}
+
+.contracts-progress-bar {
+  border-radius: 0;
+  height: 7px;
+  background: rgba(7, 12, 20, 0.95);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.contracts-progress-fill {
+  background: linear-gradient(90deg, #0ea5e9 0%, #38bdf8 55%, #fbbf24 100%);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.55);
+}
+
+.contracts-cat-head,
+.codex-section-head {
+  border-bottom-color: rgba(56, 189, 248, 0.25);
+  color: var(--hud-cyan-bright);
+}
+
+.codex-tabs {
+  gap: 5px;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.25);
+}
+
+.codex-tab {
+  border-radius: 0;
+  clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%, 0 6px);
+  background: rgba(17, 28, 43, 0.72);
+  border: 1px solid rgba(71, 85, 105, 0.45);
+  border-bottom: 0;
+}
+
+.codex-tab[aria-selected='true'],
+.codex-tab.active {
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.26) 0%, rgba(15, 24, 38, 0.92) 100%);
+  border-color: rgba(251, 191, 36, 0.72);
+  color: var(--hud-amber-pale);
+}
+
+.codex-tab[aria-selected='true']::after {
+  background: var(--hud-amber-bright);
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.8);
+}
+
+/* ==================================================================
+   MODALS — UNIFIED TACTICAL COMMAND TERMINAL
+   (Victory, Defeat, Pause, Settings, Directives, Language Picker)
+   ================================================================== */
+.modal-overlay,
+.lang-picker-overlay {
+  background: rgba(4, 8, 14, 0.82);
+  backdrop-filter: blur(5px);
+}
+
+.modal-card,
+.lang-picker-card {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+  filter:
+    drop-shadow(0 20px 44px rgba(0, 0, 0, 0.85))
+    drop-shadow(0 0 14px rgba(56, 189, 248, 0.16));
+}
+
+.modal-card::before,
+.lang-picker-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: var(--hud-poly-lg);
+  background: var(--hud-frame-cyan);
+  pointer-events: none;
+}
+
+.modal-card::after,
+.lang-picker-card::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  z-index: -1;
+  clip-path: var(--hud-poly-lg-in);
+  background:
+    linear-gradient(90deg, transparent 0%, rgba(56, 189, 248, 0.45) 50%, transparent 100%) 0 0 / 100% 2px no-repeat,
+    linear-gradient(180deg, #132032 0%, #080e18 100%);
+  pointer-events: none;
+}
+
+/* Victory Modal: Amber-Gold Armored Frame + Top Caution Stripe */
+#victory-modal .modal-card {
+  border: 0;
+  overflow: visible;
+  filter:
+    drop-shadow(0 20px 44px rgba(0, 0, 0, 0.85))
+    drop-shadow(0 0 16px rgba(245, 158, 11, 0.28));
+}
+
+#victory-modal .modal-card::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: auto;
+  z-index: -2;
+  clip-path: var(--hud-poly-lg);
+  background: var(--hud-frame-amber);
+}
+
+#victory-modal .modal-card::after {
+  background:
+    var(--hud-hazard-amber) 0 0 / 100% 5px no-repeat,
+    linear-gradient(180deg, #1b2229 0%, #080d16 100%);
+}
+
+/* Defeat Modal: Crimson-Orange Armored Frame + Red Hazard Trim */
+#gameover-modal .modal-card {
+  border: 0;
+  box-shadow: none;
+  overflow: visible;
+  filter:
+    drop-shadow(0 20px 44px rgba(0, 0, 0, 0.85))
+    drop-shadow(0 0 16px rgba(239, 68, 68, 0.3));
+}
+
+#gameover-modal .modal-card::before {
+  background: var(--hud-frame-danger);
+}
+
+#gameover-modal .modal-card::after {
+  background:
+    var(--hud-hazard-red) 0 0 / 100% 5px no-repeat,
+    linear-gradient(180deg, #211218 0%, #0a0910 100%);
+}
+
+.modal-title {
+  letter-spacing: 0.08em;
+  text-shadow: 0 0 12px rgba(56, 189, 248, 0.26);
+}
+
+.drawer-close-btn,
+.lang-picker-close {
+  border-radius: 0;
+  clip-path: var(--hud-poly-xs);
+  background: rgba(20, 32, 48, 0.9);
+  border: 1px solid rgba(100, 127, 158, 0.55);
+}
+
+.modal-stat-box,
+.run-summary-card,
+.settings-row,
+.directive-card,
+.lang-picker-option {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.modal-stat-box::before,
+.run-summary-card::before,
+.settings-row::before,
+.directive-card::before,
+.lang-picker-option::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: var(--hud-poly-sm);
+  background: var(--hud-frame-steel);
+  pointer-events: none;
+}
+
+.modal-stat-box::after,
+.run-summary-card::after,
+.settings-row::after,
+.directive-card::after,
+.lang-picker-option::after {
+  content: '';
+  position: absolute;
+  inset: 1.5px;
+  z-index: -1;
+  clip-path: var(--hud-poly-sm-in);
+  background: var(--hud-fill-dark);
+  pointer-events: none;
+}
+
+.directive-card:hover:not(.readonly)::before,
+.lang-picker-option:hover::before,
+.lang-picker-option.active::before {
+  background: var(--hud-frame-amber);
+}
+
+.lang-picker-option.active::after {
+  background: var(--hud-fill-amber);
+}
+
+.settings-row {
+  padding: 9px 11px;
+}
+
+/* Toggle Buttons in Settings (preserves ::before LED dot & #btn-settings-lang::after caret) */
+.toggle-btn {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  clip-path: var(--hud-poly-xs);
+  background: var(--hud-frame-steel);
+}
+
+.toggle-btn:not(#btn-settings-lang)::after {
+  content: '';
+  position: absolute;
+  inset: 1.4px;
+  z-index: -1;
+  clip-path: var(--hud-poly-xs-in);
+  background: #0e1726;
+  pointer-events: none;
+}
+
+.toggle-btn.on:not(#btn-settings-lang) {
+  background: var(--hud-frame-emerald);
+}
+.toggle-btn.on:not(#btn-settings-lang)::after {
+  background: #0b2417;
+}
+
+#btn-settings-lang {
+  background: var(--hud-frame-amber);
+  color: var(--hud-amber-pale);
+}
+#btn-settings-lang::before {
+  content: '';
+  position: absolute;
+  inset: 1.4px;
+  z-index: -1;
+  clip-path: var(--hud-poly-xs-in);
+  background: #22190d;
+  pointer-events: none;
+}
+
+/* Modal Action Buttons */
+.modal-btn-primary,
+.modal-btn-secondary,
+.modal-btn-revive,
+.modal-btn-danger,
+.modal-btn-reroll {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.55));
+}
+
+.modal-btn-primary::before,
+.modal-btn-secondary::before,
+.modal-btn-revive::before,
+.modal-btn-danger::before,
+.modal-btn-reroll::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: var(--hud-poly-sm);
+  pointer-events: none;
+}
+
+.modal-btn-primary::after,
+.modal-btn-secondary::after,
+.modal-btn-revive::after,
+.modal-btn-danger::after,
+.modal-btn-reroll::after {
+  content: '';
+  position: absolute;
+  inset: 1.5px;
+  z-index: -1;
+  clip-path: var(--hud-poly-sm-in);
+  pointer-events: none;
+}
+
+.modal-btn-primary {
+  color: var(--hud-amber-pale);
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 10px var(--hud-amber-glow));
+}
+.modal-btn-primary::before { background: var(--hud-frame-amber); }
+.modal-btn-primary::after {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(251, 191, 36, 0.32), transparent 72%),
+    linear-gradient(180deg, #5c370b 0%, #2a1705 100%);
+}
+
+.modal-btn-secondary {
+  color: var(--hud-cyan-pale);
+}
+.modal-btn-secondary::before { background: var(--hud-frame-steel); }
+.modal-btn-secondary::after { background: var(--hud-fill-steel); }
+.modal-btn-secondary:hover::before { background: var(--hud-frame-cyan); }
+
+.modal-btn-revive,
+.modal-btn-reroll {
+  color: #dcfce7;
+}
+.modal-btn-revive::before,
+.modal-btn-reroll::before { background: var(--hud-frame-emerald); }
+.modal-btn-revive::after,
+.modal-btn-reroll::after { background: linear-gradient(180deg, #164e2e 0%, #0a2215 100%); }
+
+.modal-btn-danger {
+  color: #fecaca;
+}
+.modal-btn-danger::before { background: var(--hud-frame-danger); }
+.modal-btn-danger::after {
+  background:
+    var(--hud-hazard-red) 0 0 / 100% 3px no-repeat,
+    var(--hud-fill-danger);
+}
+
+/* Contract Unlocked Toast */
+.contract-toast {
+  border-radius: 0;
+  clip-path: var(--hud-poly-sm);
+  border: 1px solid rgba(251, 191, 36, 0.72);
+  background: linear-gradient(180deg, #1b2738 0%, #0b121e 100%);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.75);
+}
+
+/* ==================================================================
+   RESPONSIVE SAFEGUARDS (Mobile 320px-460px & Desktop >= 960px)
+   ================================================================== */
+@media (max-width: 380px) {
+  .menu-stars-hud {
+    min-width: 112px;
+    padding: 4px 8px 5px;
+  }
+
+  .menu-stars-hud #menu-stars-label {
+    font-size: 12.5px;
+  }
+
+  .menu-stars-telemetry {
+    width: 32px;
+  }
+
+  .hub-mode-card {
+    min-height: 88px;
+    padding: 9px 9px 8px;
+  }
+
+  .hub-mode-selected-pill {
+    font-size: 7px;
+    padding: 1.5px 4px;
+  }
+
+  .hub-mode-blueprint {
+    width: 72px;
+    height: 46px;
+  }
+
+  #btn-menu-play.menu-btn-primary {
+    grid-template-columns: 24px minmax(0, 1fr) 24px;
+    min-height: 56px;
+  }
+
+  .cta-core {
+    min-height: 46px;
+    padding: 0 8px;
+    font-size: 12.5px;
+    gap: 6px;
+  }
+
+  .cta-wing {
+    padding: 8px 3px 9px;
+  }
+
+  .hub-daily-radar {
+    width: 36px;
+    height: 36px;
+  }
+
+  .hub-endless-warn {
+    width: 20px;
+    height: 18px;
+  }
+}
+
+@media (max-height: 700px) {
+  .menu-hero {
+    padding: 10px 13px 11px;
+  }
+
+  .menu-hero .menu-title {
+    font-size: 26px;
+  }
+
+  .hub-mode-card {
+    min-height: 82px;
+    padding: 8px 10px;
+  }
+
+  #btn-menu-play.menu-btn-primary {
+    min-height: 54px;
+  }
+
+  .cta-core {
+    min-height: 44px;
+    font-size: 13px;
+  }
+
+  .hub-special-btn {
+    min-height: 52px;
+    padding: 7px 9px;
+  }
+}
+
+@media (min-width: 960px) {
+  #menu-screen > .hub-nav {
+    border-radius: 0;
+    clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%, 0 12px);
+    border-left: 1px solid rgba(56, 189, 248, 0.35);
+    border-right: 1px solid rgba(56, 189, 248, 0.35);
+  }
+
+  .menu-hero .menu-title {
+    font-size: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-stars-fill,
+  .hub-mode-card,
+  .hub-mode-blueprint,
+  #btn-menu-play.menu-btn-primary,
+  .hub-special-btn,
+  .sector-card {
+    transition: none;
+  }
+}
+
+
 

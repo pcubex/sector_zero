@@ -919,6 +919,11 @@ export function renderMenuScreen(
   const maxStars = maxMazeStars + maxClassicStars;
 
   dom.menuStarsLabel.textContent = `★ ${earnedTotal}/${maxStars}`;
+  const starsFill = document.getElementById('menu-stars-fill');
+  if (starsFill) {
+    const pct = maxStars > 0 ? Math.max(0, Math.min(100, (earnedTotal / maxStars) * 100)) : 0;
+    starsFill.style.width = `${pct.toFixed(1)}%`;
+  }
   dom.modeClassicStars.textContent = `★ ${classicStars}/${maxClassicStars}`;
   dom.modeMazeStars.textContent = `★ ${mazeStars}/${maxMazeStars}`;
   dom.menuEndlessBest.textContent = t('endless.best', { n: campaign.endlessBest });
@@ -932,7 +937,14 @@ export function renderMenuScreen(
   dom.btnModeMaze.setAttribute('aria-checked', !isClassic ? 'true' : 'false');
   dom.btnModeMaze.setAttribute('tabindex', !isClassic ? '0' : '-1');
 
-  dom.btnMenuPlay.textContent = t(isClassic ? 'hub.play.classic' : 'hub.play.maze');
+  const playLabel = document.getElementById('menu-play-label');
+  const playText = t(isClassic ? 'hub.play.classic' : 'hub.play.maze');
+  if (playLabel) {
+    playLabel.textContent = playText;
+  } else {
+    dom.btnMenuPlay.textContent = playText;
+  }
+  dom.btnMenuPlay.dataset.activeMode = activeMode;
 
   const today = getUtcDateString();
   const todayBest =

@@ -690,6 +690,7 @@ export const en = {
   'hub.tab.contracts': 'Contracts',
   'hub.tab.codex': 'Codex',
   'hub.mode.aria': 'Choose game mode',
+  'hub.mode.selected': 'SELECTED',
   'hub.mode.classic.title': 'CLASSIC',
   'hub.mode.classic.sub': 'Fixed lanes · Direct buy',
   'hub.mode.maze.title': 'MAZE',
