@@ -34,7 +34,8 @@ export const DIFFICULTY_KEY = 'sector_zero_difficulty_v1';
 export const ABILITY_LOADOUT_KEY = 'sector_zero_abilities_v1';
 export const PREFERRED_MODE_KEY = 'sector_zero_mode_v1';
 export const SEEN_THREATS_KEY = 'sector_zero_seen_threats_v1';
-export const AUTO_WAVE_DELAY_SEC = 15;
+export const AUTO_WAVE_DELAY_SEC = 25;
+export const AUTO_WAVE_BOSS_DELAY_SEC = 35;
 export const MAX_SIM_STEP = 1 / 60;
 
 export type HubTab = 'play' | 'lab' | 'contracts' | 'codex';
@@ -82,7 +83,19 @@ export type ContractId =
   | 'orbital_commander'
   | 'directive_strategist'
   | 'star_hoarder'
-  | 'endless_legend';
+  | 'endless_legend'
+  | 'hard_veteran'
+  | 'hard_conqueror'
+  | 'insane_veteran'
+  | 'flawless_insane'
+  | 'twin_slayer'
+  | 'star_overlord'
+  | 'synergy_novice'
+  | 'synergy_master'
+  | 'barricade_warden'
+  | 'fortress_wall'
+  | 'tactical_terrain'
+  | 'boss_hunter';
 
 export interface DailyBestRecord {
   date: string;
@@ -317,6 +330,7 @@ export interface Tower {
   fireAnimDur?: number;
   stunTimer?: number;
   sporeSlowTimer?: number;
+  investedGold?: number;
 }
 
 export interface EnemySpec {
@@ -583,6 +597,10 @@ export interface SavedMission {
   classicEvolutionsCount?: number;
   barricades?: SavedBarricade[];
   barricadeCooldown?: number;
+  synergyTriggers?: number;
+  barricadesBuilt?: number;
+  upgradedEnergyBarricade?: boolean;
+  defeatedBosses?: BossKind[];
 }
 
 export type DifficultyStarsMap = Partial<Record<DifficultyId, Record<number, number>>>;
@@ -668,5 +686,8 @@ export interface GameState {
   abilitiesUsed: number;
   classicEvolutionsCount: number;
   synergyTriggers: number;
+  barricadesBuilt: number;
+  upgradedEnergyBarricade: boolean;
+  defeatedBosses: BossKind[];
   activeThreatBanner: ThreatKind | null;
 }

@@ -218,8 +218,12 @@ export function repairBarricade(
   };
 }
 
-export function getBarricadeSalvageValue(barricade: ClassicBarricade): number {
+export function getBarricadeSalvageValue(
+  barricade: ClassicBarricade,
+  fullRefund = false
+): number {
   const def = BARRICADE_DEFS[barricade.tier];
+  if (fullRefund) return def.buildCost;
   const hpRatio = Math.max(0.2, Math.min(1, barricade.hp / Math.max(1, barricade.maxHp)));
   return Math.max(5, Math.floor(def.buildCost * 0.5 * hpRatio));
 }
@@ -227,14 +231,15 @@ export function getBarricadeSalvageValue(barricade: ClassicBarricade): number {
 export function removeBarricade(
   barricades: ClassicBarricade[],
   c: number,
-  r: number
+  r: number,
+  fullRefund = false
 ): { removed: ClassicBarricade; refund: number } | null {
   const idx = barricades.findIndex((b) => b.c === c && b.r === r);
   if (idx < 0) return null;
   const [removed] = barricades.splice(idx, 1);
   return {
     removed,
-    refund: getBarricadeSalvageValue(removed),
+    refund: getBarricadeSalvageValue(removed, fullRefund),
   };
 }
 

@@ -2445,10 +2445,12 @@ body {
 
 .inspector-sub.has-buffs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-  overflow: hidden;
+  gap: 3px 4px;
+  white-space: normal;
+  overflow: visible;
+  line-height: 1.3;
 }
 
 .inspector-stats-core {
@@ -2478,10 +2480,10 @@ body {
 
 .inspector-role {
   min-width: 0;
-  flex: 1 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  flex: 1 1 110px;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
 }
 
 /* Tech Fusion Drawer caution stripe + ready pill + solid amber Codex tab */
@@ -3089,7 +3091,7 @@ html.tg-fullscreen .menu-emblem svg {
 }
 
 .summary-strip {
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(52px, 1fr));
 }
 
 .veteran-pod-tag {
@@ -6057,6 +6059,261 @@ html.tg-fullscreen .menu-emblem svg {
   .codex-tab {
     font-size: 9.5px;
     padding-inline: 6px;
+  }
+}
+
+/* ==================================================================
+   v1.0 Sprint 16: 100% Pre-Wave-1 Refund Badge & Wave Preview Popover
+   ================================================================== */
+.inspector-action-btn.is-full-refund {
+  border-color: rgba(74, 222, 128, 0.72);
+  color: #bbf7d0;
+}
+
+.refund-full-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1.1;
+  color: #052e16;
+  background: #4ade80;
+}
+
+.btn-wave-preview {
+  anchor-name: --wave-preview-trigger;
+  flex-shrink: 0;
+  width: 36px;
+  min-width: 36px;
+  min-height: 44px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  border: 1px solid #3c4d60;
+  background: rgba(15, 23, 32, 0.92);
+  color: #7dd3fc;
+  cursor: pointer;
+  box-shadow: var(--bevel-top), var(--bevel-bottom);
+  transition: border-color var(--motion-state), background-color var(--motion-state), color var(--motion-state);
+}
+
+.btn-wave-preview:hover,
+.btn-wave-preview[aria-expanded="true"] {
+  border-color: rgba(56, 189, 248, 0.8);
+  background: rgba(14, 165, 233, 0.16);
+  color: #e0f2fe;
+}
+
+.wave-preview-pills {
+  cursor: pointer;
+}
+
+.wave-preview-popover {
+  box-sizing: border-box;
+  width: min(300px, calc(100vw - 24px));
+  max-height: min(320px, 52vh);
+  overflow-y: auto;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(56, 189, 248, 0.52);
+  background: rgba(10, 16, 24, 0.96);
+  color: var(--text-primary);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(8px);
+  z-index: 90;
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.wave-preview-popover:is(:popover-open, .\:popover-open, .is-open) {
+  display: block;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@supports not selector(:popover-open) {
+  .wave-preview-popover:not(.\:popover-open):not(.is-open) {
+    display: none;
+  }
+}
+
+@supports (position-area: block-start) {
+  .wave-preview-popover {
+    position-anchor: --wave-preview-trigger;
+    inset: auto;
+    margin: 0 0 8px 0;
+    position-area: block-start span-inline-start;
+    position-try-fallbacks: flip-inline, flip-block;
+  }
+}
+
+@supports not (position-area: block-start) {
+  .wave-preview-popover {
+    position: fixed;
+    inset: auto 12px calc(76px + var(--safe-bottom)) auto;
+    margin: 0;
+  }
+}
+
+@starting-style {
+  .wave-preview-popover:is(:popover-open, .is-open) {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wave-preview-popover {
+    transition: opacity 0.16s ease, transform 0.16s ease, display 0.16s ease, overlay 0.16s ease;
+    transition-behavior: allow-discrete;
+  }
+}
+
+.wave-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.wave-preview-title {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #e0f2fe;
+}
+
+.wave-preview-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wave-preview-total {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.wave-preview-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.wave-preview-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  border: 1px solid transparent;
+}
+
+.wave-preview-tag.is-boss {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(248, 113, 113, 0.72);
+  color: #fecaca;
+}
+
+.wave-preview-tag.is-miniboss {
+  background: rgba(168, 85, 247, 0.24);
+  border-color: rgba(192, 132, 252, 0.72);
+  color: #e9d5ff;
+}
+
+.wave-preview-tag.is-air {
+  background: rgba(14, 165, 233, 0.22);
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #bae6fd;
+}
+
+.wave-preview-tag.is-armor {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(251, 191, 36, 0.68);
+  color: #fde68a;
+}
+
+.wave-preview-tag.is-underground {
+  background: rgba(180, 83, 9, 0.28);
+  border-color: rgba(245, 158, 11, 0.65);
+  color: #fed7aa;
+}
+
+.wave-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wave-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.wave-preview-sprite {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  background-repeat: no-repeat;
+  background-position: 0 50%;
+  image-rendering: auto;
+}
+
+.wave-preview-enemy {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-primary);
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wave-preview-row-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.wave-preview-count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  color: #fbbf24;
+  flex-shrink: 0;
+}
+
+@media (max-width: 380px) {
+  .btn-wave-preview {
+    width: 32px;
+    min-width: 32px;
+    min-height: 40px;
+  }
+
+  .wave-preview-popover {
+    width: calc(100vw - 16px);
   }
 }
 

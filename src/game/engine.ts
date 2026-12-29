@@ -58,6 +58,7 @@ import {
   getAdjacencyBuffs,
   getEffectiveTotalWaves,
   getHpScale,
+  getInterWaveDelaySec,
   getMissionSectorConfig,
   getMvpTower,
   getNextWavePreview,
@@ -69,6 +70,7 @@ import {
   getWaveMutator,
   isDifficultyId,
   isPowerNode,
+  isPreFirstWave,
   nextGameSpeed,
   nextTargetPriority,
   recordTowerDamage,
@@ -101,6 +103,7 @@ import {
   getNextClassicMap,
   getUniqueClassicExits,
   getUniqueClassicPortals,
+  hasHighAndLowGroundTowers,
   isClassicDebrisBlocked,
   spawnClassicEnemyInit,
   stepClassicEnemyMovement,
@@ -122,6 +125,7 @@ import {
   shouldOfferDirective,
 } from './directives.ts';
 import {
+  BOSS_KINDS,
   MAX_DEATH_SPAWN_ENEMIES,
   MAX_SPAWNED_MINIONS,
   PHASE_STALKER_CYCLE_SEC,
@@ -134,6 +138,7 @@ import {
   evaluateBossPhaseTransition,
   getAegisWalkerDamageMod,
   getBossEnrageSpeedMul,
+  getBossWaveKinds,
   getEnemyChronoHasteMul,
   getPhaseStalkerDamageMod,
   getTowerSporeSlowMul,
@@ -193,7 +198,6 @@ import {
 } from './storage.ts';
 import { buildShareUrl, createTelegramBridge, formatShareResultText } from './telegram.ts';
 import {
-  AUTO_WAVE_DELAY_SEC,
   CELL_EMPTY,
   CELL_OBSTACLE,
   CELL_TEMP,
@@ -499,6 +503,9 @@ export function bootGame(): void {
     abilitiesUsed: 0,
     classicEvolutionsCount: 0,
     synergyTriggers: 0,
+    barricadesBuilt: 0,
+    upgradedEnergyBarricade: false,
+    defeatedBosses: [],
     tutorialDone: loadTutorialDone(),
     autoWave: loadAutoWavePref(),
     autoWaveTimer: 0,
@@ -670,10 +677,29 @@ export function bootGame(): void {
   function checkContracts(event: 'wave_clear' | 'victory' | 'gameover', starsEarned = 0): void {
     const campaign = progress.loadCampaign();
     const pathLen = Math.max(0, state.currentPath.length - 1);
+    const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
+    const sec = getActiveSectorConfig();
+    const isDualBossVictory =
+      event === 'victory' &&
+      getBossWaveKinds(
+        effectiveId,
+        state.wave,
+        state.difficulty,
+        state.mode,
+        sec.id !== 0 && sec.doubleBoss,
+        state.dailyDate
+      ).length >= 2;
+    const hasHighAndLow =
+      state.mode === 'classic' &&
+      hasHighAndLowGroundTowers(
+        getClassicMapConfig(state.classicSectorId),
+        state.grid,
+        state.towers
+      );
     const unlocked = evaluateContracts({
       event,
       mode: state.mode,
-      sectorId: state.mode === 'classic' ? state.classicSectorId : state.sectorId,
+      sectorId: effectiveId,
       wave: state.wave,
       starsEarned,
       pathLen,
@@ -684,6 +710,12 @@ export function bootGame(): void {
       abilitiesUsed: state.abilitiesUsed,
       directivesCount: state.directives.length,
       classicEvolutionsCount: state.classicEvolutionsCount,
+      synergyTriggers: state.synergyTriggers,
+      barricadesBuilt: state.barricadesBuilt,
+      upgradedEnergyBarricade: state.upgradedEnergyBarricade,
+      hasHighAndLowGroundTowers: hasHighAndLow,
+      isDualBossVictory,
+      defeatedBosses: state.defeatedBosses,
       campaign,
     });
     if (unlocked.length === 0) return;
@@ -774,6 +806,18 @@ export function bootGame(): void {
     }
   }
 
+  function getCurrentInterWaveDelay(): number {
+    const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
+    return getInterWaveDelaySec({
+      wave: state.wave,
+      phase: state.phase,
+      sectorId: effectiveId,
+      difficulty: state.difficulty,
+      mode: state.mode,
+      dailyDate: state.dailyDate,
+    });
+  }
+
   function cancelAutoWaveCountdown(): void {
     state.autoWaveTimer = 0;
     state.autoWaveCancelled = true;
@@ -783,8 +827,9 @@ export function bootGame(): void {
     state.autoWave = !state.autoWave;
     saveAutoWavePref(state.autoWave);
     if (state.autoWave && state.phase === 'BUILD_READY') {
+      const delay = getCurrentInterWaveDelay();
       state.autoWaveCancelled = false;
-      state.autoWaveTimer = AUTO_WAVE_DELAY_SEC;
+      state.autoWaveTimer = delay;
     } else if (!state.autoWave) {
       cancelAutoWaveCountdown();
     }
@@ -903,7 +948,73 @@ export function bootGame(): void {
     });
   }
 
+  const supportsNativePopover =
+    typeof HTMLElement !== 'undefined' && Object.hasOwn(HTMLElement.prototype, 'popover');
+  let wavePreviewPinned = false;
+  let wavePreviewHoverTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function isWavePreviewOpen(): boolean {
+    if (supportsNativePopover) {
+      try {
+        return dom.wavePreviewPopover.matches(':popover-open');
+      } catch (_err) {
+        return dom.wavePreviewPopover.classList.contains('is-open');
+      }
+    }
+    return dom.wavePreviewPopover.classList.contains('is-open');
+  }
+
+  function clearWavePreviewHoverTimer(): void {
+    if (wavePreviewHoverTimer !== null) {
+      clearTimeout(wavePreviewHoverTimer);
+      wavePreviewHoverTimer = null;
+    }
+  }
+
+  function openWavePreviewPopover(): void {
+    clearWavePreviewHoverTimer();
+    if (state.screen !== 'playing' || state.phase === 'WAVE_COMBAT') return;
+    if (dom.btnWavePreview.style.display === 'none') return;
+    if (isWavePreviewOpen()) return;
+    if (supportsNativePopover) {
+      try {
+        dom.wavePreviewPopover.showPopover();
+      } catch (_err) {
+        dom.wavePreviewPopover.classList.add('is-open');
+      }
+    } else {
+      dom.wavePreviewPopover.classList.add('is-open');
+    }
+    dom.btnWavePreview.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeWavePreviewPopover(): void {
+    clearWavePreviewHoverTimer();
+    wavePreviewPinned = false;
+    if (supportsNativePopover) {
+      try {
+        if (dom.wavePreviewPopover.matches(':popover-open')) {
+          dom.wavePreviewPopover.hidePopover();
+        }
+      } catch (_err) {
+        // Ignore
+      }
+    }
+    dom.wavePreviewPopover.classList.remove('is-open');
+    dom.btnWavePreview.setAttribute('aria-expanded', 'false');
+  }
+
+  function scheduleWavePreviewClose(): void {
+    if (wavePreviewPinned) return;
+    clearWavePreviewHoverTimer();
+    wavePreviewHoverTimer = setTimeout(() => {
+      wavePreviewHoverTimer = null;
+      if (!wavePreviewPinned) closeWavePreviewPopover();
+    }, 160);
+  }
+
   function setScreen(nextScreen: GameScreen): void {
+    closeWavePreviewPopover();
     state.screen = nextScreen;
     applyScreenVisibility(dom, nextScreen);
     syncMusicForState();
@@ -998,6 +1109,13 @@ export function bootGame(): void {
         state.mode === 'classic' && state.barricadeCooldown > 0
           ? Math.ceil(state.barricadeCooldown)
           : undefined,
+      synergyTriggers: state.synergyTriggers > 0 ? state.synergyTriggers : undefined,
+      barricadesBuilt:
+        state.mode === 'classic' && state.barricadesBuilt > 0 ? state.barricadesBuilt : undefined,
+      upgradedEnergyBarricade:
+        state.mode === 'classic' && state.upgradedEnergyBarricade ? true : undefined,
+      defeatedBosses:
+        state.defeatedBosses.length > 0 ? state.defeatedBosses.slice() : undefined,
       fusionsCount: state.fusionsCount,
       totalDamageDealt: Math.round(state.totalDamageDealt),
       draftStartPathLen: state.draftStartPathLen,
@@ -1051,6 +1169,9 @@ export function bootGame(): void {
     state.abilitiesUsed = 0;
     state.classicEvolutionsCount = 0;
     state.synergyTriggers = 0;
+    state.barricadesBuilt = 0;
+    state.upgradedEnergyBarricade = false;
+    state.defeatedBosses = [];
     tutorialSawStep3 = false;
     state.autoWaveTimer = 0;
     state.autoWaveCancelled = false;
@@ -1123,6 +1244,9 @@ export function bootGame(): void {
     state.abilitiesUsed = 0;
     state.classicEvolutionsCount = 0;
     state.synergyTriggers = 0;
+    state.barricadesBuilt = 0;
+    state.upgradedEnergyBarricade = false;
+    state.defeatedBosses = [];
     tutorialSawStep3 = false;
     state.autoWaveTimer = 0;
     state.autoWaveCancelled = false;
@@ -1284,7 +1408,20 @@ export function bootGame(): void {
       typeof saved.classicEvolutionsCount === 'number' && Number.isFinite(saved.classicEvolutionsCount)
         ? Math.max(0, Math.round(saved.classicEvolutionsCount))
         : 0;
-    state.synergyTriggers = 0;
+    state.synergyTriggers =
+      typeof saved.synergyTriggers === 'number' && Number.isFinite(saved.synergyTriggers)
+        ? Math.max(0, Math.round(saved.synergyTriggers))
+        : 0;
+    state.barricadesBuilt =
+      isClassic &&
+      typeof saved.barricadesBuilt === 'number' &&
+      Number.isFinite(saved.barricadesBuilt)
+        ? Math.max(0, Math.round(saved.barricadesBuilt))
+        : 0;
+    state.upgradedEnergyBarricade = isClassic && saved.upgradedEnergyBarricade === true;
+    state.defeatedBosses = Array.isArray(saved.defeatedBosses)
+      ? saved.defeatedBosses.filter((k) => BOSS_KINDS.includes(k))
+      : [];
     tutorialSawStep3 = false;
     state.autoWaveTimer = 0;
     state.autoWaveCancelled = true;
@@ -1413,7 +1550,7 @@ export function bootGame(): void {
     state.draftStack = [];
     state.phase = 'BUILD_READY';
     state.autoWaveCancelled = false;
-    state.autoWaveTimer = state.autoWave ? AUTO_WAVE_DELAY_SEC : 0;
+    state.autoWaveTimer = state.autoWave ? getCurrentInterWaveDelay() : 0;
     state.selectedCell = { c: chosen.c, r: chosen.r };
     refreshPath();
     spawnParticles(chosen.c + 0.5, chosen.r + 0.5, TOWER_DEFS[chosen.type].color, 16, 3.0);
@@ -1434,6 +1571,9 @@ export function bootGame(): void {
     if (state.phase === 'BUILD_READY') cancelAutoWaveCountdown();
     state.gold -= stats.nextUpgradeCost;
     t.level += 1;
+    if (typeof t.investedGold === 'number' && Number.isFinite(t.investedGold)) {
+      t.investedGold += stats.nextUpgradeCost;
+    }
     spawnParticles(t.c + 0.5, t.r + 0.5, '#22c55e', 14, 2.5);
     spawnFloatingText(t.c + 0.5, t.r + 0.2, tr('float.mk', { n: t.level }), '#86efac');
     haptic('medium');
@@ -1537,6 +1677,7 @@ export function bootGame(): void {
     if (state.phase === 'BUILD_READY') cancelAutoWaveCountdown();
     state.gold = res.nextGold;
     state.barricadeCooldown = res.nextCooldown;
+    state.barricadesBuilt += 1;
     spawnParticles(c + 0.5, r + 0.5, BARRICADE_DEFS[tier].color, 14, 2.4);
     spawnFloatingText(c + 0.5, r + 0.2, `-${res.cost}${tr('unit.gold')}`, '#fde047');
     haptic('light');
@@ -1557,6 +1698,9 @@ export function bootGame(): void {
     }
     if (state.phase === 'BUILD_READY') cancelAutoWaveCountdown();
     state.gold = res.nextGold;
+    if (res.nextTier === 'energy') {
+      state.upgradedEnergyBarricade = true;
+    }
     spawnParticles(b.c + 0.5, b.r + 0.5, BARRICADE_DEFS[res.nextTier].color, 16, 2.6);
     spawnFloatingText(b.c + 0.5, b.r + 0.2, `-${res.cost}${tr('unit.gold')}`, '#fde047');
     haptic('medium');
@@ -1587,7 +1731,8 @@ export function bootGame(): void {
   function handleRemoveBarricade(): void {
     if (state.mode !== 'classic' || !state.selectedCell) return;
     const { c, r } = state.selectedCell;
-    const res = removeBarricade(state.barricades, c, r);
+    const fullRefund = isPreFirstWave(state.wave, state.phase);
+    const res = removeBarricade(state.barricades, c, r, fullRefund);
     if (!res) return;
     state.gold += res.refund;
     spawnParticles(c + 0.5, r + 0.5, '#fbbf24', 12, 2.2);
@@ -1647,7 +1792,13 @@ export function bootGame(): void {
     if (tower.isTemp) return;
 
     if (state.phase === 'BUILD_READY') cancelAutoWaveCountdown();
-    const refund = getTowerSellValue(tower, getLabBonuses().sellRefundBonus, state.mode);
+    const fullRefund = isPreFirstWave(state.wave, state.phase);
+    const refund = getTowerSellValue(
+      tower,
+      getLabBonuses().sellRefundBonus,
+      state.mode,
+      fullRefund
+    );
     state.towers.splice(idx, 1);
     state.grid[r][c] = CELL_EMPTY;
     state.gold += refund;
@@ -1844,7 +1995,7 @@ export function bootGame(): void {
     }
     if (state.mode === 'classic' && state.phase === 'BUILD_READY' && state.autoWave) {
       state.autoWaveCancelled = false;
-      state.autoWaveTimer = AUTO_WAVE_DELAY_SEC;
+      state.autoWaveTimer = getCurrentInterWaveDelay();
     }
     haptic('medium');
     audio.sfxUpgrade();
@@ -1894,6 +2045,7 @@ export function bootGame(): void {
 
   function startWave(): void {
     if (state.phase !== 'BUILD_READY') return;
+    closeWavePreviewPopover();
     if (state.mode !== 'classic' && state.sectorId === 1 && !state.tutorialDone && tutorialSawStep3) {
       completeTutorial();
     }
@@ -2422,6 +2574,11 @@ export function bootGame(): void {
         `+${dirMods.bountyKillGold}${tr('unit.gold')}`,
         '#fde047'
       );
+    }
+    if (isBossKind(enemy.kind)) {
+      if (!state.defeatedBosses.includes(enemy.kind)) {
+        state.defeatedBosses.push(enemy.kind);
+      }
     }
     if (isBoss) {
       triggerScreenShake(4.2, 0.3);
@@ -3507,7 +3664,7 @@ export function bootGame(): void {
         state.draftStack = [];
         state.draftStartPathLen = 0;
         state.autoWaveCancelled = false;
-        state.autoWaveTimer = state.autoWave ? AUTO_WAVE_DELAY_SEC : 0;
+        state.autoWaveTimer = state.autoWave ? getCurrentInterWaveDelay() : 0;
       } else {
         state.phase = 'BUILD_DRAFT';
         const isDaily = sec.id === DAILY_SECTOR_ID;
@@ -3903,6 +4060,59 @@ export function bootGame(): void {
       startWave();
     }
   });
+
+  const canHoverPreview = (): boolean => {
+    try {
+      return Boolean(window.matchMedia?.('(hover: hover)').matches);
+    } catch (_err) {
+      return false;
+    }
+  };
+  const togglePinnedWavePreview = (e: Event): void => {
+    e.stopPropagation();
+    if (isWavePreviewOpen() && wavePreviewPinned) {
+      closeWavePreviewPopover();
+    } else {
+      wavePreviewPinned = true;
+      openWavePreviewPopover();
+    }
+  };
+  dom.btnWavePreview.addEventListener('click', togglePinnedWavePreview);
+  dom.wavePreviewPills.addEventListener('click', togglePinnedWavePreview);
+  dom.wavePreviewPopover.addEventListener('toggle', () => {
+    const open = isWavePreviewOpen();
+    dom.btnWavePreview.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (!open) wavePreviewPinned = false;
+  });
+  const onWavePreviewEnter = (): void => {
+    if (!canHoverPreview() || state.phase === 'WAVE_COMBAT') return;
+    openWavePreviewPopover();
+  };
+  const onWavePreviewLeave = (): void => {
+    if (!canHoverPreview()) return;
+    scheduleWavePreviewClose();
+  };
+  dom.btnWavePreview.addEventListener('pointerenter', onWavePreviewEnter);
+  dom.btnWavePreview.addEventListener('pointerleave', onWavePreviewLeave);
+  dom.btnPrimaryCta.addEventListener('pointerenter', onWavePreviewEnter);
+  dom.btnPrimaryCta.addEventListener('pointerleave', onWavePreviewLeave);
+  dom.wavePreviewPopover.addEventListener('pointerenter', clearWavePreviewHoverTimer);
+  dom.wavePreviewPopover.addEventListener('pointerleave', onWavePreviewLeave);
+  if (!supportsNativePopover) {
+    document.addEventListener('click', (e) => {
+      if (!isWavePreviewOpen()) return;
+      const target = e.target;
+      if (
+        target instanceof Node &&
+        (dom.wavePreviewPopover.contains(target) ||
+          dom.btnWavePreview.contains(target) ||
+          dom.wavePreviewPills.contains(target))
+      ) {
+        return;
+      }
+      closeWavePreviewPopover();
+    });
+  }
 
   dom.btnAbility0.addEventListener('click', () => handleActivateAbilitySlot(0));
   dom.btnAbility1.addEventListener('click', () => handleActivateAbilitySlot(1));
@@ -4461,6 +4671,10 @@ export function bootGame(): void {
     const directiveOpen = dom.directiveModal.classList.contains('visible');
     const directivesListOpen = dom.directivesListModal.classList.contains('visible');
     if (e.key === 'Escape') {
+      if (isWavePreviewOpen()) {
+        closeWavePreviewPopover();
+        return;
+      }
       if (directiveOpen) return;
       if (contractsOpen) {
         closeContractsModal();
@@ -4670,6 +4884,7 @@ export function bootGame(): void {
             drawerOpen: state.drawerOpen,
             modalOpen,
             autoWaveCancelled: state.autoWaveCancelled,
+            wave: state.wave,
           })
         ) {
           const prevSec = Math.ceil(state.autoWaveTimer);

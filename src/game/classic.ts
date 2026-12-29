@@ -9,6 +9,7 @@ import {
   type ClassicPadType,
   type Enemy,
   type GridPoint,
+  type Tower,
   type TowerId,
 } from './types.ts';
 
@@ -323,12 +324,12 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
       { c: 4, r: 7, type: 'overcharge', powerNode: true },
       { c: 6, r: 7, type: 'debris', clearCost: 45, revealedType: 'high_ground' },
       { c: 8, r: 7 },
-      { c: 3, r: 9, type: 'low_ground' },
+      { c: 3, r: 12, type: 'low_ground' },
       { c: 6, r: 9, type: 'overcharge', powerNode: true },
-      { c: 7, r: 9 },
+      { c: 7, r: 9, type: 'low_ground' },
       { c: 1, r: 10 },
       { c: 4, r: 10 },
-      { c: 6, r: 10, type: 'low_ground' },
+      { c: 6, r: 10 },
       { c: 4, r: 12, type: 'high_ground' },
       { c: 7, r: 12 },
     ],
@@ -459,10 +460,10 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
       { c: 7, r: 5 },
       { c: 3, r: 6, type: 'overcharge', powerNode: true },
       { c: 6, r: 6, type: 'debris', clearCost: 50, revealedType: 'overcharge' },
-      { c: 2, r: 8 },
-      { c: 3, r: 8, type: 'low_ground' },
-      { c: 6, r: 8, type: 'low_ground' },
-      { c: 7, r: 8 },
+      { c: 2, r: 8, type: 'low_ground' },
+      { c: 3, r: 8 },
+      { c: 6, r: 8 },
+      { c: 7, r: 8, type: 'low_ground' },
       { c: 4, r: 9, type: 'overcharge', powerNode: true },
       { c: 5, r: 9, type: 'high_ground' },
       { c: 3, r: 10 },
@@ -525,8 +526,8 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
       { c: 9, r: 4 },
       { c: 4, r: 5, type: 'high_ground' },
       { c: 5, r: 5 },
-      { c: 3, r: 6, type: 'low_ground' },
-      { c: 6, r: 6, type: 'low_ground' },
+      { c: 2, r: 9, type: 'low_ground' },
+      { c: 7, r: 9, type: 'low_ground' },
       { c: 4, r: 7, type: 'debris', clearCost: 55, revealedType: 'overcharge' },
       { c: 5, r: 7, type: 'overcharge', powerNode: true },
       { c: 0, r: 8 },
@@ -594,12 +595,12 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
       { c: 5, r: 2 },
       { c: 3, r: 4 },
       { c: 6, r: 4 },
-      { c: 2, r: 5, type: 'low_ground' },
+      { c: 2, r: 5 },
       { c: 4, r: 5, type: 'overcharge', powerNode: true },
       { c: 5, r: 5, type: 'debris', clearCost: 55, revealedType: 'overcharge' },
-      { c: 7, r: 5, type: 'low_ground' },
-      { c: 1, r: 6 },
-      { c: 8, r: 6 },
+      { c: 7, r: 5 },
+      { c: 1, r: 6, type: 'low_ground' },
+      { c: 8, r: 6, type: 'low_ground' },
       { c: 1, r: 8 },
       { c: 4, r: 8, type: 'high_ground' },
       { c: 5, r: 8, type: 'overcharge', powerNode: true },
@@ -681,7 +682,7 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
       { c: 8, r: 4 },
       { c: 2, r: 5 },
       { c: 7, r: 5 },
-      { c: 2, r: 7, type: 'low_ground' },
+      { c: 3, r: 10, type: 'low_ground' },
       { c: 6, r: 7, type: 'overcharge', powerNode: true },
       { c: 8, r: 7 },
       { c: 1, r: 8 },
@@ -759,8 +760,8 @@ export const CLASSIC_MAPS: ClassicMapConfig[] = [
       { c: 8, r: 6 },
       { c: 3, r: 8, type: 'debris', clearCost: 60, revealedType: 'overcharge' },
       { c: 6, r: 8, type: 'debris', clearCost: 60, revealedType: 'low_ground' },
-      { c: 2, r: 9, type: 'low_ground' },
-      { c: 7, r: 9, type: 'low_ground' },
+      { c: 3, r: 9, type: 'low_ground' },
+      { c: 6, r: 9, type: 'low_ground' },
       { c: 3, r: 10, type: 'overcharge', powerNode: true },
       { c: 6, r: 10, type: 'overcharge', powerNode: true },
       { c: 3, r: 12, type: 'high_ground' },
@@ -1560,7 +1561,43 @@ export function validateClassicMap(map: ClassicMapConfig): string[] {
     obsCells.add(key);
   }
 
+  for (let i = 0; i < map.buildPads.length; i++) {
+    const pad = map.buildPads[i];
+    if (pad.type === 'low_ground' || pad.revealedType === 'low_ground') {
+      const hasAdjRoad =
+        pathCells.has(`${pad.c + 1},${pad.r}`) ||
+        pathCells.has(`${pad.c - 1},${pad.r}`) ||
+        pathCells.has(`${pad.c},${pad.r + 1}`) ||
+        pathCells.has(`${pad.c},${pad.r - 1}`);
+      if (!hasAdjRoad) {
+        errors.push(
+          `Map ${map.id} pad ${i}: low_ground at (${pad.c},${pad.r}) is not orthogonally adjacent to any road`
+        );
+      }
+    }
+  }
+
   return errors;
+}
+
+export function hasHighAndLowGroundTowers(
+  map: ClassicMapConfig,
+  grid: readonly (readonly CellValue[])[],
+  towers: readonly Tower[]
+): boolean {
+  let hasHigh = false;
+  let hasLow = false;
+  for (let i = 0; i < towers.length; i++) {
+    const tw = towers[i];
+    if (tw.isTemp) continue;
+    const pad = getClassicBuildPad(map, tw.c, tw.r);
+    if (!pad) continue;
+    const eff = getClassicPadEffectiveType(pad, grid as CellValue[][]);
+    if (eff === 'high_ground') hasHigh = true;
+    if (eff === 'low_ground') hasLow = true;
+    if (hasHigh && hasLow) return true;
+  }
+  return false;
 }
 
 export function spawnClassicEnemyInit(

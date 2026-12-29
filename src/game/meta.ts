@@ -16,7 +16,7 @@ import {
 export const LAB_MAX_LEVEL = 3;
 export const LAB_LEVEL_COSTS = [1, 2, 3] as const;
 export const CONTRACTS_PER_BONUS_STAR = 4;
-export const MAX_CONTRACT_BONUS_STARS = 5;
+export const MAX_CONTRACT_BONUS_STARS = 8;
 
 export const DIFFICULTY_LAB_MULTIPLIERS: Record<DifficultyId, number> = {
   normal: 1.0,

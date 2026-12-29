@@ -29,6 +29,7 @@ import {
   getEffectiveWavesBeforeBoss,
   getMissionSectorConfig,
   getMvpTower,
+  getNextWaveComposition,
   getNextWavePreview,
   getTowerSellValue,
   getTowerStats,
@@ -36,6 +37,9 @@ import {
   isAirWave,
   isMixedAirWave,
   isPowerNode,
+  isPreFirstWave,
+  type NextWaveDetail,
+  type WaveThreatTag,
 } from './config.ts';
 import {
   buildCodexAbilityEntries,
@@ -222,6 +226,8 @@ export interface GameDOM {
   btnUndo: HTMLButtonElement;
   btnEarlyWave: HTMLButtonElement;
   btnPrimaryCta: HTMLButtonElement;
+  btnWavePreview: HTMLButtonElement;
+  wavePreviewPopover: HTMLElement;
   btnCancelAutoWave: HTMLButtonElement;
 
   drawerBackdrop: HTMLElement;
@@ -309,6 +315,7 @@ export interface GameDOM {
   vicMvpName: HTMLElement;
   vicMvpStats: HTMLElement;
   vicMaze: HTMLElement;
+  vicSynergies: HTMLElement;
   vicFusions: HTMLElement;
   vicEarly: HTMLElement;
   vicDamage: HTMLElement;
@@ -325,6 +332,7 @@ export interface GameDOM {
   goMvpName: HTMLElement;
   goMvpStats: HTMLElement;
   goMaze: HTMLElement;
+  goSynergies: HTMLElement;
   goFusions: HTMLElement;
   goEarly: HTMLElement;
   goDamage: HTMLElement;
@@ -445,6 +453,8 @@ export function queryGameDOM(): GameDOM {
     btnUndo: byId<HTMLButtonElement>('btn-undo'),
     btnEarlyWave: byId<HTMLButtonElement>('btn-early-wave'),
     btnPrimaryCta: byId<HTMLButtonElement>('btn-primary-cta'),
+    btnWavePreview: byId<HTMLButtonElement>('btn-wave-preview'),
+    wavePreviewPopover: byId('wave-preview-popover'),
     btnCancelAutoWave: byId<HTMLButtonElement>('btn-cancel-autowave'),
 
     drawerBackdrop: byId('drawer-backdrop'),
@@ -532,6 +542,7 @@ export function queryGameDOM(): GameDOM {
     vicMvpName: byId('vic-mvp-name'),
     vicMvpStats: byId('vic-mvp-stats'),
     vicMaze: byId('vic-maze'),
+    vicSynergies: byId('vic-synergies'),
     vicFusions: byId('vic-fusions'),
     vicEarly: byId('vic-early'),
     vicDamage: byId('vic-damage'),
@@ -548,6 +559,7 @@ export function queryGameDOM(): GameDOM {
     goMvpName: byId('go-mvp-name'),
     goMvpStats: byId('go-mvp-stats'),
     goMaze: byId('go-maze'),
+    goSynergies: byId('go-synergies'),
     goFusions: byId('go-fusions'),
     goEarly: byId('go-early'),
     goDamage: byId('go-damage'),
@@ -2077,6 +2089,7 @@ function renderRunSummary(
   nameEl: HTMLElement,
   statsEl: HTMLElement,
   mazeEl: HTMLElement,
+  synergiesEl: HTMLElement,
   fusionsEl: HTMLElement,
   earlyEl: HTMLElement,
   damageEl: HTMLElement,
@@ -2095,12 +2108,16 @@ function renderRunSummary(
     nameEl.textContent = t('summary.mvpNone');
     statsEl.textContent = t('summary.mvpStats', { dmg: '0', kills: 0 });
   }
+  const mazeCell = mazeEl.parentElement;
   if (state.mode === 'classic') {
+    if (mazeCell) mazeCell.style.display = 'none';
     mazeEl.textContent = '—';
   } else {
+    if (mazeCell) mazeCell.style.display = '';
     const mazeLen = Math.max(0, state.currentPath.length - 1);
     mazeEl.textContent = String(mazeLen);
   }
+  synergiesEl.textContent = String(state.synergyTriggers);
   fusionsEl.textContent = String(state.fusionsCount);
   earlyEl.textContent = String(state.earlyCalls);
   damageEl.textContent = formatDamage(state.totalDamageDealt);
@@ -2200,6 +2217,7 @@ export function updateVictoryModalUI(
     dom.vicMvpName,
     dom.vicMvpStats,
     dom.vicMaze,
+    dom.vicSynergies,
     dom.vicFusions,
     dom.vicEarly,
     dom.vicDamage,
@@ -2244,11 +2262,50 @@ export function updateGameOverModalUI(
     dom.goMvpName,
     dom.goMvpStats,
     dom.goMaze,
+    dom.goSynergies,
     dom.goFusions,
     dom.goEarly,
     dom.goDamage,
     state
   );
+}
+
+function renderWavePreviewTagPill(tag: WaveThreatTag): string {
+  return `<span class="wave-preview-tag is-${tag}">${t(`wavePreview.tag.${tag}` as TKey)}</span>`;
+}
+
+function renderWavePreviewPopoverHtml(detail: NextWaveDetail): string {
+  const mutBadge =
+    detail.mutator !== 'none'
+      ? `<span class="wave-pill mutator">${t(`mut.${detail.mutator}.short` as TKey)}</span>`
+      : '';
+  const headerTags =
+    detail.tags.length > 0
+      ? `<div class="wave-preview-tags">${detail.tags.map(renderWavePreviewTagPill).join('')}</div>`
+      : '';
+  const rows = detail.entries
+    .map((entry) => {
+      const spUrl = getEnemySpriteUrl(entry.kind);
+      const inlineTags = entry.tags.map(renderWavePreviewTagPill).join('');
+      return `
+        <div class="wave-preview-row">
+          <span class="wave-preview-sprite" style="background-image: url('${spUrl}'); background-size: ${ENEMY_SPRITE_FRAMES * 100}% 100%;" aria-hidden="true"></span>
+          <span class="wave-preview-enemy">${enemyName(entry.kind)}</span>
+          ${inlineTags ? `<span class="wave-preview-row-tags">${inlineTags}</span>` : ''}
+          <span class="wave-preview-count tabular-nums">×${entry.count}</span>
+        </div>
+      `;
+    })
+    .join('');
+
+  return `
+    <div class="wave-preview-head">
+      <span class="wave-preview-title">${t('wavePreview.title', { n: detail.wave })}</span>
+      <span class="wave-preview-head-right">${mutBadge}<span class="wave-preview-total tabular-nums">${t('wavePreview.total', { n: detail.totalCount })}</span></span>
+    </div>
+    ${headerTags}
+    <div class="wave-preview-list">${rows}</div>
+  `;
 }
 
 export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuses): void {
@@ -2356,6 +2413,30 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
   const nextIsAir = isAirWave(state.wave, effectiveId, state.mode, state.difficulty);
   const nextIsMixedAir = !nextIsAir && isMixedAirWave(state.wave, effectiveId, state.mode, state.difficulty);
   const preview = state.phase === 'WAVE_COMBAT' ? null : getNextWavePreview(state);
+  const detailPreview =
+    state.screen === 'playing' && state.phase !== 'WAVE_COMBAT'
+      ? getNextWaveComposition(state)
+      : null;
+
+  if (detailPreview) {
+    dom.btnWavePreview.style.display = 'inline-flex';
+    const previewKey = `${getLang()}:${state.mode}:${effectiveId}:${state.difficulty}:${detailPreview.wave}:${detailPreview.totalCount}:${detailPreview.mutator}`;
+    if (dom.wavePreviewPopover.dataset.renderKey !== previewKey) {
+      dom.wavePreviewPopover.dataset.renderKey = previewKey;
+      dom.wavePreviewPopover.innerHTML = renderWavePreviewPopoverHtml(detailPreview);
+    }
+  } else {
+    dom.btnWavePreview.style.display = 'none';
+    dom.btnWavePreview.setAttribute('aria-expanded', 'false');
+    dom.wavePreviewPopover.classList.remove('is-open');
+    try {
+      if (dom.wavePreviewPopover.matches(':popover-open')) {
+        dom.wavePreviewPopover.hidePopover();
+      }
+    } catch (_err) {
+      // Ignore environments without popover API
+    }
+  }
 
   const previewPills: string[] = [];
   if (preview) {
@@ -2462,6 +2543,8 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
   dom.btnInspectorPrio.disabled = false;
   dom.btnInspectorPrio.removeAttribute('title');
   dom.btnInspectorSell.style.display = 'none';
+  dom.btnInspectorSell.classList.remove('is-full-refund');
+  dom.btnInspectorSell.removeAttribute('title');
   dom.inspectorTelemetry.style.display = 'none';
   dom.inspectorTelemetry.textContent = '';
   dom.inspectorSub.classList.remove('error-text', 'has-buffs');
@@ -2547,10 +2630,21 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
         dom.btnInspectorAction.disabled = true;
       }
       if (isClassic || state.phase !== 'WAVE_COMBAT') {
+        const fullRefund = isPreFirstWave(state.wave, state.phase);
+        const sellVal = getTowerSellValue(
+          selTower,
+          bonuses.sellRefundBonus,
+          state.mode,
+          fullRefund
+        );
         dom.btnInspectorSell.style.display = 'inline-flex';
-        dom.btnInspectorSell.textContent = t('btn.sell', {
-          n: getTowerSellValue(selTower, bonuses.sellRefundBonus, state.mode),
-        });
+        dom.btnInspectorSell.classList.toggle('is-full-refund', fullRefund);
+        if (fullRefund) {
+          dom.btnInspectorSell.innerHTML = `${t('btn.sell', { n: sellVal })}<span class="refund-full-badge">100%</span>`;
+          dom.btnInspectorSell.title = t('insp.fullRefundHint');
+        } else {
+          dom.btnInspectorSell.textContent = t('btn.sell', { n: sellVal });
+        }
       }
       dom.btnInspectorPrio.style.display = 'inline-flex';
       if (selTower.type === 'seismic_thumper') {
@@ -2723,7 +2817,8 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     if (existing) {
       const def = BARRICADE_DEFS[existing.tier];
       const repairCost = getBarricadeRepairCost(existing);
-      const salvage = getBarricadeSalvageValue(existing);
+      const fullRefund = isPreFirstWave(state.wave, state.phase);
+      const salvage = getBarricadeSalvageValue(existing, fullRefund);
       const canRepair = repairCost > 0 && state.gold >= repairCost;
       const canUpgrade = def.upgradeTo !== null && def.upgradeCost !== null && state.gold >= def.upgradeCost;
       const thornsSuffix =
@@ -2732,7 +2827,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
       dom.inspectorIcon.style.display = 'flex';
       dom.inspectorTitle.textContent = t(`barricade.${existing.tier}.name` as TKey);
       dom.inspectorSub.textContent = `${t('barricade.hp', { cur: Math.ceil(existing.hp), max: existing.maxHp })}${thornsSuffix}`;
-      const barKey = `${getLang()}:bar-e:${existing.c},${existing.r}:${existing.tier}:${Math.ceil(existing.hp)}:${activeBars}/${maxBars}:${cdSec}:${canRepair ? 1 : 0}:${canUpgrade ? 1 : 0}`;
+      const barKey = `${getLang()}:bar-e:${existing.c},${existing.r}:${existing.tier}:${Math.ceil(existing.hp)}:${activeBars}/${maxBars}:${cdSec}:${canRepair ? 1 : 0}:${canUpgrade ? 1 : 0}:${fullRefund ? 1 : 0}`;
       if (dom.inspectorClassicBarricade.dataset.renderKey !== barKey) {
         dom.inspectorClassicBarricade.dataset.renderKey = barKey;
         const cdBadge =
@@ -2747,7 +2842,9 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
           repairCost > 0
             ? `<button type="button" class="inspector-action-btn" data-barricade-action="repair" ${canRepair ? '' : 'disabled'}>${t('barricade.repair', { n: repairCost, g })}</button>`
             : `<button type="button" class="inspector-action-btn" disabled>${t('barricade.fullHp')}</button>`;
-        const remBtn = `<button type="button" class="inspector-action-btn remove-wall" data-barricade-action="remove">${t('barricade.remove', { n: salvage, g })}</button>`;
+        const remBadge = fullRefund ? `<span class="refund-full-badge">100%</span>` : '';
+        const remTitle = fullRefund ? ` title="${t('insp.fullRefundHint')}"` : '';
+        const remBtn = `<button type="button" class="inspector-action-btn remove-wall${fullRefund ? ' is-full-refund' : ''}" data-barricade-action="remove"${remTitle}>${t('barricade.remove', { n: salvage, g })}${remBadge}</button>`;
         dom.inspectorClassicBarricade.innerHTML = `<div class="barricade-meta-bar"><span>${t('barricade.limit', { cur: activeBars, max: maxBars })}</span>${cdBadge}</div><div class="barricade-action-row">${upgBtn}${repBtn}${remBtn}</div><div class="barricade-bypass-note">${t('barricade.bypassNote')}</div>`;
       }
     } else {

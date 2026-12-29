@@ -163,7 +163,24 @@ export const CHRONO_ALLY_RADIUS = 2.5;
 export const CHRONO_ALLY_HASTE_MUL = 1.3;
 export const CHRONO_ALLY_HASTE_SEC = 3.5;
 
-export const DUAL_BOSS_SPAWN_INTERVAL_SEC = 4.2;
+export const DUAL_BOSS_SPAWN_INTERVAL_SEC = 7.0;
+export const DUAL_BOSS_HP_MUL = 0.8;
+export const INSANE_DUAL_BOSS_HP_MUL = 0.82;
+
+export function getDualBossHpMultiplier(difficulty: DifficultyId, bossCount: number): number {
+  if (bossCount < 2) return 1;
+  return difficulty === 'insane' ? INSANE_DUAL_BOSS_HP_MUL : DUAL_BOSS_HP_MUL;
+}
+
+export const MINI_BOSS_BASE_REWARDS: Readonly<Record<MiniBossKind, number>> = {
+  phase_stalker: 32,
+  bile_carrier: 36,
+  aegis_walker: 38,
+};
+
+export function getMiniBossGoldReward(kind: MiniBossKind, wave: number): number {
+  return Math.round(MINI_BOSS_BASE_REWARDS[kind] + Math.max(0, wave) * 1.2);
+}
 
 export const INSANE_DUAL_BOSS_PARTNER: Readonly<Record<BossKind, BossKind>> = {
   boss_titan: 'boss_emp',

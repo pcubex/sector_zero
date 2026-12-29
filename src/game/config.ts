@@ -24,12 +24,17 @@ import {
   SHIELD_WEAVER_SHIELD_RATIO,
   SPLITTER_CHILD_COUNT,
   getBossWaveKinds,
+  getDualBossHpMultiplier,
+  getMiniBossGoldReward,
   getMiniBossKindForWave,
   getUnlockedElitesForContext,
   isBossKind,
+  isMiniBossKind,
 } from './enemies.ts';
 import { SECTORS, getSectorConfig } from './levels.ts';
 import {
+  AUTO_WAVE_BOSS_DELAY_SEC,
+  AUTO_WAVE_DELAY_SEC,
   CELL_EMPTY,
   CELL_TEMP,
   CELL_TOWER,
@@ -635,7 +640,8 @@ export function getClassicEvolutionCost(fusionRebateGold = 0): number {
 export function getTowerSellValue(
   tower: Tower,
   sellRefundBonus = 0,
-  mode: GameMode = 'maze'
+  mode: GameMode = 'maze',
+  fullRefund = false
 ): number {
   const def = TOWER_DEFS[tower.type];
   if (!def) return 0;
@@ -647,6 +653,12 @@ export function getTowerSellValue(
         : CLASSIC_TOWER_COSTS[tower.type as BaseElement] ?? TOWER_BASE_COST_T1;
   } else {
     baseCost = def.tier >= 2 ? TOWER_BASE_COST_T2 : TOWER_BASE_COST_T1;
+  }
+  if (fullRefund) {
+    if (typeof tower.investedGold === 'number' && Number.isFinite(tower.investedGold)) {
+      return Math.max(0, Math.round(tower.investedGold));
+    }
+    return baseCost + getTowerUpgradeRefund(tower);
   }
   return Math.floor((baseCost + getTowerUpgradeRefund(tower)) * (0.5 + sellRefundBonus));
 }
@@ -677,6 +689,7 @@ export function buyClassicTower(
     targetAngle: -Math.PI / 2,
     recoil: 0,
     muzzleFlash: 0,
+    investedGold: cost,
   };
   grid[r][c] = CELL_TOWER;
   towers.push(tower);
@@ -699,9 +712,14 @@ export function evolveClassicTower(
   if (gold < cost) return null;
   const upgradeRefund = getTowerUpgradeRefund(tower);
   const labBonus = Math.max(0, Math.round(labFusionBonusGold));
+  const prevInvested =
+    typeof tower.investedGold === 'number' && Number.isFinite(tower.investedGold)
+      ? tower.investedGold
+      : (CLASSIC_TOWER_COSTS[tower.type as BaseElement] ?? TOWER_BASE_COST_T1) + upgradeRefund;
   tower.type = targetId;
   tower.level = 1;
   tower.cooldown = 0;
+  tower.investedGold = Math.max(0, prevInvested + cost - upgradeRefund - labBonus);
   return {
     cost,
     upgradeRefund,
@@ -883,6 +901,34 @@ export function nextGameSpeed(speed: GameSpeed): GameSpeed {
   return 1;
 }
 
+export function isPreFirstWave(wave: number, phase?: GamePhase): boolean {
+  if (wave <= 0) return true;
+  if (wave === 1 && phase !== undefined && phase !== 'WAVE_COMBAT') return true;
+  return false;
+}
+
+export function getInterWaveDelaySec(input: {
+  wave: number;
+  phase?: GamePhase;
+  sectorId: number;
+  difficulty?: DifficultyId;
+  mode?: GameMode;
+  dailyDate?: string;
+}): number {
+  if (isPreFirstWave(input.wave, input.phase)) return 0;
+  const mode: GameMode = input.mode ?? 'maze';
+  const difficulty: DifficultyId = input.difficulty ?? 'normal';
+  const sec = getMissionSectorConfig(input.sectorId, mode, input.dailyDate);
+  const totalWaves = getEffectiveTotalWaves(sec, difficulty);
+  const nextWave = input.phase === 'WAVE_COMBAT' ? input.wave + 1 : input.wave;
+  if (sec.id !== 0 && nextWave > totalWaves) return 0;
+  const isBoss = sec.id !== 0 ? nextWave === totalWaves : nextWave % 5 === 0;
+  const hasMiniBoss =
+    !isBoss &&
+    getMiniBossKindForWave(nextWave, input.sectorId, sec.totalWaves, difficulty, mode) !== null;
+  return isBoss || hasMiniBoss ? AUTO_WAVE_BOSS_DELAY_SEC : AUTO_WAVE_DELAY_SEC;
+}
+
 export function canAutoStartWave(input: {
   autoWave: boolean;
   screen: GameScreen;
@@ -890,7 +936,11 @@ export function canAutoStartWave(input: {
   drawerOpen: boolean;
   modalOpen: boolean;
   autoWaveCancelled: boolean;
+  wave?: number;
 }): boolean {
+  if (input.wave !== undefined && isPreFirstWave(input.wave, input.phase)) {
+    return false;
+  }
   return (
     input.autoWave &&
     input.screen === 'playing' &&
@@ -1007,9 +1057,9 @@ export const ENEMY_BASE_STATS: Record<EnemyKind, EnemyBase> = {
   boss_matriarch: { hp: 780, speed: 0.78, reward: 42, lifeCost: 5, radius: 0.43, interval: 1.7 },
   boss_emp: { hp: 760, speed: 0.88, reward: 46, lifeCost: 5, radius: 0.42, interval: 1.65 },
   boss_leviathan: { hp: 980, speed: 0.74, reward: 60, lifeCost: 6, radius: 0.46, interval: 1.85 },
-  phase_stalker: { hp: 360, speed: 1.32, reward: 16, lifeCost: 2, radius: 0.35, interval: 1.25 },
-  bile_carrier: { hp: 420, speed: 0.94, reward: 18, lifeCost: 2, radius: 0.38, interval: 1.35 },
-  aegis_walker: { hp: 460, speed: 0.88, reward: 18, lifeCost: 2, radius: 0.38, interval: 1.35 },
+  phase_stalker: { hp: 360, speed: 1.32, reward: 32, lifeCost: 2, radius: 0.35, interval: 1.25 },
+  bile_carrier: { hp: 420, speed: 0.94, reward: 36, lifeCost: 2, radius: 0.38, interval: 1.35 },
+  aegis_walker: { hp: 460, speed: 0.88, reward: 38, lifeCost: 2, radius: 0.38, interval: 1.35 },
   boss_dread_burrower: { hp: 860, speed: 0.82, reward: 50, lifeCost: 5, radius: 0.44, interval: 1.75 },
   boss_sky_dreadnought: { hp: 820, speed: 0.84, reward: 52, lifeCost: 5, radius: 0.45, interval: 1.75, flying: true },
   boss_chrono_weaver: { hp: 900, speed: 0.8, reward: 56, lifeCost: 6, radius: 0.44, interval: 1.8 },
@@ -1074,20 +1124,20 @@ export const DIFFICULTY_CONFIGS: Record<DifficultyId, DifficultyConfig> = {
   },
   hard: {
     id: 'hard',
-    hpMul: 1.4,
-    speedMul: 1.12,
-    clearGoldMul: 0.85,
+    hpMul: 1.32,
+    speedMul: 1.1,
+    clearGoldMul: 0.92,
     baseLives: MAX_LIVES,
     maxLivesCap: null,
     extraWaves: 5,
   },
   insane: {
     id: 'insane',
-    hpMul: 1.9,
-    speedMul: 1.2,
-    clearGoldMul: 0.75,
-    baseLives: 10,
-    maxLivesCap: 12,
+    hpMul: 1.72,
+    speedMul: 1.16,
+    clearGoldMul: 0.85,
+    baseLives: 12,
+    maxLivesCap: 14,
     extraWaves: 10,
   },
 };
@@ -1383,6 +1433,135 @@ export function getNextWavePreview(
   };
 }
 
+export type WaveThreatTag = 'air' | 'armor' | 'underground' | 'miniboss' | 'boss';
+
+const WAVE_THREAT_TAG_ORDER: readonly WaveThreatTag[] = [
+  'boss',
+  'miniboss',
+  'air',
+  'armor',
+  'underground',
+];
+
+export interface NextWaveCompositionEntry {
+  kind: EnemyKind;
+  count: number;
+  tags: WaveThreatTag[];
+}
+
+export interface NextWaveDetail {
+  wave: number;
+  totalCount: number;
+  isBoss: boolean;
+  isMiniBoss: boolean;
+  doubleBoss: boolean;
+  entries: NextWaveCompositionEntry[];
+  tags: WaveThreatTag[];
+  mutator: WaveMutatorId;
+}
+
+export function getEnemyThreatTags(kind: EnemyKind): WaveThreatTag[] {
+  const tags: WaveThreatTag[] = [];
+  if (isBossKind(kind)) tags.push('boss');
+  if (isMiniBossKind(kind)) tags.push('miniboss');
+  if (ENEMY_BASE_STATS[kind].flying) tags.push('air');
+  if (
+    kind === 'armored' ||
+    kind === 'juggernaut' ||
+    kind === 'aegis_walker' ||
+    (isBossKind(kind) && BOSS_DEFS[kind].armorPct > 0)
+  ) {
+    tags.push('armor');
+  }
+  if (kind === 'burrower' || kind === 'boss_dread_burrower') {
+    tags.push('underground');
+  }
+  return tags;
+}
+
+function getPreviewEntrySortPriority(kind: EnemyKind): number {
+  if (isBossKind(kind)) return 0;
+  if (isMiniBossKind(kind)) return 1;
+  if (
+    ENEMY_BASE_STATS[kind].flying ||
+    kind === 'armored' ||
+    kind === 'juggernaut' ||
+    kind === 'shield_weaver' ||
+    kind === 'splitter' ||
+    kind === 'burrower' ||
+    kind === 'medic' ||
+    kind === 'regen'
+  ) {
+    return 2;
+  }
+  return 3;
+}
+
+export function getNextWaveComposition(
+  state: Pick<GameState, 'wave' | 'sectorId' | 'phase' | 'dailyDate'> & {
+    mode?: GameMode;
+    classicSectorId?: number;
+    difficulty?: DifficultyId;
+  }
+): NextWaveDetail | null {
+  const mode: GameMode = state.mode ?? 'maze';
+  const difficulty: DifficultyId = state.difficulty ?? 'normal';
+  const effectiveId = mode === 'classic' ? state.classicSectorId ?? state.sectorId : state.sectorId;
+  const sec = getMissionSectorConfig(effectiveId, mode, state.dailyDate);
+  const totalWaves = getEffectiveTotalWaves(sec, difficulty);
+  const targetWave = state.phase === 'WAVE_COMBAT' ? state.wave + 1 : state.wave;
+  if (targetWave <= 0) return null;
+  if (sec.id !== 0 && targetWave > totalWaves) return null;
+
+  const queue = buildWaveQueue(targetWave, effectiveId, difficulty, mode, state.dailyDate);
+  const counts = new Map<EnemyKind, { count: number; order: number }>();
+  for (let i = 0; i < queue.length; i++) {
+    const kind = queue[i].kind;
+    const prev = counts.get(kind);
+    if (prev) {
+      prev.count += 1;
+    } else {
+      counts.set(kind, { count: 1, order: i });
+    }
+  }
+
+  const tagSet = new Set<WaveThreatTag>();
+  const entriesWithOrder: Array<NextWaveCompositionEntry & { order: number; priority: number }> = [];
+  for (const [kind, info] of counts.entries()) {
+    const tags = getEnemyThreatTags(kind);
+    for (const tg of tags) tagSet.add(tg);
+    entriesWithOrder.push({
+      kind,
+      count: info.count,
+      tags,
+      order: info.order,
+      priority: getPreviewEntrySortPriority(kind),
+    });
+  }
+
+  entriesWithOrder.sort((a, b) => a.priority - b.priority || a.order - b.order);
+  const entries: NextWaveCompositionEntry[] = entriesWithOrder.map(({ kind, count, tags }) => ({
+    kind,
+    count,
+    tags,
+  }));
+  const tags = WAVE_THREAT_TAG_ORDER.filter((tg) => tagSet.has(tg));
+  const bossCount = queue.reduce((acc, spec) => acc + (isBossKind(spec.kind) ? 1 : 0), 0);
+  const isBoss = sec.id !== 0 ? targetWave === totalWaves : targetWave % 5 === 0;
+  const isMiniBoss = !isBoss && tagSet.has('miniboss');
+
+  return {
+    wave: targetWave,
+    totalCount: queue.length,
+    isBoss,
+    isMiniBoss,
+    doubleBoss: bossCount >= 2,
+    entries,
+    tags,
+    mutator: getWaveMutator(targetWave).id,
+  };
+}
+
 export function makeEnemySpec(
   kind: EnemyKind,
   wave: number,
@@ -1523,8 +1702,9 @@ export function buildWaveQueue(
       dailyDate
     );
     const isDualBoss = bossKinds.length >= 2;
+    const dualHpMul = getDualBossHpMultiplier(difficulty, bossKinds.length);
     for (let b = 0; b < bossKinds.length; b++) {
-      const spec = makeEnemySpec(bossKinds[b], wave, hpScale * (isDualBoss ? 0.8 : 1), speedScale);
+      const spec = makeEnemySpec(bossKinds[b], wave, hpScale * dualHpMul, speedScale);
       spec.reward = Math.max(spec.reward, 35 + wave * 2);
       if (isDualBoss && b === 0) {
         spec.interval = DUAL_BOSS_SPAWN_INTERVAL_SEC;
@@ -1539,6 +1719,7 @@ export function buildWaveQueue(
     if (!miniBoss) return;
     for (let m = 0; m < miniBoss.count; m++) {
       const mbSpec = makeEnemySpec(miniBoss.kind, wave, hpScale, speedScale);
+      mbSpec.reward = Math.max(mbSpec.reward, getMiniBossGoldReward(miniBoss.kind, wave));
       mbSpec.interval = 1.4;
       queue.push(mbSpec);
     }

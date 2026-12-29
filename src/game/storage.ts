@@ -3,7 +3,7 @@ import { isCrazyGamesSdkActive, type AdsWindowLike } from './ads.ts';
 import { mergeContracts, sanitizeContracts } from './contracts.ts';
 import { isValidUtcDateString } from './daily.ts';
 import { DIRECTIVE_IDS } from './directives.ts';
-import { isThreatKind } from './enemies.ts';
+import { BOSS_KINDS, isThreatKind } from './enemies.ts';
 import {
   LAB_PERK_IDS,
   getAdBonusStars,
@@ -35,6 +35,7 @@ import {
   type AbilityId,
   type AbilityLoadout,
   type BaseElement,
+  type BossKind,
   type CampaignData,
   type CellValue,
   type ContractId,
@@ -108,6 +109,10 @@ interface CompactMissionV2 {
   ce?: number;
   br?: Array<[number, number, 0 | 1 | 2, number]>;
   bc?: number;
+  st?: number;
+  bb?: number;
+  be?: 1;
+  db?: number[];
 }
 
 function resolveStorage(storage?: StorageLike): StorageLike | null {
@@ -969,6 +974,32 @@ export function serializeMissionForCloud(mission: SavedMission): string {
   ) {
     compact.bc = Math.max(1, Math.ceil(mission.barricadeCooldown));
   }
+  if (
+    typeof mission.synergyTriggers === 'number' &&
+    Number.isFinite(mission.synergyTriggers) &&
+    mission.synergyTriggers > 0
+  ) {
+    compact.st = Math.round(mission.synergyTriggers);
+  }
+  if (
+    isClassic &&
+    typeof mission.barricadesBuilt === 'number' &&
+    Number.isFinite(mission.barricadesBuilt) &&
+    mission.barricadesBuilt > 0
+  ) {
+    compact.bb = Math.round(mission.barricadesBuilt);
+  }
+  if (isClassic && mission.upgradedEnergyBarricade === true) {
+    compact.be = 1;
+  }
+  if (Array.isArray(mission.defeatedBosses) && mission.defeatedBosses.length > 0) {
+    const idxs: number[] = [];
+    for (const kind of mission.defeatedBosses) {
+      const idx = BOSS_KINDS.indexOf(kind);
+      if (idx >= 0 && !idxs.includes(idx)) idxs.push(idx);
+    }
+    if (idxs.length > 0) compact.db = idxs;
+  }
   let encoded = JSON.stringify(compact);
   if (encoded.length > CLOUD_VALUE_LIMIT) {
     // Strip optional per-tower telemetry tuples first so Telegram CloudStorage saves still fit
@@ -1193,6 +1224,32 @@ export function deserializeMissionEnvelope(
         parsed.bc > 0
       ) {
         mission.barricadeCooldown = Math.min(60, Math.round(parsed.bc));
+      }
+      if (typeof parsed.st === 'number' && Number.isFinite(parsed.st) && parsed.st >= 0) {
+        mission.synergyTriggers = Math.round(parsed.st);
+      }
+      if (
+        parsed.m === 1 &&
+        typeof parsed.bb === 'number' &&
+        Number.isFinite(parsed.bb) &&
+        parsed.bb >= 0
+      ) {
+        mission.barricadesBuilt = Math.round(parsed.bb);
+      }
+      if (parsed.m === 1 && parsed.be === 1) {
+        mission.upgradedEnergyBarricade = true;
+      }
+      if (Array.isArray(parsed.db)) {
+        const defeated: BossKind[] = [];
+        for (const v of parsed.db) {
+          if (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < BOSS_KINDS.length) {
+            const kind = BOSS_KINDS[v];
+            if (!defeated.includes(kind)) defeated.push(kind);
+          }
+        }
+        if (defeated.length > 0) {
+          mission.defeatedBosses = defeated;
+        }
       }
       return { mission, clearedAt: 0 };
     }

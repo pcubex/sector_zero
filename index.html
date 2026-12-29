@@ -251,6 +251,22 @@
                 SELECT TILE
               </button>
               <button
+                id="btn-wave-preview"
+                type="button"
+                class="btn-wave-preview"
+                aria-controls="wave-preview-popover"
+                aria-expanded="false"
+                aria-label="Preview next wave" data-i18n-aria="wavePreview.aria"
+                title="Preview next wave" data-i18n-title="wavePreview.aria"
+                style="display: none;"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              </button>
+              <div id="wave-preview-popover" class="wave-preview-popover" popover="auto" role="tooltip"></div>
+              <button
                 id="btn-cancel-autowave"
                 type="button"
                 class="btn-cancel-autowave"
@@ -449,7 +465,7 @@
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12 2l2.9 6.26L22 9.27l-5 4.87L18.18 22 12 18.27 5.82 22 7 14.14l-5-4.87 7.1-1.01L12 2z" />
             </svg>
-            <span id="hub-contracts-badge" class="hub-nav-badge hub-nav-badge-contracts tabular-nums">0/20</span>
+            <span id="hub-contracts-badge" class="hub-nav-badge hub-nav-badge-contracts tabular-nums">0/32</span>
             <span data-i18n="hub.tab.contracts">Contracts</span>
           </button>
           <button id="hub-tab-codex" type="button" class="hub-nav-btn" role="tab" data-hub-tab="codex" aria-selected="false" tabindex="-1">
@@ -565,7 +581,7 @@
             <div class="settings-row">
               <div>
                 <div class="settings-label" data-i18n="settings.autowave">AUTO-WAVE</div>
-                <div class="settings-sub" data-i18n="settings.autowaveSub">Auto-launch next wave 15s after deployment</div>
+                <div class="settings-sub" data-i18n="settings.autowaveSub">Auto-launch after 25s (35s before bosses) · off before Wave 1</div>
               </div>
               <button id="btn-toggle-autowave" type="button" class="toggle-btn">OFF</button>
             </div>
@@ -640,6 +656,10 @@
                 <span class="summary-lbl" data-i18n="summary.maze">MAZE</span>
               </div>
               <div class="summary-cell">
+                <span id="vic-synergies" class="summary-val tabular-nums">0</span>
+                <span class="summary-lbl" data-i18n="summary.synergies">SYNERGIES</span>
+              </div>
+              <div class="summary-cell">
                 <span id="vic-fusions" class="summary-val tabular-nums">0</span>
                 <span class="summary-lbl" data-i18n="summary.fusions">FUSIONS</span>
               </div>
@@ -702,6 +722,10 @@
               <div class="summary-cell">
                 <span id="go-maze" class="summary-val tabular-nums">0</span>
                 <span class="summary-lbl" data-i18n="summary.maze">MAZE</span>
+              </div>
+              <div class="summary-cell">
+                <span id="go-synergies" class="summary-val tabular-nums">0</span>
+                <span class="summary-lbl" data-i18n="summary.synergies">SYNERGIES</span>
               </div>
               <div class="summary-cell">
                 <span id="go-fusions" class="summary-val tabular-nums">0</span>
@@ -800,7 +824,7 @@
             <div id="contracts-content" class="hub-reusable-content">
               <div class="contracts-progress-wrap">
                 <div class="contracts-progress-meta">
-                  <div id="contracts-progress-label" class="contracts-progress-label tabular-nums">0/20 COMPLETED</div>
+                  <div id="contracts-progress-label" class="contracts-progress-label tabular-nums">0/32 COMPLETED</div>
                   <div id="contracts-bonus-note" class="contracts-bonus-note tabular-nums"></div>
                 </div>
                 <div class="contracts-progress-bar">

@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ABILITY_LOADOUT_KEY,
+  AUTO_WAVE_BOSS_DELAY_SEC,
   AUTO_WAVE_DELAY_SEC,
   AUTO_WAVE_KEY,
   BASE_ELEMENTS,
@@ -142,6 +143,7 @@ import {
   DROP_CARRIER_MAX_TROOPS,
   DROP_CARRIER_MIN_TROOPS,
   DUAL_BOSS_SPAWN_INTERVAL_SEC,
+  INSANE_DUAL_BOSS_HP_MUL,
   MINI_BOSS_KINDS,
   PHASE_STALKER_CYCLE_SEC,
   PHASE_STALKER_DURATION_SEC,
@@ -158,6 +160,7 @@ import {
   evaluateBileCarrierSporeCloud,
   evaluateBossPhaseTransition,
   getAegisWalkerDamageMod,
+  getMiniBossGoldReward,
   getBossEnrageSpeedMul,
   getBossKindForLevel,
   getBossWaveKinds,
@@ -195,6 +198,7 @@ import {
   getNextClassicMap,
   getPrevClassicMap,
   getUniqueClassicPortals,
+  hasHighAndLowGroundTowers,
   isClassicDebrisBlocked,
   spawnClassicEnemyInit,
   stepClassicEnemyMovement,
@@ -342,8 +346,10 @@ import {
   getEffectiveTotalWaves,
   getEffectiveWavesBeforeBoss,
   getFeaturedElite,
+  getInterWaveDelaySec,
   getMvpTower,
   getNextUnclearedLevel,
+  getNextWaveComposition,
   getNextWavePreview,
   getPowerNodes,
   getSectorSpeedScale,
@@ -352,6 +358,7 @@ import {
   getWaveMutator,
   isMixedAirWave,
   isPowerNode,
+  isPreFirstWave,
   nextGameSpeed,
   nextTargetPriority,
   recordTowerDamage,
@@ -383,6 +390,7 @@ import {
   getMapStars,
   getModeStarsTotalForDifficulty,
   getContractBonusStars,
+  MAX_CONTRACT_BONUS_STARS,
   getEarnedStarsTotal,
   getEffectiveEmpCooldown,
   getEffectiveWallRemoveCost,
@@ -1280,10 +1288,10 @@ test('speed cycles 1x -> 2x -> 3x -> 1x and Auto-Wave preference/gating work cor
   assert.equal(canAutoStartWave({ ...base, modalOpen: true }), false);
   assert.equal(canAutoStartWave({ ...base, autoWaveCancelled: true }), false);
 
-  assert.equal(AUTO_WAVE_DELAY_SEC, 15);
-  assert.equal(Math.ceil(AUTO_WAVE_DELAY_SEC), 15);
-  assert.equal(Math.ceil(AUTO_WAVE_DELAY_SEC - 0.1), 15);
-  assert.equal(Math.ceil(AUTO_WAVE_DELAY_SEC - 1.0), 14);
+  assert.equal(AUTO_WAVE_DELAY_SEC, 25);
+  assert.equal(Math.ceil(AUTO_WAVE_DELAY_SEC), 25);
+  assert.equal(Math.ceil(AUTO_WAVE_DELAY_SEC - 0.1), 25);
+  assert.equal(Math.ceil(AUTO_WAVE_DELAY_SEC - 1.0), 24);
   assert.equal(Math.ceil(0.05), 1);
   // Instant early call remains available whenever a wave is in combat with surviving enemies
   assert.equal(
@@ -1809,8 +1817,8 @@ test('Daily Sector generates deterministic valid maps across 30 dates and merges
   assert.deepEqual(cloudSaved.dailyBest, { date: '2026-12-23', wave: 12, stars: 3, pathLen: 52 });
 });
 
-test('Combat contracts unlock accurately across all 20 conditions and union-merge in cloud', async () => {
-  assert.equal(CONTRACT_IDS.length, 20);
+test('Combat contracts unlock accurately across all 32 conditions and union-merge in cloud', async () => {
+  assert.equal(CONTRACT_IDS.length, 32);
 
   // Single campaign victory with 3 stars, no sell, long maze, 4 fusions, 3 early calls
   const allStars: Record<number, number> = {};
@@ -2018,31 +2026,31 @@ test('Tutorial flag persists and resets cleanly; compact v2 codec preserves Dail
 
 test('Difficulty modes scale HP/speed/gold/lives, union-max difficultyClears, and round-trip df/ab/ac in v2 codec', () => {
   assert.equal(getDifficultyConfig('normal').hpMul, 1.0);
-  assert.equal(getDifficultyConfig('hard').hpMul, 1.4);
-  assert.equal(getDifficultyConfig('hard').speedMul, 1.12);
-  assert.equal(getDifficultyConfig('hard').clearGoldMul, 0.85);
-  assert.equal(getDifficultyConfig('insane').hpMul, 1.9);
-  assert.equal(getDifficultyConfig('insane').speedMul, 1.2);
-  assert.equal(getDifficultyConfig('insane').clearGoldMul, 0.75);
+  assert.equal(getDifficultyConfig('hard').hpMul, 1.32);
+  assert.equal(getDifficultyConfig('hard').speedMul, 1.1);
+  assert.equal(getDifficultyConfig('hard').clearGoldMul, 0.92);
+  assert.equal(getDifficultyConfig('insane').hpMul, 1.72);
+  assert.equal(getDifficultyConfig('insane').speedMul, 1.16);
+  assert.equal(getDifficultyConfig('insane').clearGoldMul, 0.85);
 
   // Sector speed scaling starts at S4 (+3% per sector up to +21% at S10) × difficulty speedMul
   assert.equal(getSectorSpeedScale(1, 'normal'), 1);
   assert.equal(getSectorSpeedScale(3, 'normal'), 1);
   assert.equal(getSectorSpeedScale(4, 'normal'), 1.03);
   assert.equal(getSectorSpeedScale(10, 'normal'), 1.21);
-  assert.ok(Math.abs(getSectorSpeedScale(10, 'insane') - 1.21 * 1.2) < 1e-3);
+  assert.ok(Math.abs(getSectorSpeedScale(10, 'insane') - 1.21 * 1.16) < 1e-3);
 
-  // Starting maxLives on Insane is 10, capped at 12 with outpost_armor
+  // Starting maxLives on Insane is 12, capped at 14 with outpost_armor
   assert.equal(getStartingMaxLives('normal', 6), 26);
   assert.equal(getStartingMaxLives('hard', 4), 24);
-  assert.equal(getStartingMaxLives('insane', 0), 10);
-  assert.equal(getStartingMaxLives('insane', 2), 12);
-  assert.equal(getStartingMaxLives('insane', 6), 12);
+  assert.equal(getStartingMaxLives('insane', 0), 12);
+  assert.equal(getStartingMaxLives('insane', 2), 14);
+  assert.equal(getStartingMaxLives('insane', 6), 14);
 
   // Wave clear gold scales by difficulty
   assert.equal(computeWaveClearGold(1, 'normal'), 18);
-  assert.equal(computeWaveClearGold(1, 'hard'), Math.round(18 * 0.85));
-  assert.equal(computeWaveClearGold(1, 'insane'), Math.round(18 * 0.75));
+  assert.equal(computeWaveClearGold(1, 'hard'), Math.round(18 * 0.92));
+  assert.equal(computeWaveClearGold(1, 'insane'), Math.round(18 * 0.85));
 
   // difficultyClears union-max (insane > hard) and resetAt clearing
   const local: CampaignData = {
@@ -2963,15 +2971,15 @@ test('Adaptive audio helpers resolve tracks, fall back safely, and duck volume o
   );
 });
 
-test('Sprint 6: 20 contracts categories, 10 new unlock rules, and Command Lab contract bonus stars', () => {
-  assert.equal(CONTRACT_IDS.length, 20);
+test('Sprint 6: 32 contracts categories, unlock rules, and Command Lab contract bonus stars', () => {
+  assert.equal(CONTRACT_IDS.length, 32);
   const counts: Record<string, number> = { campaign: 0, classic: 0, tactics: 0, challenge: 0 };
   for (const id of CONTRACT_IDS) {
     const def = CONTRACT_DEFS[id];
     assert.ok(CONTRACT_CATEGORIES.includes(def.category), `Invalid category for ${id}`);
     counts[def.category] += 1;
   }
-  assert.deepEqual(counts, { campaign: 5, classic: 3, tactics: 6, challenge: 6 });
+  assert.deepEqual(counts, { campaign: 5, classic: 6, tactics: 8, challenge: 13 });
 
   const allClassicStars: Record<number, number> = {};
   for (let i = 1; i <= CLASSIC_SECTOR_COUNT; i++) {
@@ -3033,12 +3041,14 @@ test('Sprint 6: 20 contracts categories, 10 new unlock rules, and Command Lab co
   assert.ok(!insaneUnlocked.includes('directive_strategist'));
   assert.ok(!insaneUnlocked.includes('classic_evolver'));
 
-  // Command Lab bonus stars: +1 per 4 contracts, max +5
+  // Command Lab bonus stars: +1 per 4 contracts, max +8 (32 contracts)
+  assert.equal(MAX_CONTRACT_BONUS_STARS, 8);
   assert.equal(getContractBonusStars([]), 0);
   assert.equal(getContractBonusStars(CONTRACT_IDS.slice(0, 3)), 0);
   assert.equal(getContractBonusStars(CONTRACT_IDS.slice(0, 4)), 1);
   assert.equal(getContractBonusStars(CONTRACT_IDS.slice(0, 8)), 2);
   assert.equal(getContractBonusStars(CONTRACT_IDS.slice(0, 20)), 5);
+  assert.equal(getContractBonusStars(CONTRACT_IDS.slice(0, 32)), 8);
 
   const bonusOnly: CampaignData = {
     stars: {},
@@ -5996,3 +6006,412 @@ test('Sprint 15 dual-boss insane waves, mini-boss scheduling, ENEMY_BARRICADE_DP
     getRawTranslation('en', 'enemy.phase_stalker.name')
   );
 });
+
+test('Sprint 16: 12 new contracts, 32-contract CloudStorage <= 4096 bytes, and compact v2 round-trip', () => {
+  assert.equal(CONTRACT_IDS.length, 32);
+  assert.equal(MAX_CONTRACT_BONUS_STARS, 8);
+
+  const hard5Stars: Record<number, number> = { 1: 3, 2: 3, 3: 3 };
+  const hard5Classic: Record<number, number> = { 1: 3, 6: 3 };
+  const hard15Stars: Record<number, number> = {};
+  for (let i = 1; i <= 10; i++) hard15Stars[i] = 3;
+  const hard15Classic: Record<number, number> = { 1: 3, 2: 3, 3: 3, 4: 3, 5: 3 };
+  const insane5Stars: Record<number, number> = { 1: 3, 2: 3, 3: 3 };
+  const insane5Classic: Record<number, number> = { 1: 3, 6: 3 };
+
+  const baseCtx = {
+    event: 'victory' as const,
+    mode: 'classic' as const,
+    sectorId: 1,
+    wave: 20,
+    starsEarned: 2,
+    pathLen: 0,
+    fusionsCount: 0,
+    soldTowersCount: 0,
+    earlyCalls: 0,
+    difficulty: 'normal' as const,
+    campaign: { stars: {}, classicStars: {}, endlessBest: 1 },
+  };
+
+  // Negative check: none of the 12 new contracts unlock on a plain Normal win
+  const plainWin = evaluateContracts(baseCtx);
+  for (const id of [
+    'hard_veteran',
+    'hard_conqueror',
+    'insane_veteran',
+    'flawless_insane',
+    'twin_slayer',
+    'star_overlord',
+    'synergy_novice',
+    'synergy_master',
+    'barricade_warden',
+    'fortress_wall',
+    'tactical_terrain',
+    'boss_hunter',
+  ] as const) {
+    assert.ok(!plainWin.includes(id), `Did not expect ${id} on plain Normal win`);
+  }
+
+  // Positive check: hard_veteran (5), insane_veteran (5), flawless_insane, twin_slayer, synergy_novice/master, barricade/terrain/boss_hunter
+  const unlockedA = evaluateContracts({
+    ...baseCtx,
+    difficulty: 'insane',
+    starsEarned: 3,
+    isDualBossVictory: true,
+    synergyTriggers: 30,
+    barricadesBuilt: 2,
+    upgradedEnergyBarricade: true,
+    hasHighAndLowGroundTowers: true,
+    defeatedBosses: ['boss_dread_burrower'],
+    campaign: {
+      stars: {},
+      classicStars: {},
+      endlessBest: 1,
+      starsByDifficulty: { hard: hard5Stars, insane: insane5Stars },
+      classicStarsByDifficulty: { hard: hard5Classic, insane: insane5Classic },
+    },
+  });
+  for (const id of [
+    'hard_veteran',
+    'insane_veteran',
+    'flawless_insane',
+    'twin_slayer',
+    'synergy_novice',
+    'synergy_master',
+    'barricade_warden',
+    'fortress_wall',
+    'tactical_terrain',
+    'boss_hunter',
+  ] as const) {
+    assert.ok(unlockedA.includes(id), `Expected ${id} to unlock`);
+  }
+  assert.ok(!unlockedA.includes('hard_conqueror'));
+  assert.ok(!unlockedA.includes('star_overlord'));
+
+  // Positive check: hard_conqueror (15) & star_overlord (75+ stars across modes/difficulties)
+  const unlockedB = evaluateContracts({
+    ...baseCtx,
+    campaign: {
+      stars: hard15Stars,
+      classicStars: hard15Classic,
+      endlessBest: 1,
+      starsByDifficulty: { normal: hard15Stars, hard: hard15Stars },
+      classicStarsByDifficulty: { normal: hard15Classic, hard: hard15Classic },
+    },
+  });
+  assert.ok(unlockedB.includes('hard_conqueror'));
+  assert.ok(unlockedB.includes('star_overlord')); // 30+30+15+15 = 90 >= 75
+
+  // Full maxed 32-contract 3-difficulty campaign fits Telegram CloudStorage <= 4096 bytes
+  const fullBucket: Record<number, number> = {};
+  const fullClears: Record<number, 'insane'> = {};
+  for (let i = 1; i <= 15; i++) {
+    fullBucket[i] = 3;
+    fullClears[i] = 'insane';
+  }
+  const maxed32: CampaignData = {
+    stars: { ...fullBucket },
+    classicStars: { ...fullBucket },
+    difficultyClears: { ...fullClears },
+    classicHardClears: { ...fullClears },
+    starsByDifficulty: {
+      normal: { ...fullBucket },
+      hard: { ...fullBucket },
+      insane: { ...fullBucket },
+    },
+    classicStarsByDifficulty: {
+      normal: { ...fullBucket },
+      hard: { ...fullBucket },
+      insane: { ...fullBucket },
+    },
+    endlessBest: 50,
+    contracts: CONTRACT_IDS.slice(),
+    lab: {
+      starting_gold: 3,
+      pod_veteran: 3,
+      emp_overclock: 3,
+      salvage_ops: 3,
+      outpost_armor: 3,
+      fusion_yield: 3,
+    },
+    labUpdatedAt: 1700000999000,
+    dailyBest: { date: '2026-12-28', wave: 12, stars: 3, pathLen: 60 },
+    adBonusStars: 12,
+    updatedAt: 1700000999000,
+  };
+  const encoded32 = JSON.stringify(maxed32);
+  assert.ok(
+    encoded32.length <= CLOUD_VALUE_LIMIT,
+    `Maxed 32-contract campaign exceeded ${CLOUD_VALUE_LIMIT}: ${encoded32.length}`
+  );
+
+  // Compact v2 mission round-trip for st/bb/be/db
+  const mission: SavedMission = {
+    mode: 'classic',
+    sectorId: 1,
+    classicSectorId: 1,
+    phase: 'BUILD_READY',
+    wave: 8,
+    lives: 18,
+    gold: 100,
+    kills: 45,
+    speed: 2,
+    grid: createGridForClassicMap(1),
+    towers: [],
+    draftQueue: [],
+    draftIndex: 0,
+    synergyTriggers: 14,
+    barricadesBuilt: 3,
+    upgradedEnergyBarricade: true,
+    defeatedBosses: ['boss_dread_burrower', 'boss_chrono_weaver'],
+  };
+  const encMission = serializeMissionForCloud(mission);
+  assert.ok(encMission.length <= CLOUD_VALUE_LIMIT);
+  const dec = deserializeMissionEnvelope(encMission);
+  assert.equal(dec.mission?.synergyTriggers, 14);
+  assert.equal(dec.mission?.barricadesBuilt, 3);
+  assert.equal(dec.mission?.upgradedEnergyBarricade, true);
+  assert.deepEqual(dec.mission?.defeatedBosses, ['boss_dread_burrower', 'boss_chrono_weaver']);
+});
+
+test('Sprint 16: validateClassicMap rejects isolated low_ground and hasHighAndLowGroundTowers works', () => {
+  for (const map of CLASSIC_MAPS) {
+    assert.deepEqual(validateClassicMap(map), [], `Map ${map.code} should have zero validation errors`);
+  }
+
+  const baseMap = getClassicMapConfig(1);
+  const isolatedDirect = {
+    ...baseMap,
+    buildPads: [...baseMap.buildPads, { c: 0, r: 13, type: 'low_ground' as const }],
+  };
+  assert.ok(
+    validateClassicMap(isolatedDirect).some((e) => e.includes('low_ground') && e.includes('(0,13)')),
+    'Expected direct isolated low_ground to fail validation'
+  );
+
+  const isolatedDebris = {
+    ...baseMap,
+    buildPads: [
+      ...baseMap.buildPads,
+      { c: 0, r: 13, type: 'debris' as const, clearCost: 45, revealedType: 'low_ground' as const },
+    ],
+  };
+  assert.ok(
+    validateClassicMap(isolatedDebris).some((e) => e.includes('low_ground') && e.includes('(0,13)')),
+    'Expected debris revealedType low_ground to fail validation'
+  );
+
+  const c2 = getClassicMapConfig(6); // Spiral Coil has both high_ground and low_ground
+  const grid = createGridForClassicMap(c2.id);
+  const hgPad = c2.buildPads.find((p) => p.type === 'high_ground')!;
+  const lgPad = c2.buildPads.find((p) => p.type === 'low_ground')!;
+  assert.equal(
+    hasHighAndLowGroundTowers(c2, grid, [
+      { c: hgPad.c, r: hgPad.r, type: 'gatling', level: 1, isTemp: false, cooldown: 0, totalDamage: 0, kills: 0 },
+    ]),
+    false
+  );
+  assert.equal(
+    hasHighAndLowGroundTowers(c2, grid, [
+      { c: hgPad.c, r: hgPad.r, type: 'gatling', level: 1, isTemp: false, cooldown: 0, totalDamage: 0, kills: 0 },
+      { c: lgPad.c, r: lgPad.r, type: 'seismic_thumper', level: 1, isTemp: false, cooldown: 0, totalDamage: 0, kills: 0 },
+    ]),
+    true
+  );
+});
+
+test('Sprint 16: 100% refund before Wave 1 (towers, exploit guard, barricades) vs standard refund', () => {
+  // isPreFirstWave handles wave === 0 and (wave === 1 && non-combat)
+  assert.equal(isPreFirstWave(0), true);
+  assert.equal(isPreFirstWave(1, 'BUILD_READY'), true);
+  assert.equal(isPreFirstWave(1, 'BUILD_DRAFT'), true);
+  assert.equal(isPreFirstWave(1, 'WAVE_COMBAT'), false);
+  assert.equal(isPreFirstWave(2, 'BUILD_READY'), false);
+
+  // Classic T1 buy + T2 evolve with fusion_yield Lab bonus: 100% refund must NOT create infinite gold!
+  const c1 = getClassicMapConfig(1);
+  const grid = createGridForClassicMap(c1.id);
+  const pad = c1.buildPads[0];
+  const towers: Tower[] = [];
+  const startGold = 200;
+  const bought = buyClassicTower(grid, towers, pad.c, pad.r, 'gatling', startGold)!;
+  assert.equal(getTowerSellValue(bought.tower, 0, 'classic', true), 30);
+  assert.equal(getTowerSellValue(bought.tower, 0, 'classic', false), 15);
+
+  const evolved = evolveClassicTower(bought.tower, 'railgun', bought.nextGold, 0, 20)!;
+  const refundAfterEvolve = getTowerSellValue(bought.tower, 0, 'classic', true);
+  // Net spent = 200 - evolved.nextGold (30 + 65 - 20 = 75)
+  assert.equal(refundAfterEvolve, startGold - evolved.nextGold);
+  assert.equal(evolved.nextGold + refundAfterEvolve, startGold);
+
+  // Maze T1/T2 100% refund vs standard 50%
+  const mazeTw: Tower = {
+    c: 1,
+    r: 1,
+    type: 'plasma',
+    level: 2,
+    isTemp: false,
+    cooldown: 0,
+    totalDamage: 0,
+    kills: 0,
+  };
+  assert.equal(getTowerSellValue(mazeTw, 0, 'maze', true), 55); // 30 base + 25 upgrade
+  assert.equal(getTowerSellValue(mazeTw, 0, 'maze', false), 27);
+
+  // Barricades: all 3 tiers return full buildCost when fullRefund=true, partial when false
+  const roadTile = c1.paths[0][2];
+  for (const tier of ['steel', 'titanium', 'energy'] as const) {
+    const bars: ClassicBarricade[] = [];
+    const placed = placeBarricade(c1, bars, roadTile.c, roadTile.r, tier, 500, 0)!;
+    assert.equal(getBarricadeSalvageValue(placed.barricade, true), BARRICADE_DEFS[tier].buildCost);
+    const removedFull = removeBarricade(bars, roadTile.c, roadTile.r, true)!;
+    assert.equal(removedFull.refund, BARRICADE_DEFS[tier].buildCost);
+    const placed2 = placeBarricade(c1, bars, roadTile.c, roadTile.r, tier, 500, 0)!;
+    const removedStd = removeBarricade(bars, roadTile.c, roadTile.r, false)!;
+    assert.ok(removedStd.refund < BARRICADE_DEFS[tier].buildCost);
+    assert.ok(placed2.cost === BARRICADE_DEFS[tier].buildCost);
+  }
+});
+
+test('Sprint 16: Adaptive 25s/35s inter-wave timer, pre-Wave-1 lock, dual-boss 0.82x/7s, mini-boss rewards, non-stacking spores', () => {
+  assert.equal(AUTO_WAVE_DELAY_SEC, 25);
+  assert.equal(AUTO_WAVE_BOSS_DELAY_SEC, 35);
+  assert.equal(DUAL_BOSS_SPAWN_INTERVAL_SEC, 7.0);
+  assert.equal(INSANE_DUAL_BOSS_HP_MUL, 0.82);
+
+  // Auto-wave disabled before Wave 1
+  assert.equal(
+    getInterWaveDelaySec({ wave: 0, phase: 'BUILD_READY', sectorId: 1, mode: 'classic' }),
+    0
+  );
+  assert.equal(
+    getInterWaveDelaySec({ wave: 1, phase: 'BUILD_READY', sectorId: 1, mode: 'classic' }),
+    0
+  );
+  assert.equal(
+    canAutoStartWave({
+      autoWave: true,
+      screen: 'playing',
+      phase: 'BUILD_READY',
+      drawerOpen: false,
+      modalOpen: false,
+      autoWaveCancelled: false,
+      wave: 0,
+    }),
+    false
+  );
+  assert.equal(
+    canAutoStartWave({
+      autoWave: true,
+      screen: 'playing',
+      phase: 'BUILD_READY',
+      drawerOpen: false,
+      modalOpen: false,
+      autoWaveCancelled: false,
+      wave: 1,
+    }),
+    false
+  );
+
+  // Normal wave -> 25s, boss / mini-boss wave -> 35s
+  assert.equal(
+    getInterWaveDelaySec({ wave: 2, phase: 'BUILD_READY', sectorId: 1, difficulty: 'normal', mode: 'maze' }),
+    25
+  );
+  const s1Base = SECTORS[0].totalWaves;
+  assert.equal(
+    getInterWaveDelaySec({ wave: s1Base, phase: 'BUILD_READY', sectorId: 1, difficulty: 'normal', mode: 'maze' }),
+    35
+  );
+  assert.equal(
+    getInterWaveDelaySec({ wave: s1Base + 1, phase: 'BUILD_READY', sectorId: 1, difficulty: 'hard', mode: 'maze' }),
+    35
+  );
+  assert.equal(
+    getInterWaveDelaySec({ wave: 5, phase: 'BUILD_READY', sectorId: 0, difficulty: 'normal', mode: 'maze' }),
+    35
+  );
+
+  // Insane dual-boss HP multiplier = 0.82x & spawn interval = 7.0s
+  const insaneS12Final = getEffectiveTotalWaves(SECTORS[11], 'insane');
+  const dualQueue = buildWaveQueue(insaneS12Final, 12, 'insane', 'maze');
+  const bosses = dualQueue.filter((e) => isBossKind(e.kind));
+  assert.equal(bosses.length, 2);
+  assert.equal(bosses[0].interval, 7.0);
+  const expectedFirstBossHp = Math.round(
+    ENEMY_BASE_STATS[bosses[0].kind].hp *
+      getHpScale(insaneS12Final, 12, 'insane', 'maze') *
+      0.82
+  );
+  assert.equal(bosses[0].hp, expectedFirstBossHp);
+
+  // Mini-boss gold reward feels rewarding
+  const hardS1MbWave = s1Base + 1;
+  const mbQueue = buildWaveQueue(hardS1MbWave, 1, 'hard', 'maze');
+  const mbSpec = mbQueue.find((e) => MINI_BOSS_KINDS.includes(e.kind as (typeof MINI_BOSS_KINDS)[number]))!;
+  assert.ok(mbSpec.reward >= getMiniBossGoldReward(mbSpec.kind as 'phase_stalker', hardS1MbWave));
+  assert.ok(mbSpec.reward >= 40);
+
+  // Bile Carrier spores refresh duration and do NOT stack multiplicatively below -25%
+  const tw: Tower = {
+    c: 2,
+    r: 2,
+    type: 'gatling',
+    level: 1,
+    isTemp: false,
+    cooldown: 0,
+    totalDamage: 0,
+    kills: 0,
+  };
+  const bc1 = makeS15Enemy({ kind: 'bile_carrier', x: 2.5, y: 2.5, maxHp: 1000, hp: 740 });
+  const bc2 = makeS15Enemy({ kind: 'bile_carrier', x: 2.6, y: 2.6, maxHp: 1000, hp: 740 });
+  evaluateBileCarrierSporeCloud(bc1, [tw]);
+  tw.sporeSlowTimer = 1.2;
+  evaluateBileCarrierSporeCloud(bc2, [tw]);
+  assert.equal(tw.sporeSlowTimer, BILE_SPORE_DURATION_SEC);
+  assert.equal(getTowerSporeSlowMul(tw), 0.75);
+});
+
+test('Sprint 16: getNextWaveComposition preview and 6-locale key parity (zero missing keys)', () => {
+  const c12 = getClassicMapConfig(14);
+  const finalWave = getEffectiveTotalWaves(c12, 'insane');
+  const detail = getNextWaveComposition({
+    wave: finalWave,
+    sectorId: 1,
+    classicSectorId: 14,
+    phase: 'BUILD_READY',
+    mode: 'classic',
+    difficulty: 'insane',
+  })!;
+  assert.equal(detail.wave, finalWave);
+  assert.equal(detail.isBoss, true);
+  assert.equal(detail.doubleBoss, true);
+  assert.ok(detail.tags.includes('boss'));
+  assert.ok(detail.tags.includes('air'));
+  assert.ok(detail.tags.includes('underground'));
+  assert.equal(
+    detail.entries.reduce((sum, e) => sum + e.count, 0),
+    detail.totalCount
+  );
+
+  // Full 100% key parity across all 6 languages
+  const enKeys = new Set(getTranslationKeys('en'));
+  for (const lang of LANGS) {
+    const keys = new Set(getTranslationKeys(lang));
+    for (const k of enKeys) {
+      assert.ok(keys.has(k), `Locale ${lang} missing key: ${k}`);
+      const val = getRawTranslation(lang, k);
+      assert.ok(typeof val === 'string' && val.trim().length > 0, `Locale ${lang} empty key: ${k}`);
+    }
+    assert.equal(keys.size, enKeys.size, `Locale ${lang} has extra/missing keys`);
+  }
+  assert.notEqual(
+    getRawTranslation('uk', 'contracts.twin_slayer.name'),
+    getRawTranslation('en', 'contracts.twin_slayer.name')
+  );
+  assert.notEqual(
+    getRawTranslation('de', 'summary.synergies'),
+    getRawTranslation('en', 'summary.synergies')
+  );
+});
+
