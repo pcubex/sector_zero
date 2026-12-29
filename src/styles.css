@@ -2432,15 +2432,16 @@ body {
 /* Tactical HUD recessed inspector icon slot + non-truncating buff pills */
 #inspector-icon {
   flex-shrink: 0;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-panel);
-  border: 1px solid var(--border-subtle);
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.5);
+  box-shadow: none;
 }
 
 .inspector-sub.has-buffs {
@@ -2877,9 +2878,9 @@ html.tg-fullscreen .menu-emblem svg {
 }
 
 .mvp-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 4px;
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
   background: var(--bg-surface);
   border: 1px solid rgba(245, 158, 11, 0.45);
   display: inline-flex;
@@ -2890,6 +2891,12 @@ html.tg-fullscreen .menu-emblem svg {
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 800;
+}
+
+.mvp-icon.has-sprite {
+  border: none;
+  background: transparent;
+  padding: 0;
 }
 
 .mvp-meta {
@@ -4816,7 +4823,7 @@ html.tg-fullscreen .menu-emblem svg {
   color: #fecaca;
 }
 
-.classic-buy-btn:last-child:nth-child(odd) {
+.classic-buy-grid .classic-buy-btn:last-child:nth-child(odd) {
   grid-column: 1 / -1;
   flex-direction: row;
   justify-content: center;
@@ -6316,4 +6323,243 @@ html.tg-fullscreen .menu-emblem svg {
     width: calc(100vw - 16px);
   }
 }
+
+/* ==================================================================
+   Real .webp Turret & Barricade Sprite Icons (Desktop & Mobile HUD)
+   ================================================================== */
+.tower-icon-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: var(--icon-slot-size, var(--icon-size, 28px));
+  height: var(--icon-slot-size, var(--icon-size, 28px));
+  border-radius: 6px;
+  padding: 2px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  border-color: color-mix(in srgb, var(--icon-accent, #64748b) 48%, rgba(148, 163, 184, 0.22));
+  background:
+    radial-gradient(
+      circle at 50% 42%,
+      color-mix(in srgb, var(--icon-accent, #64748b) 20%, rgba(15, 23, 42, 0.85)) 0%,
+      rgba(9, 13, 19, 0.96) 76%
+    );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -1px 3px rgba(0, 0, 0, 0.55),
+    0 0 8px color-mix(in srgb, var(--icon-accent, #64748b) 16%, transparent);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.tower-sprite-icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center;
+  user-select: none;
+  pointer-events: none;
+  filter:
+    drop-shadow(0 2px 4px rgba(0, 0, 0, 0.85))
+    drop-shadow(0 0 3px color-mix(in srgb, var(--icon-accent, #38bdf8) 32%, transparent));
+  transition:
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 140ms ease;
+}
+
+/* 16-frame horizontal turret spritesheets (2048x128): crop cleanly to Frame 0 */
+.tower-sprite-icon.is-sheet {
+  object-fit: cover;
+  object-position: 0% 50%;
+}
+
+.tower-icon-slot.is-barricade .tower-sprite-icon {
+  border-radius: 3px;
+}
+
+.tower-icon-fallback {
+  display: none;
+}
+
+.tower-icon-slot.is-fallback .tower-sprite-icon {
+  display: none;
+}
+
+.tower-icon-slot.is-fallback .tower-icon-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+#inspector-icon .tower-icon-slot,
+.mvp-icon .tower-icon-slot {
+  --icon-slot-size: 100%;
+  border-radius: 6px;
+}
+
+.barricade-upgrade-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.barricade-upgrade-btn .tower-icon-slot {
+  --icon-slot-size: 20px;
+  padding: 1px;
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tower-icon-slot,
+  .tower-sprite-icon {
+    transition: none;
+  }
+}
+
+@media (min-width: 900px) {
+  #inspector-icon {
+    width: 46px;
+    height: 46px;
+  }
+
+  .mvp-icon {
+    width: 48px;
+    height: 48px;
+  }
+
+  .classic-buy-hotkey {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    top: 4px;
+    left: 4px;
+    right: auto;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 3px;
+    border: 1px solid rgba(251, 191, 36, 0.45);
+    background: rgba(9, 13, 19, 0.92);
+    color: #fde68a;
+    font-size: 9.5px;
+    font-weight: 800;
+    z-index: 2;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+  }
+
+  .classic-buy-btn {
+    min-height: 92px;
+    padding: 7px 6px 6px;
+    gap: 4px;
+  }
+
+  .classic-buy-btn .tower-icon-slot {
+    --icon-slot-size: 46px;
+    border-radius: 8px;
+    padding: 2px;
+  }
+
+  .classic-buy-top {
+    gap: 5px;
+  }
+
+  .classic-buy-name {
+    font-size: 10.5px;
+  }
+
+  .classic-buy-meta {
+    font-size: 10.5px;
+  }
+
+  .classic-buy-grid .classic-buy-btn:last-child:nth-child(odd) {
+    min-height: 62px;
+    padding: 6px 12px 6px 26px;
+    gap: 10px;
+  }
+
+  .classic-buy-grid .classic-buy-btn:last-child:nth-child(odd) .tower-icon-slot {
+    --icon-slot-size: 44px;
+  }
+
+  .barricade-tier-btn {
+    min-block-size: 86px;
+    padding: 6px 5px;
+    gap: 3px;
+  }
+
+  .barricade-tier-btn .tower-icon-slot {
+    --icon-slot-size: 42px;
+    border-radius: 7px;
+  }
+
+  .barricade-upgrade-btn .tower-icon-slot {
+    --icon-slot-size: 24px;
+  }
+
+  .classic-evolve-btn {
+    min-height: 52px;
+    padding: 5px 8px;
+    gap: 8px;
+  }
+
+  .classic-evolve-btn .tower-icon-slot {
+    --icon-slot-size: 40px;
+    border-radius: 7px;
+  }
+
+  .sidebar-fusions-list .tower-icon-slot {
+    --icon-slot-size: 40px;
+    border-radius: 7px;
+  }
+
+  #app-shell.classic-mode #desktop-sidebar {
+    overflow-y: auto;
+  }
+}
+
+@media (hover: hover) {
+  .classic-buy-btn:not(:disabled):hover .tower-sprite-icon,
+  .classic-buy-btn:not(:disabled):focus-visible .tower-sprite-icon,
+  .classic-evolve-btn:not(:disabled):hover .tower-sprite-icon,
+  .classic-evolve-btn:not(:disabled):focus-visible .tower-sprite-icon,
+  .barricade-tier-btn:not(:disabled):hover .tower-sprite-icon,
+  .barricade-tier-btn:not(:disabled):focus-visible .tower-sprite-icon,
+  .recipe-row.craftable:hover .tower-sprite-icon {
+    transform: scale(1.08);
+    filter:
+      drop-shadow(0 3px 6px rgba(0, 0, 0, 0.9))
+      drop-shadow(0 0 6px color-mix(in srgb, var(--icon-accent, #38bdf8) 52%, transparent));
+  }
+
+  .classic-buy-btn:not(:disabled):hover .tower-icon-slot,
+  .classic-buy-btn:not(:disabled):focus-visible .tower-icon-slot,
+  .classic-evolve-btn:not(:disabled):hover .tower-icon-slot,
+  .classic-evolve-btn:not(:disabled):focus-visible .tower-icon-slot,
+  .barricade-tier-btn:not(:disabled):hover .tower-icon-slot,
+  .barricade-tier-btn:not(:disabled):focus-visible .tower-icon-slot,
+  .recipe-row.craftable:hover .tower-icon-slot {
+    border-color: color-mix(in srgb, var(--icon-accent, #fbbf24) 82%, #ffffff 18%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.14),
+      0 0 12px color-mix(in srgb, var(--icon-accent, #fbbf24) 32%, transparent);
+  }
+}
+
+@media (max-width: 380px) {
+  .classic-buy-btn .tower-icon-slot,
+  .barricade-tier-btn .tower-icon-slot {
+    --icon-slot-size: 26px;
+  }
+
+  .classic-evolve-btn .tower-icon-slot {
+    --icon-slot-size: 28px;
+  }
+}
+
 

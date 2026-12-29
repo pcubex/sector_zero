@@ -81,7 +81,12 @@ import {
   getSeismicHitMods,
   getTowerStats,
 } from './game/config.ts';
-import { getBarricadeSpriteFilename } from './game/sprites.ts';
+import {
+  getBarricadeIconUrl,
+  getBarricadeSpriteFilename,
+  getTowerIconUrl,
+} from './game/sprites.ts';
+import { renderBarricadeIconHtml, renderTowerIconHtml } from './game/ui.ts';
 import {
   createAnalyticsService,
   normalizeAdPlacement,
@@ -6414,4 +6419,46 @@ test('Sprint 16: getNextWaveComposition preview and 6-locale key parity (zero mi
     getRawTranslation('en', 'summary.synergies')
   );
 });
+
+test('UI Sprite Icons: getTowerIconUrl, getBarricadeIconUrl, and HTML sprite renderers with fallback', () => {
+  const imgDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'assets', 'images');
+
+  const towerIds = Object.keys(TOWER_DEFS) as TowerId[];
+  assert.equal(towerIds.length, 18);
+  for (const id of towerIds) {
+    const url = getTowerIconUrl(id);
+    assert.ok(url && url.startsWith('./assets/images/') && url.endsWith('.webp'), `Bad tower URL for ${id}: ${url}`);
+    const filename = url.slice('./assets/images/'.length);
+    assert.ok(existsSync(join(imgDir, filename)), `Missing tower sprite file: ${filename}`);
+  }
+  assert.equal(getTowerIconUrl('wall'), null);
+
+  for (const tier of BARRICADE_TIERS) {
+    const url = getBarricadeIconUrl(tier);
+    assert.ok(url.startsWith('./assets/images/') && url.endsWith('.webp'), `Bad barricade URL for ${tier}: ${url}`);
+    const filename = url.slice('./assets/images/'.length);
+    assert.ok(existsSync(join(imgDir, filename)), `Missing barricade sprite file: ${filename}`);
+  }
+
+  const plasmaHtml = renderTowerIconHtml('plasma', 44);
+  assert.ok(plasmaHtml.includes('<img class="tower-sprite-icon is-sheet"'));
+  assert.ok(plasmaHtml.includes('src="./assets/images/plasma_turret_idle.webp"'));
+  assert.ok(plasmaHtml.includes('draggable="false"'));
+  assert.ok(plasmaHtml.includes('--icon-size:44px'));
+  assert.ok(plasmaHtml.includes(`--icon-accent:${TOWER_DEFS.plasma.color}`));
+  assert.ok(plasmaHtml.includes('class="tower-icon-fallback"') && plasmaHtml.includes('<svg'));
+
+  const wallHtml = renderTowerIconHtml('wall', 36);
+  assert.ok(wallHtml.includes('is-fallback'));
+  assert.ok(wallHtml.includes('<svg'));
+  assert.ok(!wallHtml.includes('<img'));
+
+  const energyHtml = renderBarricadeIconHtml('energy', 42);
+  assert.ok(energyHtml.includes('<img class="tower-sprite-icon"'));
+  assert.ok(energyHtml.includes('src="./assets/images/energy_barricade.webp"'));
+  assert.ok(energyHtml.includes('draggable="false"'));
+  assert.ok(!energyHtml.includes('is-sheet'));
+  assert.ok(energyHtml.includes('class="tower-icon-fallback"') && energyHtml.includes('<svg'));
+});
+
 

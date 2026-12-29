@@ -97,8 +97,19 @@ const OBSTACLE_FILES: Record<ObstacleStyle, string> = {
 export const TOWER_SPRITE_FRAMES = 16;
 export const ENEMY_SPRITE_FRAMES = 16;
 
+function getImageBaseUrl(): string {
+  const envBase =
+    typeof import.meta !== 'undefined' && import.meta.env
+      ? import.meta.env.BASE_URL
+      : undefined;
+  if (typeof envBase === 'string' && envBase.length > 0) {
+    return `${envBase.replace(/\/+$/, '')}/assets/images/`;
+  }
+  return IMAGE_BASE;
+}
+
 function resolveImageUrl(filename: string): string {
-  const rel = `${IMAGE_BASE}${filename}`;
+  const rel = `${getImageBaseUrl()}${filename}`;
   try {
     if (typeof document !== 'undefined' && document.baseURI) {
       return new URL(rel, document.baseURI).href;
@@ -122,6 +133,17 @@ export function getEnemySpriteFilename(key: EnemySpriteKey): string {
     return ENEMY_VARIANT_FILES[key as EnemySpriteVariant];
   }
   return ENEMY_FILES[key as EnemyKind];
+}
+
+export function getTowerIconUrl(type: TowerId | 'wall'): string | null {
+  if (type === 'wall') return null;
+  const file = TOWER_FILES[type];
+  if (!file) return null;
+  return `${getImageBaseUrl()}${file}`;
+}
+
+export function getBarricadeIconUrl(tier: BarricadeTier): string {
+  return `${getImageBaseUrl()}${BARRICADE_FILES[tier]}`;
 }
 
 export function getTowerSpriteUrl(id: TowerId): string {
@@ -149,7 +171,7 @@ function loadAsset(filename: string, frames: number): SpriteAsset {
     asset.loaded = img.naturalWidth > 0 && img.naturalHeight > 0;
     asset.frameSize = frames > 1 ? img.naturalWidth / frames : img.naturalWidth;
   };
-  img.src = `${IMAGE_BASE}${filename}`;
+  img.src = `${getImageBaseUrl()}${filename}`;
   return asset;
 }
 

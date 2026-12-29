@@ -55,7 +55,12 @@ import {
   type CodexTab,
 } from './codex.ts';
 import { getBossWaveKinds } from './enemies.ts';
-import { ENEMY_SPRITE_FRAMES, getEnemySpriteUrl } from './sprites.ts';
+import {
+  ENEMY_SPRITE_FRAMES,
+  getBarricadeIconUrl,
+  getEnemySpriteUrl,
+  getTowerIconUrl,
+} from './sprites.ts';
 import {
   CLASSIC_MAPS,
   getClassicBuildPad,
@@ -155,6 +160,7 @@ import {
   type SectorConfig,
   type TargetMode,
   type Tower,
+  type TowerId,
 } from './types.ts';
 
 declare const __HAS_HERO_BANNER__: boolean | undefined;
@@ -381,7 +387,64 @@ function byId<T extends HTMLElement>(id: string): T {
   return el as T;
 }
 
+const lastRenderedHtml = new WeakMap<HTMLElement, string>();
+
+function setHtmlIfChanged(el: HTMLElement, html: string): void {
+  if (lastRenderedHtml.get(el) === html) return;
+  lastRenderedHtml.set(el, html);
+  el.innerHTML = html;
+}
+
+function setInspectorIcon(el: HTMLElement, html: string): void {
+  if (!html) {
+    setHtmlIfChanged(el, '');
+    el.style.display = 'none';
+    return;
+  }
+  setHtmlIfChanged(el, html);
+  el.style.display = 'flex';
+}
+
+let spriteFallbackBound = false;
+
+function bindSpriteIconFallback(): void {
+  if (spriteFallbackBound || typeof document === 'undefined') return;
+  spriteFallbackBound = true;
+  document.addEventListener(
+    'error',
+    (ev) => {
+      const target = ev.target;
+      if (
+        typeof HTMLImageElement !== 'undefined' &&
+        target instanceof HTMLImageElement &&
+        target.classList.contains('tower-sprite-icon')
+      ) {
+        target.closest('.tower-icon-slot')?.classList.add('is-fallback');
+      }
+    },
+    true
+  );
+}
+
+export function renderTowerIconHtml(type: TowerId | 'wall', size = 32): string {
+  const svgSize = Math.max(16, Math.round(size - 6));
+  const url = getTowerIconUrl(type);
+  if (type === 'wall' || !url) {
+    return `<span class="tower-icon-slot is-fallback" data-tower-icon="${type}" style="--icon-size:${size}px;--icon-accent:#64748b;" aria-hidden="true"><span class="tower-icon-fallback">${getTowerSvg(type, svgSize)}</span></span>`;
+  }
+  const accent = TOWER_DEFS[type].color;
+  return `<span class="tower-icon-slot" data-tower-icon="${type}" style="--icon-size:${size}px;--icon-accent:${accent};" aria-hidden="true"><img class="tower-sprite-icon is-sheet" src="${url}" alt="" draggable="false" decoding="async" /><span class="tower-icon-fallback">${getTowerSvg(type, svgSize)}</span></span>`;
+}
+
+export function renderBarricadeIconHtml(tier: BarricadeTier, size = 32): string {
+  const accent = BARRICADE_DEFS[tier].color;
+  const url = getBarricadeIconUrl(tier);
+  const svgSize = Math.max(16, Math.round(size - 6));
+  return `<span class="tower-icon-slot is-barricade" data-barricade-icon="${tier}" style="--icon-size:${size}px;--icon-accent:${accent};" aria-hidden="true"><img class="tower-sprite-icon" src="${url}" alt="" draggable="false" decoding="async" /><span class="tower-icon-fallback">${getBarricadeSvg(tier, svgSize)}</span></span>`;
+}
+
 export function queryGameDOM(): GameDOM {
+  bindSpriteIconFallback();
   const canvas = byId<HTMLCanvasElement>('game-canvas');
   const ctx = canvas.getContext('2d');
   if (!ctx) {
@@ -1828,7 +1891,7 @@ function renderFusionsHtml(
       html: `
         <div class="recipe-row ${isReady ? 'craftable' : ''}">
           <div class="recipe-left">
-            ${getTowerSvg(id, 28)}
+            ${renderTowerIconHtml(id, 34)}
             <div class="recipe-meta">
               <div class="recipe-name-line">${towerName(id)} ${targetBadgeHtml(def.targets)}</div>
               <div class="recipe-formula">${statusA} + ${statusB}${refundTag}</div>
@@ -1857,7 +1920,7 @@ function renderFusionsHtml(
 export function renderRecipesDrawer(dom: GameDOM, state: GameState): void {
   const allowFuse = state.phase !== 'WAVE_COMBAT';
   const { html, readyCount } = renderFusionsHtml(state, false, allowFuse);
-  dom.recipesList.innerHTML = html;
+  setHtmlIfChanged(dom.recipesList, html);
   if (readyCount > 0) {
     dom.drawerReadyPill.style.display = 'inline-flex';
     dom.drawerReadyPill.textContent = t('drawer.ready', { n: readyCount });
@@ -1910,7 +1973,7 @@ function updateAbilityButton(
 function renderSidebarPanels(dom: GameDOM, state: GameState): void {
   const allowFuse = state.phase !== 'WAVE_COMBAT';
   const { html, readyCount } = renderFusionsHtml(state, true, allowFuse);
-  dom.sidebarFusionsList.innerHTML = html;
+  setHtmlIfChanged(dom.sidebarFusionsList, html);
   if (readyCount > 0) {
     dom.sidebarFuseReady.style.display = 'inline-flex';
     dom.sidebarFuseReady.textContent = t('drawer.ready', { n: readyCount });
@@ -2097,13 +2160,16 @@ function renderRunSummary(
 ): void {
   const mvp = getMvpTower(state.towers);
   if (mvp) {
-    iconEl.innerHTML = getTowerSvg(mvp.type, 24);
+    iconEl.classList.add('has-sprite');
+    setHtmlIfChanged(iconEl, renderTowerIconHtml(mvp.type, 40));
     nameEl.textContent = `${towerName(mvp.type)} (${t('tag.mk', { n: mvp.level })})`;
     statsEl.textContent = t('summary.mvpStats', {
       dmg: formatDamage(mvp.totalDamage),
       kills: mvp.kills,
     });
   } else {
+    iconEl.classList.remove('has-sprite');
+    lastRenderedHtml.delete(iconEl);
     iconEl.textContent = '—';
     nameEl.textContent = t('summary.mvpNone');
     statsEl.textContent = t('summary.mvpStats', { dmg: '0', kills: 0 });
@@ -2579,8 +2645,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     const pStats = getTowerStats(nextEl, nextLv);
     const effRange = Number(getEffectiveTowerRange(pStats.range, def.targets, dirMods).toFixed(1));
     const vetTag = nextLv === 2 ? `<span class="veteran-pod-tag">${t('tag.veteranPod')}</span>` : '';
-    dom.inspectorIcon.innerHTML = getTowerSvg(nextEl, 24);
-    dom.inspectorIcon.style.display = 'flex';
+    setInspectorIcon(dom.inspectorIcon, renderTowerIconHtml(nextEl, 38));
     if (state.previewCell.valid && state.previewCell.path) {
       const newSteps = Math.max(0, state.previewCell.path.length - 1);
       dom.inspectorTitle.innerHTML = `${t('insp.dropPreview', { name: towerName(nextEl) })} ${targetBadgeHtml(def.targets)}${vetTag}`;
@@ -2596,8 +2661,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     }
   } else if (selTower) {
     const stats = getTowerStats(selTower.type, selTower.level);
-    dom.inspectorIcon.innerHTML = getTowerSvg(selTower.type, 24);
-    dom.inspectorIcon.style.display = 'flex';
+    setInspectorIcon(dom.inspectorIcon, renderTowerIconHtml(selTower.type, 38));
     const tag = selTower.isTemp
       ? selTower.level >= 2
         ? `${t('tag.pod')} ${t('tag.mk', { n: selTower.level })}`
@@ -2704,7 +2768,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
                     title="${towerName(evoId)} — ${towerRole(evoId)}"
                     ${canAfford ? '' : 'disabled'}
                   >
-                    ${getTowerSvg(evoId, 22)}
+                    ${renderTowerIconHtml(evoId, 32)}
                     <span class="classic-evolve-meta">
                       <span class="classic-evolve-name">${towerShort(evoId)}</span>
                       <span class="classic-evolve-cost">${evoCost}${t('unit.gold')} · ${targetModeLabel(evoDef.targets)}</span>
@@ -2722,7 +2786,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
       updateIdlePrimaryCta(dom, state);
     }
   } else if (selClassicPad) {
-    dom.inspectorIcon.innerHTML = '';
+    setInspectorIcon(dom.inspectorIcon, '');
     const effPadType = getClassicPadEffectiveType(selClassicPad, state.grid);
     if (effPadType === 'debris') {
       const clearCost = getClassicPadClearCost(selClassicPad);
@@ -2792,7 +2856,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
             >
               <span class="classic-buy-hotkey">${idx + 1}</span>
               <span class="classic-buy-top">
-                ${getTowerSvg(id, 20)}
+                ${renderTowerIconHtml(id, 30)}
                 ${targetBadgeHtml(def.targets)}
               </span>
               <span class="classic-buy-name">${towerShort(id)}</span>
@@ -2823,8 +2887,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
       const canUpgrade = def.upgradeTo !== null && def.upgradeCost !== null && state.gold >= def.upgradeCost;
       const thornsSuffix =
         def.thornsPct > 0 ? ` · ${t('barricade.thorns', { pct: Math.round(def.thornsPct * 100) })}` : '';
-      dom.inspectorIcon.innerHTML = getBarricadeSvg(existing.tier, 24);
-      dom.inspectorIcon.style.display = 'flex';
+      setInspectorIcon(dom.inspectorIcon, renderBarricadeIconHtml(existing.tier, 38));
       dom.inspectorTitle.textContent = t(`barricade.${existing.tier}.name` as TKey);
       dom.inspectorSub.textContent = `${t('barricade.hp', { cur: Math.ceil(existing.hp), max: existing.maxHp })}${thornsSuffix}`;
       const barKey = `${getLang()}:bar-e:${existing.c},${existing.r}:${existing.tier}:${Math.ceil(existing.hp)}:${activeBars}/${maxBars}:${cdSec}:${canRepair ? 1 : 0}:${canUpgrade ? 1 : 0}:${fullRefund ? 1 : 0}`;
@@ -2836,7 +2899,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
             : `<span class="barricade-status is-ready">${t('barricade.ready')}</span>`;
         const upgBtn =
           def.upgradeTo && def.upgradeCost !== null
-            ? `<button type="button" class="inspector-action-btn${canUpgrade ? ' upgrade-ready' : ''}" data-barricade-action="upgrade" ${canUpgrade ? '' : 'disabled'}>${t('barricade.upgrade', { name: t(`barricade.${def.upgradeTo}.short` as TKey), n: def.upgradeCost, g })}</button>`
+            ? `<button type="button" class="inspector-action-btn barricade-upgrade-btn${canUpgrade ? ' upgrade-ready' : ''}" data-barricade-action="upgrade" ${canUpgrade ? '' : 'disabled'}>${renderBarricadeIconHtml(def.upgradeTo, 20)}<span class="barricade-upgrade-label">${t('barricade.upgrade', { name: t(`barricade.${def.upgradeTo}.short` as TKey), n: def.upgradeCost, g })}</span></button>`
             : `<button type="button" class="inspector-action-btn" disabled>${t('barricade.maxTier')}</button>`;
         const repBtn =
           repairCost > 0
@@ -2848,8 +2911,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
         dom.inspectorClassicBarricade.innerHTML = `<div class="barricade-meta-bar"><span>${t('barricade.limit', { cur: activeBars, max: maxBars })}</span>${cdBadge}</div><div class="barricade-action-row">${upgBtn}${repBtn}${remBtn}</div><div class="barricade-bypass-note">${t('barricade.bypassNote')}</div>`;
       }
     } else {
-      dom.inspectorIcon.innerHTML = getBarricadeSvg('steel', 24);
-      dom.inspectorIcon.style.display = 'flex';
+      setInspectorIcon(dom.inspectorIcon, renderBarricadeIconHtml('steel', 38));
       dom.inspectorTitle.textContent = t('barricade.road.title');
       dom.inspectorSub.textContent = atLimit
         ? t('barricade.limitReached', { cur: activeBars, max: maxBars })
@@ -2880,7 +2942,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
               data-barricade-build="${tier}"
               ${canPlace ? '' : 'disabled'}
             >
-              ${getBarricadeSvg(tier, 22)}
+              ${renderBarricadeIconHtml(tier, 30)}
               <span class="classic-buy-name">${t(`barricade.${tier}.short` as TKey)}</span>
               <span class="barricade-tier-hp">${def.maxHp} HP</span>
               ${thornsLine}
@@ -2894,8 +2956,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     updateIdlePrimaryCta(dom, state);
   } else if (selCellVal === CELL_WALL) {
     const wallCost = getEffectiveWallRemoveCost(bonuses);
-    dom.inspectorIcon.innerHTML = getTowerSvg('wall', 24);
-    dom.inspectorIcon.style.display = 'flex';
+    setInspectorIcon(dom.inspectorIcon, renderTowerIconHtml('wall', 38));
     dom.inspectorTitle.textContent = t('wall.title');
     dom.inspectorSub.textContent = t('wall.sub');
     if (state.phase !== 'WAVE_COMBAT') {
@@ -2908,12 +2969,12 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     }
     updateIdlePrimaryCta(dom, state);
   } else if (selCellVal === CELL_OBSTACLE) {
-    dom.inspectorIcon.innerHTML = '';
+    setInspectorIcon(dom.inspectorIcon, '');
     dom.inspectorTitle.textContent = t('terrain.title');
     dom.inspectorSub.textContent = t('terrain.sub');
     updateIdlePrimaryCta(dom, state);
   } else {
-    dom.inspectorIcon.innerHTML = '';
+    setInspectorIcon(dom.inspectorIcon, '');
     if (isClassic) {
       if (state.phase === 'BUILD_READY') {
         dom.inspectorTitle.textContent = t('classic.idle.ready');
@@ -2927,8 +2988,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
       const nextLv = state.draftLevels[state.draftIndex] === 2 ? 2 : 1;
       const def = TOWER_DEFS[nextEl];
       const vetTag = nextLv === 2 ? `<span class="veteran-pod-tag">${t('tag.veteranPod')}</span>` : '';
-      dom.inspectorIcon.innerHTML = getTowerSvg(nextEl, 24);
-      dom.inspectorIcon.style.display = 'flex';
+      setInspectorIcon(dom.inspectorIcon, renderTowerIconHtml(nextEl, 38));
       dom.inspectorTitle.innerHTML = `${t('idle.next', { name: towerName(nextEl) })} ${targetBadgeHtml(def.targets)}${vetTag}`;
       dom.inspectorSub.textContent = t('idle.nextSub', { role: towerRole(nextEl) });
     } else if (state.phase === 'KEEP_SELECT') {
