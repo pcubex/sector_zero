@@ -420,6 +420,7 @@ import {
   translateReason,
 } from './game/i18n.ts';
 import { TOWER_DEFS } from './game/config.ts';
+import { canShowPwaInstallPrompt, detectPwaPlatform } from './pwa.ts';
 import {
   checkPlacement,
   computeDistanceField,
@@ -6461,4 +6462,38 @@ test('UI Sprite Icons: getTowerIconUrl, getBarricadeIconUrl, and HTML sprite ren
   assert.ok(energyHtml.includes('class="tower-icon-fallback"') && energyHtml.includes('<svg'));
 });
 
+test('PWA install prompt gating, platform detection, and 6-locale pwa.install.* parity', () => {
+  const eligible = {
+    isTelegram: false,
+    inIframe: false,
+    isStandaloneMedia: false,
+    isNavigatorStandalone: false,
+    isInstalled: false,
+  };
+  assert.equal(canShowPwaInstallPrompt(eligible), true);
+  assert.equal(canShowPwaInstallPrompt({ ...eligible, isTelegram: true }), false);
+  assert.equal(canShowPwaInstallPrompt({ ...eligible, inIframe: true }), false);
+  assert.equal(canShowPwaInstallPrompt({ ...eligible, isStandaloneMedia: true }), false);
+  assert.equal(canShowPwaInstallPrompt({ ...eligible, isNavigatorStandalone: true }), false);
+  assert.equal(canShowPwaInstallPrompt({ ...eligible, isInstalled: true }), false);
 
+  assert.equal(detectPwaPlatform('Mozilla/5.0 (Linux; Android 14)', 5, true), 'native');
+  assert.equal(detectPwaPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', 5, true), 'native');
+  assert.equal(detectPwaPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', 5, false), 'ios');
+  assert.equal(detectPwaPlatform('Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X)', 5, false), 'ios');
+  assert.equal(detectPwaPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5, false), 'ios');
+  assert.equal(detectPwaPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 0, false), 'desktop');
+  assert.equal(detectPwaPlatform('Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 0, false), 'desktop');
+
+  const pwaKeys = getTranslationKeys('en').filter((k) => k.startsWith('pwa.install.'));
+  assert.equal(pwaKeys.length, 14);
+  for (const lang of LANGS) {
+    const langKeys = new Set(getTranslationKeys(lang).filter((k) => k.startsWith('pwa.install.')));
+    assert.equal(langKeys.size, pwaKeys.length, `Locale ${lang} pwa.install.* count mismatch`);
+    for (const k of pwaKeys) {
+      assert.ok(langKeys.has(k), `Locale ${lang} missing key: ${k}`);
+      const val = getRawTranslation(lang, k);
+      assert.ok(typeof val === 'string' && val.trim().length > 0, `Locale ${lang} empty key: ${k}`);
+    }
+  }
+});

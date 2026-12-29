@@ -24,7 +24,7 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Sector Zero" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
     <script src="https://sdk.crazygames.com/crazygames-sdk-v3.js" defer></script>
   </head>
@@ -521,7 +521,10 @@
               </div>
             </div>
 
-            <div id="menu-footer" class="menu-footer" data-i18n="menu.footer">OFFLINE PWA · AUTO-SAVE ENABLED</div>
+            <div id="menu-footer" class="menu-footer">
+              <span id="menu-footer-text" class="menu-footer-text" data-i18n="menu.footer">OFFLINE PWA · AUTO-SAVE ENABLED</span>
+              <span id="menu-footer-install-tag" class="menu-footer-install-tag" data-i18n="pwa.install.badge" hidden>INSTALL</span>
+            </div>
           </div>
 
           <div id="hub-panel-lab" class="hub-panel hub-panel-sub" role="tabpanel" aria-labelledby="hub-tab-lab" hidden>
@@ -701,6 +704,13 @@
                 <div id="settings-cloud-sub" class="settings-sub" data-i18n="settings.cloudLocalSub">Saved locally on this device</div>
               </div>
               <button id="btn-cloud-sync" type="button" class="toggle-btn" disabled>LOCAL</button>
+            </div>
+            <div id="settings-pwa-row" class="settings-row" hidden>
+              <div>
+                <div class="settings-label" data-i18n="pwa.install.settingsLabel">INSTALL APP</div>
+                <div class="settings-sub" data-i18n="pwa.install.settingsSub">Play offline in fullscreen standalone mode</div>
+              </div>
+              <button id="btn-settings-pwa-install" type="button" class="toggle-btn pwa-install-btn" data-i18n="pwa.install.btn">INSTALL</button>
             </div>
             <div class="settings-divider"></div>
             <button id="btn-reset-progress" type="button" class="modal-btn-danger" data-i18n="settings.reset">
@@ -946,6 +956,66 @@
         <span id="contract-toast-icon" class="contract-toast-icon" aria-hidden="true">★</span>
         <span id="contract-toast-text" class="contract-toast-text"></span>
       </div>
+
+      <!-- Contextual PWA Install Guide Modal (Tactical Sci-Fi Armored HUD) -->
+      <dialog id="pwa-install-modal" class="pwa-install-dialog" closedby="any" aria-labelledby="pwa-install-heading">
+        <div class="modal-card pwa-install-card">
+          <div class="modal-head-row">
+            <div>
+              <h1 id="pwa-install-heading" class="modal-title" data-i18n="pwa.install.title">INSTALL SECTOR ZERO</h1>
+              <p id="pwa-install-sub" class="modal-subtitle left" data-i18n="pwa.install.iosSub">Add to Home Screen in Safari for fullscreen offline play</p>
+            </div>
+            <button id="btn-close-pwa-install" type="button" class="drawer-close-btn" aria-label="Close install guide" data-i18n-aria="pwa.install.closeAria">✕</button>
+          </div>
+          <ol id="pwa-install-steps-ios" class="pwa-install-steps" hidden>
+            <li class="pwa-install-step">
+              <span class="pwa-step-num tabular-nums" aria-hidden="true">01</span>
+              <span class="pwa-step-text" data-i18n="pwa.install.iosStep1">Tap “Share” in Safari’s toolbar</span>
+              <span class="pwa-step-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3v12" />
+                  <path d="M7.5 7.5L12 3l4.5 4.5" />
+                  <path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />
+                </svg>
+              </span>
+            </li>
+            <li class="pwa-install-step">
+              <span class="pwa-step-num tabular-nums" aria-hidden="true">02</span>
+              <span class="pwa-step-text" data-i18n="pwa.install.iosStep2">Select “Add to Home Screen”</span>
+              <span class="pwa-step-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="3" width="18" height="18" rx="3" />
+                  <path d="M12 8v8" />
+                  <path d="M8 12h8" />
+                </svg>
+              </span>
+            </li>
+            <li class="pwa-install-step">
+              <span class="pwa-step-num tabular-nums" aria-hidden="true">03</span>
+              <span class="pwa-step-text" data-i18n="pwa.install.iosStep3">Tap “Add” in the top-right corner</span>
+              <span class="pwa-step-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5 13l4 4L19 7" />
+                </svg>
+              </span>
+            </li>
+          </ol>
+          <div id="pwa-install-steps-desktop" class="pwa-install-desktop-hint" hidden>
+            <span class="pwa-step-icon pwa-desktop-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="14" rx="2" />
+                <path d="M8 20h8" />
+                <path d="M12 8v6" />
+                <path d="M9.5 11.5L12 14l2.5-2.5" />
+              </svg>
+            </span>
+            <p class="pwa-step-text" data-i18n="pwa.install.desktopHint">Click the Install icon in your browser’s address bar (or open the browser menu and choose “Install Sector Zero”).</p>
+          </div>
+          <form method="dialog" class="modal-actions pwa-install-actions">
+            <button id="btn-pwa-install-ok" type="submit" value="ok" class="modal-btn-primary" data-i18n="pwa.install.closeBtn" autofocus>GOT IT</button>
+          </form>
+        </div>
+      </dialog>
     </div>
 
     <script type="module" src="/src/main.tsx"></script>

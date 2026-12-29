@@ -879,6 +879,20 @@ export const en = {
   'wavePreview.tag.miniboss': 'Mini-Boss',
   'wavePreview.tag.boss': 'Boss',
   'summary.synergies': 'SYNERGIES',
+  'pwa.install.badge': 'INSTALL',
+  'pwa.install.cta': 'Install Sector Zero app',
+  'pwa.install.settingsLabel': 'INSTALL APP',
+  'pwa.install.settingsSub': 'Play offline in fullscreen standalone mode',
+  'pwa.install.btn': 'INSTALL',
+  'pwa.install.title': 'INSTALL SECTOR ZERO',
+  'pwa.install.closeAria': 'Close install guide',
+  'pwa.install.closeBtn': 'GOT IT',
+  'pwa.install.iosSub': 'Add to Home Screen in Safari for fullscreen offline play',
+  'pwa.install.iosStep1': 'Tap “Share” in Safari’s toolbar',
+  'pwa.install.iosStep2': 'Select “Add to Home Screen”',
+  'pwa.install.iosStep3': 'Tap “Add” in the top-right corner',
+  'pwa.install.desktopSub': 'Install as a standalone desktop app for offline play',
+  'pwa.install.desktopHint': 'Click the Install icon in your browser’s address bar (or open the browser menu and choose “Install Sector Zero”).',
 } as const;
 
 export type TKey = keyof typeof en;

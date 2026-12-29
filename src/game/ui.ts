@@ -268,6 +268,7 @@ export interface GameDOM {
   btnMenuEndless: HTMLButtonElement;
   menuEndlessBest: HTMLElement;
   menuFooter: HTMLElement;
+  menuFooterText: HTMLElement;
   hubNav: HTMLElement;
   hubLabBadge: HTMLElement;
   hubContractsBadge: HTMLElement;
@@ -552,6 +553,7 @@ export function queryGameDOM(): GameDOM {
     btnMenuEndless: byId<HTMLButtonElement>('btn-menu-endless'),
     menuEndlessBest: byId('menu-endless-best'),
     menuFooter: byId('menu-footer'),
+    menuFooterText: document.getElementById('menu-footer-text') ?? byId('menu-footer'),
     hubNav: byId('hub-nav'),
     hubLabBadge: byId('hub-lab-badge'),
     hubContractsBadge: byId('hub-contracts-badge'),
@@ -1799,7 +1801,7 @@ export function updateCloudSyncUI(
   dom.btnCloudSync.classList.remove('on', 'syncing');
 
   if (!hasCloud || status === 'local') {
-    dom.menuFooter.textContent = t('menu.footer');
+    dom.menuFooterText.textContent = t('menu.footer');
     dom.settingsCloudSub.textContent = t('settings.cloudLocalSub');
     dom.btnCloudSync.textContent = t('settings.cloudLocalBtn');
     dom.btnCloudSync.disabled = true;
@@ -1809,18 +1811,18 @@ export function updateCloudSyncUI(
   dom.btnCloudSync.disabled = status === 'syncing';
   if (status === 'syncing') {
     dom.menuFooter.classList.add('sync-syncing');
-    dom.menuFooter.textContent = t('cloud.footer.syncing');
+    dom.menuFooterText.textContent = t('cloud.footer.syncing');
     dom.settingsCloudSub.textContent = t('settings.cloudSyncingSub');
     dom.btnCloudSync.classList.add('syncing');
     dom.btnCloudSync.textContent = t('settings.cloudSyncingBtn');
   } else if (status === 'synced') {
-    dom.menuFooter.textContent = t('cloud.footer.synced');
+    dom.menuFooterText.textContent = t('cloud.footer.synced');
     dom.settingsCloudSub.textContent = t('settings.cloudSyncedSub');
     dom.btnCloudSync.classList.add('on');
     dom.btnCloudSync.textContent = t('settings.cloudSyncedBtn');
   } else {
     dom.menuFooter.classList.add('sync-offline');
-    dom.menuFooter.textContent = t('cloud.footer.offline');
+    dom.menuFooterText.textContent = t('cloud.footer.offline');
     dom.settingsCloudSub.textContent = t('settings.cloudOfflineSub');
     dom.btnCloudSync.textContent = t('settings.cloudRetryBtn');
   }
