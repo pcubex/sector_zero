@@ -7297,8 +7297,8 @@ button:focus-visible {
   grid-template-columns: minmax(26px, 52px) minmax(0, 1fr) minmax(26px, 52px);
   align-items: stretch;
   width: 100%;
-  min-height: 62px;
-  padding: 0 0 8px;
+  min-height: 54px;
+  padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -7324,7 +7324,7 @@ button:focus-visible {
 #btn-menu-play.menu-btn-primary::before {
   content: '';
   position: absolute;
-  inset: 4px 0 8px;
+  inset: 4px 0;
   z-index: -2;
   clip-path: var(--hud-poly-md);
   background: linear-gradient(180deg, #4b617a 0%, #1c2838 50%, #3a4f66 100%);
@@ -7334,7 +7334,7 @@ button:focus-visible {
 #btn-menu-play.menu-btn-primary::after {
   content: '';
   position: absolute;
-  inset: 5.5px 1.5px 9.5px;
+  inset: 5.5px 1.5px;
   z-index: -1;
   clip-path: var(--hud-poly-md-in);
   background: linear-gradient(180deg, #1b2635 0%, #0d1420 100%);
@@ -7346,7 +7346,7 @@ button:focus-visible {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 9px 6px 10px;
+  padding: 9px 6px;
   gap: 4px;
   pointer-events: none;
 }
@@ -7421,24 +7421,6 @@ button:focus-visible {
   text-overflow: ellipsis;
 }
 
-.cta-subtag {
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  transform: translateX(-50%);
-  padding: 1px 10px;
-  clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 100%, 0 100%);
-  background: #141e2d;
-  color: #94a3b8;
-  font-family: var(--font-mono);
-  font-size: 7.5px;
-  font-weight: 800;
-  letter-spacing: 0.16em;
-  white-space: nowrap;
-  pointer-events: none;
-  box-shadow: inset 0 1px 0 rgba(251, 191, 36, 0.45);
-}
-
 /* Continue Mission Bar (Armored Emerald/Cyan Strip) */
 .menu-btn-continue,
 .btn-resume-mission {
@@ -7448,7 +7430,18 @@ button:focus-visible {
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.5));
+  color: #ecfdf5;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.55));
+}
+
+.menu-btn-continue:hover,
+.btn-resume-mission:hover {
+  background: transparent;
+  color: #ecfdf5;
+  filter:
+    drop-shadow(0 5px 12px rgba(0, 0, 0, 0.65))
+    drop-shadow(0 0 10px rgba(34, 197, 94, 0.35));
 }
 
 .menu-btn-continue::before,
@@ -7456,7 +7449,7 @@ button:focus-visible {
   content: '';
   position: absolute;
   inset: 0;
-  z-index: -2;
+  z-index: 0;
   clip-path: var(--hud-poly-sm);
   background: var(--hud-frame-emerald);
   pointer-events: none;
@@ -7467,10 +7460,23 @@ button:focus-visible {
   content: '';
   position: absolute;
   inset: 1.5px;
-  z-index: -1;
+  z-index: 0;
   clip-path: var(--hud-poly-sm-in);
   background: linear-gradient(180deg, rgba(20, 56, 36, 0.96) 0%, #0a1b14 100%);
   pointer-events: none;
+}
+
+.menu-btn-continue > *,
+.btn-resume-mission > * {
+  position: relative;
+  z-index: 1;
+}
+
+.menu-btn-continue > [data-i18n="deploy.tag"],
+.btn-resume-mission > [data-i18n="deploy.tag"] {
+  color: #4ade80;
+  font-weight: 800;
+  text-shadow: 0 0 8px rgba(74, 222, 128, 0.45);
 }
 
 /* ==================================================================
@@ -8108,9 +8114,24 @@ button:focus-visible {
 }
 
 /* Active Wave / Launch CTA in mini-industrial armored amber */
-.btn-primary-cta:not(:disabled) {
+.btn-primary-cta:not(:disabled),
+.btn-primary-cta.cta-wave:not(:disabled),
+.btn-primary-cta:hover:not(:disabled),
+.btn-primary-cta.cta-wave:hover:not(:disabled) {
+  background: transparent;
   color: var(--hud-amber-pale);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
   filter: drop-shadow(0 3px 10px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 8px var(--hud-amber-glow));
+}
+
+.btn-primary-cta:hover:not(:disabled),
+.btn-primary-cta.cta-wave:hover:not(:disabled) {
+  filter: drop-shadow(0 3px 12px rgba(0, 0, 0, 0.68)) drop-shadow(0 0 12px rgba(251, 191, 36, 0.5));
+}
+
+.btn-primary-cta:disabled {
+  background: transparent;
+  color: #94a3b8;
 }
 
 .btn-primary-cta:not(:disabled)::before {
@@ -8125,8 +8146,11 @@ button:focus-visible {
     linear-gradient(180deg, #5c370b 0%, #2a1705 100%);
 }
 
-.btn-primary-cta.cta-keep:not(:disabled) {
-  color: #dcfce7;
+.btn-primary-cta.cta-keep:not(:disabled),
+.btn-primary-cta.cta-keep:hover:not(:disabled) {
+  background: transparent;
+  color: #ecfdf5;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
   filter: drop-shadow(0 3px 10px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 8px var(--hud-emerald-glow));
 }
 .btn-primary-cta.cta-keep:not(:disabled)::before { background: var(--hud-frame-emerald); }
@@ -8134,12 +8158,19 @@ button:focus-visible {
   background: linear-gradient(180deg, #164e2e 0%, #0b2416 100%);
 }
 
+.btn-primary-cta.cta-auto:not(:disabled),
+.btn-primary-cta.cta-auto:hover:not(:disabled) {
+  background: transparent;
+  color: var(--hud-cyan-pale);
+}
 .btn-primary-cta.cta-auto:not(:disabled)::before { background: var(--hud-frame-cyan); }
 .btn-primary-cta.cta-auto:not(:disabled)::after {
   background: linear-gradient(180deg, #123752 0%, #091b2b 100%);
 }
 
-.btn-early-wave {
+.btn-early-wave,
+.btn-early-wave:hover {
+  background: transparent;
   color: var(--hud-amber-pale);
   filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 8px rgba(245, 158, 11, 0.3));
 }
@@ -8250,8 +8281,16 @@ button:focus-visible {
   pointer-events: none;
 }
 
+.inspector-action-btn:hover:not(:disabled),
+.barricade-upgrade-btn:hover:not(:disabled) {
+  background: transparent;
+  filter: drop-shadow(0 2px 7px rgba(0, 0, 0, 0.55)) brightness(1.14);
+}
+
 .inspector-action-btn.upgrade-ready,
-.barricade-upgrade-btn:not(:disabled) {
+.inspector-action-btn.upgrade-ready:hover:not(:disabled),
+.barricade-upgrade-btn:not(:disabled),
+.barricade-upgrade-btn:hover:not(:disabled) {
   border: 0;
   background: transparent;
   box-shadow: none;
@@ -8263,7 +8302,8 @@ button:focus-visible {
 .inspector-action-btn.upgrade-ready::after,
 .barricade-upgrade-btn:not(:disabled)::after { background: var(--hud-fill-amber); }
 
-.inspector-action-btn.prio-btn {
+.inspector-action-btn.prio-btn,
+.inspector-action-btn.prio-btn:hover:not(:disabled) {
   border: 0;
   background: transparent;
   box-shadow: none;
@@ -8273,7 +8313,9 @@ button:focus-visible {
 .inspector-action-btn.prio-btn::after { background: var(--hud-fill-cyan); }
 
 .inspector-action-btn.sell-tower,
-.inspector-action-btn.remove-wall {
+.inspector-action-btn.sell-tower:hover:not(:disabled),
+.inspector-action-btn.remove-wall,
+.inspector-action-btn.remove-wall:hover:not(:disabled) {
   border: 0;
   background: transparent;
   box-shadow: none;
@@ -8788,9 +8830,15 @@ button:focus-visible {
   pointer-events: none;
 }
 
-.modal-btn-primary {
+.modal-btn-primary,
+.modal-btn-primary:hover {
+  background: transparent;
   color: var(--hud-amber-pale);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
   filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 10px var(--hud-amber-glow));
+}
+.modal-btn-primary:hover {
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.7)) drop-shadow(0 0 14px rgba(251, 191, 36, 0.48));
 }
 .modal-btn-primary::before { background: var(--hud-frame-amber); }
 .modal-btn-primary::after {
@@ -8799,7 +8847,9 @@ button:focus-visible {
     linear-gradient(180deg, #5c370b 0%, #2a1705 100%);
 }
 
-.modal-btn-secondary {
+.modal-btn-secondary,
+.modal-btn-secondary:hover {
+  background: transparent;
   color: var(--hud-cyan-pale);
 }
 .modal-btn-secondary::before { background: var(--hud-frame-steel); }
@@ -8807,15 +8857,20 @@ button:focus-visible {
 .modal-btn-secondary:hover::before { background: var(--hud-frame-cyan); }
 
 .modal-btn-revive,
-.modal-btn-reroll {
-  color: #dcfce7;
+.modal-btn-revive:hover,
+.modal-btn-reroll,
+.modal-btn-reroll:hover {
+  background: transparent;
+  color: #ecfdf5;
 }
 .modal-btn-revive::before,
 .modal-btn-reroll::before { background: var(--hud-frame-emerald); }
 .modal-btn-revive::after,
 .modal-btn-reroll::after { background: linear-gradient(180deg, #164e2e 0%, #0a2215 100%); }
 
-.modal-btn-danger {
+.modal-btn-danger,
+.modal-btn-danger:hover {
+  background: transparent;
   color: #fecaca;
 }
 .modal-btn-danger::before { background: var(--hud-frame-danger); }
@@ -8868,7 +8923,7 @@ button:focus-visible {
 
   #btn-menu-play.menu-btn-primary {
     grid-template-columns: 24px minmax(0, 1fr) 24px;
-    min-height: 56px;
+    min-height: 48px;
   }
 
   .cta-core {
@@ -8879,7 +8934,7 @@ button:focus-visible {
   }
 
   .cta-wing {
-    padding: 8px 3px 9px;
+    padding: 8px 3px;
   }
 
   .hub-daily-radar {
@@ -8908,7 +8963,7 @@ button:focus-visible {
   }
 
   #btn-menu-play.menu-btn-primary {
-    min-height: 54px;
+    min-height: 46px;
   }
 
   .cta-core {
