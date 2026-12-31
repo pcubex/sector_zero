@@ -9,8 +9,10 @@ import {
   BARRICADE_DEFS,
   BARRICADE_TIERS,
   getBarricadeAt,
+  getBarricadeBuildCost,
   getBarricadeRepairCost,
   getBarricadeSalvageValue,
+  getBarricadeUpgradeCost,
   getMaxBarricadesForClassicMap,
   isClassicRoadTile,
 } from './barricades.ts';
@@ -80,6 +82,13 @@ import {
 } from './contracts.ts';
 import { getDailyClassicSpec, getUtcDateString } from './daily.ts';
 import {
+  WEEKLY_REWARD_STARS,
+  getUtcIsoWeekKey,
+  getWeeklyBarricadeModifiers,
+  getWeeklyOdysseySpec,
+  isTowerAllowedInWeekly,
+} from './weekly.ts';
+import {
   DIRECTIVE_DEFS,
   computeDirectiveModifiers,
   getEffectiveTowerRange,
@@ -144,6 +153,7 @@ import {
   CLASSIC_BUILD_ORDER,
   DAILY_SECTOR_ID,
   PODS_PER_DRAFT,
+  WEEKLY_SECTOR_ID,
   type AbilityLoadout,
   type BarricadeTier,
   type BaseElement,
@@ -265,6 +275,12 @@ export interface GameDOM {
   btnMenuPlay: HTMLButtonElement;
   btnMenuDaily: HTMLButtonElement;
   menuDailyStatus: HTMLElement;
+  btnMenuWeekly: HTMLButtonElement;
+  menuWeeklyWeek: HTMLElement;
+  menuWeeklyReward: HTMLElement;
+  menuWeeklyMod: HTMLElement;
+  menuWeeklyStages: HTMLElement;
+  menuWeeklyCta: HTMLElement;
   btnMenuEndless: HTMLButtonElement;
   menuEndlessBest: HTMLElement;
   menuFooter: HTMLElement;
@@ -550,6 +566,12 @@ export function queryGameDOM(): GameDOM {
     btnMenuPlay: byId<HTMLButtonElement>('btn-menu-play'),
     btnMenuDaily: byId<HTMLButtonElement>('btn-menu-daily'),
     menuDailyStatus: byId('menu-daily-status'),
+    btnMenuWeekly: byId<HTMLButtonElement>('btn-menu-weekly'),
+    menuWeeklyWeek: byId('menu-weekly-week'),
+    menuWeeklyReward: byId('menu-weekly-reward'),
+    menuWeeklyMod: byId('menu-weekly-mod'),
+    menuWeeklyStages: byId('menu-weekly-stages'),
+    menuWeeklyCta: byId('menu-weekly-cta'),
     btnMenuEndless: byId<HTMLButtonElement>('btn-menu-endless'),
     menuEndlessBest: byId('menu-endless-best'),
     menuFooter: byId('menu-footer'),
@@ -853,6 +875,10 @@ export function syncHubContentHosts(dom: GameDOM, host: 'hub' | 'modal'): void {
 }
 
 export function formatContinueLabel(saved: SavedMission): string {
+  if (saved.weeklyWeek || saved.sectorId === WEEKLY_SECTOR_ID) {
+    const stage = Math.max(1, Math.min(3, Math.floor(saved.weeklyStage ?? 0) + 1));
+    return t('weekly.continue', { stage, n: saved.wave });
+  }
   if (saved.dailyDate || saved.sectorId === DAILY_SECTOR_ID) {
     return t('hub.continue.daily', { n: saved.wave });
   }
@@ -962,6 +988,30 @@ export function renderMenuScreen(
     dom.menuDailyStatus.textContent = `${dailySpec.mapCode} · ${t(`daily.mod.${dailySpec.modifier.id}.short` as TKey)}`;
   }
   dom.btnMenuDaily.title = `${dailySpec.mapCode} ${classicMapName(dailySpec.mapId)} · ${t(`daily.mod.${dailySpec.modifier.id}.desc` as TKey)}`;
+
+  const weekKey = getUtcIsoWeekKey();
+  const weeklySpec = getWeeklyOdysseySpec(weekKey);
+  const wp =
+    campaign.weeklyProgress && campaign.weeklyProgress.weekKey === weekKey
+      ? campaign.weeklyProgress
+      : { weekKey, clearedStages: 0, rewardClaimed: false };
+  const weeklyDone = wp.clearedStages >= 3;
+  dom.menuWeeklyWeek.textContent = weekKey;
+  dom.menuWeeklyMod.textContent = t(`weekly.mod.${weeklySpec.mutator.id}.short` as TKey);
+  dom.menuWeeklyReward.textContent = wp.rewardClaimed
+    ? t('weekly.rewardClaimed', { n: WEEKLY_REWARD_STARS })
+    : t('weekly.rewardBadge', { n: WEEKLY_REWARD_STARS });
+  dom.btnMenuWeekly.classList.toggle('is-complete', weeklyDone);
+  dom.menuWeeklyStages.innerHTML = weeklySpec.stages
+    .map((st, idx) => {
+      const cleared = idx < wp.clearedStages;
+      return `<span class="hub-weekly-pip${cleared ? ' is-done' : ''}">${cleared ? '✓' : st.mapCode}</span>`;
+    })
+    .join('');
+  dom.menuWeeklyCta.textContent = weeklyDone
+    ? t('weekly.ctaDone', { n: wp.clearedStages })
+    : t('weekly.ctaProgress', { n: wp.clearedStages });
+  dom.btnMenuWeekly.title = `${t('weekly.title')} (${weekKey}) · ${t(`weekly.mod.${weeklySpec.mutator.id}.desc` as TKey)}`;
 
   dom.hubNav.querySelectorAll<HTMLButtonElement>('[data-hub-tab]').forEach((btn) => {
     const selected = btn.dataset.hubTab === activeHubTab;
@@ -1076,6 +1126,7 @@ export function renderSectorScreen(
         saved &&
         saved.mode === 'classic' &&
         !saved.dailyDate &&
+        !saved.weeklyWeek &&
         (saved.classicSectorId ?? saved.sectorId) === m.id
           ? ' active-mission'
           : '';
@@ -1162,7 +1213,7 @@ export function renderSectorScreen(
   const savedMatchesMode =
     saved &&
     (isClassic
-      ? saved.mode === 'classic' && !saved.dailyDate
+      ? saved.mode === 'classic' && !saved.dailyDate && !saved.weeklyWeek
       : saved.mode !== 'classic' && saved.sectorId >= 1 && saved.sectorId <= SECTORS.length);
   if (saved && savedMatchesMode) {
     dom.sectorResumeWrap.classList.add('visible');
@@ -2282,7 +2333,13 @@ export function updateVictoryModalUI(
   }
   dom.victoryStars.innerHTML = starStr;
   dom.victoryStars.dataset.diff = state.difficulty;
-  const displayName = state.mode === 'classic' ? classicMapName(sec.id) : sectorName(sec.id);
+  const isWeekly = Boolean(state.weeklyWeek) || sec.id === WEEKLY_SECTOR_ID;
+  const weeklyStageIdx = Math.max(0, Math.min(2, Math.floor(state.weeklyStage ?? 0)));
+  const displayName = isWeekly
+    ? `${t('weekly.title')} ${weeklyStageIdx + 1}/3 · ${classicMapName(state.classicSectorId || sec.id)}`
+    : state.mode === 'classic'
+      ? classicMapName(sec.id)
+      : sectorName(sec.id);
   dom.victorySub.textContent = t('victory.cleared', { name: displayName });
   dom.vicLives.textContent = String(lives);
   dom.vicKills.textContent = String(kills);
@@ -2307,7 +2364,12 @@ export function updateVictoryModalUI(
     state
   );
 
-  if (state.dailyDate || sec.id === DAILY_SECTOR_ID) {
+  if (isWeekly) {
+    dom.btnVictoryNext.textContent =
+      weeklyStageIdx < 2
+        ? t('weekly.nextStage', { n: weeklyStageIdx + 2 })
+        : t('weekly.completeBtn');
+  } else if (state.dailyDate || sec.id === DAILY_SECTOR_ID) {
     dom.btnVictoryNext.textContent = t('daily.replay');
   } else if (state.mode === 'classic') {
     const nextMap = getNextClassicMap(sec.id);
@@ -2397,7 +2459,13 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
   const isClassic = state.mode === 'classic';
   const effectiveId = isClassic ? state.classicSectorId || state.sectorId : state.sectorId;
   const classicMap = isClassic ? getClassicMapConfig(effectiveId) : null;
-  const sec = getMissionSectorConfig(effectiveId, state.mode, state.dailyDate);
+  const sec = getMissionSectorConfig(
+    effectiveId,
+    state.mode,
+    state.dailyDate,
+    state.weeklyWeek,
+    state.weeklyStage
+  );
   const totalWaves = getEffectiveTotalWaves(sec, state.difficulty);
 
   dom.appShell.classList.toggle('classic-mode', isClassic);
@@ -2474,14 +2542,18 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
   updateAbilityButton(dom.btnAbility0, state, 0, aliveEnemies);
   updateAbilityButton(dom.btnAbility1, state, 1, aliveEnemies);
 
-  const isClassicDaily = isClassic && Boolean(state.dailyDate);
+  const isClassicWeekly = isClassic && Boolean(state.weeklyWeek);
+  const weeklySpec = isClassicWeekly ? getWeeklyOdysseySpec(state.weeklyWeek) : null;
+  const weeklyStageIdx = Math.max(0, Math.min(2, Math.floor(state.weeklyStage ?? 0)));
+  const weeklyStageSpec = weeklySpec ? weeklySpec.stages[weeklyStageIdx] : null;
+  const isClassicDaily = !isClassicWeekly && isClassic && Boolean(state.dailyDate);
   const dailySpec = isClassicDaily ? getDailyClassicSpec(state.dailyDate) : null;
   const earlyAvailable = canCallWaveEarly({
     phase: state.phase,
     spawnQueueLength: state.spawnQueue.length,
     aliveEnemies,
     wave: state.wave,
-    sectorId: isClassicDaily ? DAILY_SECTOR_ID : effectiveId,
+    sectorId: isClassicWeekly ? WEEKLY_SECTOR_ID : isClassicDaily ? DAILY_SECTOR_ID : effectiveId,
     totalWaves,
     pendingDirectivesCount: state.pendingDirectives.length,
     takenDirectives: state.directives,
@@ -2495,9 +2567,26 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
 
   dom.phaseSub.classList.remove('phase-air-warn');
   dom.phaseSub.style.display = '';
-  const nextIsAir = isAirWave(state.wave, effectiveId, state.mode, state.difficulty, state.dailyDate);
+  const nextIsAir = isAirWave(
+    state.wave,
+    effectiveId,
+    state.mode,
+    state.difficulty,
+    state.dailyDate,
+    state.weeklyWeek,
+    state.weeklyStage
+  );
   const nextIsMixedAir =
-    !nextIsAir && isMixedAirWave(state.wave, effectiveId, state.mode, state.difficulty, state.dailyDate);
+    !nextIsAir &&
+    isMixedAirWave(
+      state.wave,
+      effectiveId,
+      state.mode,
+      state.difficulty,
+      state.dailyDate,
+      state.weeklyWeek,
+      state.weeklyStage
+    );
   const preview = state.phase === 'WAVE_COMBAT' ? null : getNextWavePreview(state);
   const detailPreview =
     state.screen === 'playing' && state.phase !== 'WAVE_COMBAT'
@@ -2506,7 +2595,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
 
   if (detailPreview) {
     dom.btnWavePreview.style.display = 'inline-flex';
-    const previewKey = `${getLang()}:${state.mode}:${effectiveId}:${state.difficulty}:${state.dailyDate ?? ''}:${detailPreview.wave}:${detailPreview.totalCount}:${detailPreview.mutator}`;
+    const previewKey = `${getLang()}:${state.mode}:${effectiveId}:${state.difficulty}:${state.dailyDate ?? ''}:${state.weeklyWeek ?? ''}:${state.weeklyStage ?? ''}:${detailPreview.wave}:${detailPreview.totalCount}:${detailPreview.mutator}`;
     if (dom.wavePreviewPopover.dataset.renderKey !== previewKey) {
       dom.wavePreviewPopover.dataset.renderKey = previewKey;
       dom.wavePreviewPopover.innerHTML = renderWavePreviewPopoverHtml(detailPreview);
@@ -2526,7 +2615,11 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
 
   const previewPills: string[] = [];
   if (preview) {
-    if (dailySpec) {
+    if (weeklySpec) {
+      previewPills.push(
+        `<span class="wave-pill weekly-mod" title="${escapeAttr(t(`weekly.mod.${weeklySpec.mutator.id}.desc` as TKey))}">${t(`weekly.mod.${weeklySpec.mutator.id}.short` as TKey)}</span>`
+      );
+    } else if (dailySpec) {
       previewPills.push(
         `<span class="wave-pill daily-mod" title="${escapeAttr(t(`daily.mod.${dailySpec.modifier.id}.desc` as TKey))}">${t(`daily.mod.${dailySpec.modifier.id}.short` as TKey)}</span>`
       );
@@ -2575,11 +2668,17 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     dom.phaseSub.textContent = '';
     dom.phaseSub.style.display = 'none';
   } else if (state.phase === 'BUILD_READY') {
-    dom.phaseText.textContent = dailySpec
-      ? t('daily.phase.ready', { code: dailySpec.mapCode, n: state.wave })
-      : isClassic
-        ? t('classic.phase.ready', { code: sec.code, n: state.wave })
-        : t('phase.ready', { code: sec.code, n: state.wave });
+    dom.phaseText.textContent = weeklyStageSpec
+      ? t('weekly.phase.ready', {
+          stage: weeklyStageIdx + 1,
+          code: weeklyStageSpec.mapCode,
+          n: state.wave,
+        })
+      : dailySpec
+        ? t('daily.phase.ready', { code: dailySpec.mapCode, n: state.wave })
+        : isClassic
+          ? t('classic.phase.ready', { code: sec.code, n: state.wave })
+          : t('phase.ready', { code: sec.code, n: state.wave });
     dom.phaseSub.textContent = '';
     dom.phaseSub.style.display = 'none';
   } else if (state.phase === 'WAVE_COMBAT') {
@@ -2587,12 +2686,14 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
     const isBoss = sec.id !== 0 ? state.wave === totalWaves : state.wave % 5 === 0;
     const waveBossKinds = isBoss
       ? getBossWaveKinds(
-          isClassicDaily ? DAILY_SECTOR_ID : effectiveId,
+          isClassicWeekly ? WEEKLY_SECTOR_ID : isClassicDaily ? DAILY_SECTOR_ID : effectiveId,
           state.wave,
           state.difficulty,
           state.mode,
           sec.id !== 0 && sec.doubleBoss,
-          state.dailyDate
+          state.dailyDate,
+          state.weeklyWeek,
+          state.weeklyStage
         )
       : [];
     const bossLabel = isBoss
@@ -2850,14 +2951,16 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
       const affordMask = CLASSIC_BUILD_ORDER.map((id) =>
         state.gold >= getClassicTowerCost(id) ? '1' : '0'
       ).join('');
-      const buyKey = `${getLang()}:${selClassicPad.c},${selClassicPad.r}:${effPadType}:${affordMask}`;
+      const buyKey = `${getLang()}:${selClassicPad.c},${selClassicPad.r}:${effPadType}:${affordMask}:${state.weeklyWeek ?? ''}`;
       dom.inspectorClassicBuy.style.display = 'flex';
       if (dom.inspectorClassicBuy.dataset.renderKey !== buyKey) {
         dom.inspectorClassicBuy.dataset.renderKey = buyKey;
+        const weeklyRestricted = Boolean(weeklySpec?.mutator.allowedBaseTowers);
         const btns = CLASSIC_BUILD_ORDER.map((id, idx) => {
           const def = TOWER_DEFS[id];
           const cost = getClassicTowerCost(id);
-          const canBuy = state.gold >= cost;
+          const weeklyAllowed = !isClassicWeekly || isTowerAllowedInWeekly(id, state.weeklyWeek);
+          const canBuy = weeklyAllowed && state.gold >= cost;
           const mods = classicMap
             ? getClassicPadBonuses(classicMap, selClassicPad.c, selClassicPad.r, state.grid, id)
             : { rangeMul: 1, fireRateMul: 1, splashMul: 1 };
@@ -2873,12 +2976,15 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
           } else if (mods.fireRateMul > 1) {
             terrainTag = `<span class="classic-buy-terrain is-buff">+${Math.round((mods.fireRateMul - 1) * 100)}% ${t('unit.spd')}</span>`;
           }
+          const btnTitle = weeklyAllowed
+            ? `${towerName(id)} — ${towerRole(id)} [${idx + 1}]`
+            : `${towerName(id)} — ${t('weekly.splashOnlyNote')}`;
           return `
             <button
               type="button"
-              class="classic-buy-btn"
+              class="classic-buy-btn${weeklyAllowed ? '' : ' is-weekly-locked'}"
               data-classic-buy="${id}"
-              title="${towerName(id)} — ${towerRole(id)} [${idx + 1}]"
+              title="${escapeAttr(btnTitle)}"
               ${canBuy ? '' : 'disabled'}
             >
               <span class="classic-buy-hotkey">${idx + 1}</span>
@@ -2887,18 +2993,24 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
                 ${targetBadgeHtml(def.targets)}
               </span>
               <span class="classic-buy-name">${towerShort(id)}</span>
-              <span class="classic-buy-meta">${cost}${t('unit.gold')}</span>
+              <span class="classic-buy-meta">${weeklyAllowed ? `${cost}${t('unit.gold')}` : t('weekly.lockedTag')}</span>
               ${terrainTag}
             </button>
           `;
         }).join('');
-        dom.inspectorClassicBuy.innerHTML = `<div class="classic-panel-head"><span>${t('classic.buy.heading')}</span></div><div class="classic-buy-grid">${btns}</div>`;
+        const mutatorNote = weeklyRestricted
+          ? `<div class="weekly-mutator-note">${t('weekly.splashOnlyNote')}</div>`
+          : '';
+        dom.inspectorClassicBuy.innerHTML = `<div class="classic-panel-head"><span>${t('classic.buy.heading')}</span></div>${mutatorNote}<div class="classic-buy-grid">${btns}</div>`;
       }
     }
     updateIdlePrimaryCta(dom, state);
   } else if (selClassicRoad && classicMap) {
     const existing = getBarricadeAt(state.barricades, selClassicRoad.c, selClassicRoad.r);
-    const maxBars = getMaxBarricadesForClassicMap(classicMap.id);
+    const weeklyBarMods = isClassicWeekly
+      ? getWeeklyBarricadeModifiers(state.weeklyWeek)
+      : { limitBonus: 0, costMul: 1 };
+    const maxBars = getMaxBarricadesForClassicMap(classicMap.id, weeklyBarMods.limitBonus);
     const activeBars = state.barricades.filter((b) => b.hp > 0).length;
     const cdSec = Math.ceil(Math.max(0, state.barricadeCooldown));
     const atLimit = activeBars >= maxBars;
@@ -2907,17 +3019,18 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
 
     if (existing) {
       const def = BARRICADE_DEFS[existing.tier];
-      const repairCost = getBarricadeRepairCost(existing);
+      const upgCost = getBarricadeUpgradeCost(existing.tier, weeklyBarMods.costMul);
+      const repairCost = getBarricadeRepairCost(existing, weeklyBarMods.costMul);
       const fullRefund = isPreFirstWave(state.wave, state.phase);
-      const salvage = getBarricadeSalvageValue(existing, fullRefund);
+      const salvage = getBarricadeSalvageValue(existing, fullRefund, weeklyBarMods.costMul);
       const canRepair = repairCost > 0 && state.gold >= repairCost;
-      const canUpgrade = def.upgradeTo !== null && def.upgradeCost !== null && state.gold >= def.upgradeCost;
+      const canUpgrade = def.upgradeTo !== null && upgCost !== null && state.gold >= upgCost;
       const thornsSuffix =
         def.thornsPct > 0 ? ` · ${t('barricade.thorns', { pct: Math.round(def.thornsPct * 100) })}` : '';
       setInspectorIcon(dom.inspectorIcon, renderBarricadeIconHtml(existing.tier, 38));
       dom.inspectorTitle.textContent = t(`barricade.${existing.tier}.name` as TKey);
       dom.inspectorSub.textContent = `${t('barricade.hp', { cur: Math.ceil(existing.hp), max: existing.maxHp })}${thornsSuffix}`;
-      const barKey = `${getLang()}:bar-e:${existing.c},${existing.r}:${existing.tier}:${Math.ceil(existing.hp)}:${activeBars}/${maxBars}:${cdSec}:${canRepair ? 1 : 0}:${canUpgrade ? 1 : 0}:${fullRefund ? 1 : 0}`;
+      const barKey = `${getLang()}:bar-e:${existing.c},${existing.r}:${existing.tier}:${Math.ceil(existing.hp)}:${activeBars}/${maxBars}:${cdSec}:${canRepair ? 1 : 0}:${canUpgrade ? 1 : 0}:${fullRefund ? 1 : 0}:${state.weeklyWeek ?? ''}`;
       if (dom.inspectorClassicBarricade.dataset.renderKey !== barKey) {
         dom.inspectorClassicBarricade.dataset.renderKey = barKey;
         const cdBadge =
@@ -2925,8 +3038,8 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
             ? `<span class="barricade-status is-cd">${t('barricade.cooldown', { s: cdSec })}</span>`
             : `<span class="barricade-status is-ready">${t('barricade.ready')}</span>`;
         const upgBtn =
-          def.upgradeTo && def.upgradeCost !== null
-            ? `<button type="button" class="inspector-action-btn barricade-upgrade-btn${canUpgrade ? ' upgrade-ready' : ''}" data-barricade-action="upgrade" ${canUpgrade ? '' : 'disabled'}>${renderBarricadeIconHtml(def.upgradeTo, 20)}<span class="barricade-upgrade-label">${t('barricade.upgrade', { name: t(`barricade.${def.upgradeTo}.short` as TKey), n: def.upgradeCost, g })}</span></button>`
+          def.upgradeTo && upgCost !== null
+            ? `<button type="button" class="inspector-action-btn barricade-upgrade-btn${canUpgrade ? ' upgrade-ready' : ''}" data-barricade-action="upgrade" ${canUpgrade ? '' : 'disabled'}>${renderBarricadeIconHtml(def.upgradeTo, 20)}<span class="barricade-upgrade-label">${t('barricade.upgrade', { name: t(`barricade.${def.upgradeTo}.short` as TKey), n: upgCost, g })}</span></button>`
             : `<button type="button" class="inspector-action-btn" disabled>${t('barricade.maxTier')}</button>`;
         const repBtn =
           repairCost > 0
@@ -2946,9 +3059,9 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
           ? t('barricade.cooldown', { s: cdSec })
           : t('barricade.road.sub');
       const affordMask = BARRICADE_TIERS.map((trId) =>
-        state.gold >= BARRICADE_DEFS[trId].buildCost ? '1' : '0'
+        state.gold >= getBarricadeBuildCost(trId, weeklyBarMods.costMul) ? '1' : '0'
       ).join('');
-      const barKey = `${getLang()}:bar-b:${selClassicRoad.c},${selClassicRoad.r}:${activeBars}/${maxBars}:${cdSec}:${affordMask}`;
+      const barKey = `${getLang()}:bar-b:${selClassicRoad.c},${selClassicRoad.r}:${activeBars}/${maxBars}:${cdSec}:${affordMask}:${state.weeklyWeek ?? ''}`;
       if (dom.inspectorClassicBarricade.dataset.renderKey !== barKey) {
         dom.inspectorClassicBarricade.dataset.renderKey = barKey;
         const cdBadge =
@@ -2957,7 +3070,8 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
             : `<span class="barricade-status is-ready">${t('barricade.ready')}</span>`;
         const tierBtns = BARRICADE_TIERS.map((tier: BarricadeTier) => {
           const def = BARRICADE_DEFS[tier];
-          const canPlace = !atLimit && cdSec <= 0 && state.gold >= def.buildCost;
+          const buildCost = getBarricadeBuildCost(tier, weeklyBarMods.costMul);
+          const canPlace = !atLimit && cdSec <= 0 && state.gold >= buildCost;
           const thornsLine =
             def.thornsPct > 0
               ? `<span class="barricade-tier-thorns">${t('barricade.thorns', { pct: Math.round(def.thornsPct * 100) })}</span>`
@@ -2973,7 +3087,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
               <span class="classic-buy-name">${t(`barricade.${tier}.short` as TKey)}</span>
               <span class="barricade-tier-hp">${def.maxHp} HP</span>
               ${thornsLine}
-              <span class="classic-buy-meta">${def.buildCost}${g}</span>
+              <span class="classic-buy-meta">${buildCost}${g}</span>
             </button>
           `;
         }).join('');

@@ -1698,12 +1698,21 @@ function getCachedClassicPortalPreviews(
   map: ClassicMapConfig,
   wave: number,
   difficulty: GameState['difficulty'],
-  dailyDate?: string
+  dailyDate?: string,
+  weeklyWeek?: string,
+  weeklyStage?: number
 ): ClassicPortalPreview[] {
-  const key = `${map.id}:${wave}:${difficulty}:${dailyDate ?? ''}`;
+  const key = `${map.id}:${wave}:${difficulty}:${dailyDate ?? ''}:${weeklyWeek ?? ''}:${weeklyStage ?? ''}`;
   if (key !== cachedPortalKey) {
     cachedPortalKey = key;
-    cachedPortalList = getClassicWavePortalPreviews(map, wave, difficulty, dailyDate);
+    cachedPortalList = getClassicWavePortalPreviews(
+      map,
+      wave,
+      difficulty,
+      dailyDate,
+      weeklyWeek,
+      weeklyStage
+    );
   }
   return cachedPortalList;
 }
@@ -2539,7 +2548,9 @@ export function renderCanvas(
       classicMap,
       state.wave,
       state.difficulty,
-      state.dailyDate
+      state.dailyDate,
+      state.weeklyWeek,
+      state.weeklyStage
     );
     const activePathSet = new Set<number>();
     for (let i = 0; i < portalPreviews.length; i++) {

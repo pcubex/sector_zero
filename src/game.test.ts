@@ -291,6 +291,24 @@ import {
   type StorageLike,
 } from './game/storage.ts';
 import {
+  WEEKLY_REWARD_STARS,
+  WEEKLY_SECTOR_ID,
+  WEEKLY_SPLASH_BASE_TOWERS,
+  WEEKLY_STAGE_COUNT,
+  applyWeeklyStageClear,
+  getUtcIsoWeekKey,
+  getWeeklyBarricadeModifiers,
+  getWeeklyOdysseySpec,
+  isTowerAllowedInWeekly,
+  isValidIsoWeekKey,
+} from './game/weekly.ts';
+import {
+  SHARE_CARD_FILENAME,
+  buildShareCardModel,
+  shareOrDownloadResultCard,
+} from './game/shareCard.ts';
+import { getBarricadeBuildCost } from './game/barricades.ts';
+import {
   buildShareUrl,
   buildTelegramShareLink,
   computeTelegramInsets,
@@ -2608,7 +2626,7 @@ test('ads.ts detects platforms, gates debugAds, manages pause/mute lifecycle, re
 test('All 20 Classic TD maps validate orthogonally with zero overlap and expected portal counts', () => {
   assert.equal(CLASSIC_MAPS.length, CLASSIC_SECTOR_COUNT);
   assert.equal(CLASSIC_MAPS.length, 20);
-  const expectedPortals = [1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 4, 4, 1, 2, 2, 3, 3];
+  const expectedPortals = [1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 4, 4, 2, 2, 2, 3, 3];
   const seenIds = new Set<number>();
   for (let i = 0; i < CLASSIC_MAPS.length; i++) {
     const map = CLASSIC_MAPS[i];
@@ -6756,3 +6774,460 @@ test('v1.0.5: Maxed 20 Classic + 15 Maze × 3 difficulties + 32 contracts fits C
   assert.notEqual(getRawTranslation('uk', 'daily.phase.ready'), getRawTranslation('en', 'daily.phase.ready'));
   assert.notEqual(getRawTranslation('uk', 'daily.mod.bounty_surge.short'), getRawTranslation('en', 'daily.mod.bounty_surge.short'));
 });
+
+test('Sprint 17: C16 has 2 entry portals merging cleanly and all C1–C20 pass validateClassicMap', () => {
+  for (const map of CLASSIC_MAPS) {
+    assert.deepEqual(validateClassicMap(map), [], `${map.code} failed validateClassicMap`);
+  }
+  const c16 = getClassicMapConfig(16);
+  const portals = getUniqueClassicPortals(c16);
+  assert.equal(portals.length, 2, 'C16 should have 2 unique entry portals');
+  assert.equal(c16.paths.length, 2);
+  // Both paths share the narrow trench after merging at (8,1)
+  const p0Keys = new Set(c16.paths[0].map((p) => `${p.c},${p.r}`));
+  assert.ok(p0Keys.has('8,1'), 'C16 path 0 should pass through merge tile (8,1)');
+  assert.ok(
+    c16.paths[1].some((p) => p.c === 8 && p.r === 1),
+    'C16 path 1 should merge into main trench at (8,1)'
+  );
+  // Preserves >= 2 low_ground pads and dread burrower boss
+  const lowPads = c16.buildPads.filter(
+    (p) => p.type === 'low_ground' || p.revealedType === 'low_ground'
+  );
+  assert.ok(lowPads.length >= 2, 'C16 should preserve >= 2 low_ground pads');
+  assert.equal(getBossKindForLevel(16, c16.totalWaves, 'classic'), 'boss_dread_burrower');
+});
+
+test('Sprint 17: Weekly Odyssey ISO-week determinism, 3 mutators, +2 Lab stars, and CloudStorage limit', () => {
+  // ISO-8601 week key format & validation
+  assert.equal(getUtcIsoWeekKey(Date.UTC(2026, 11, 31)), '2026-W53');
+  assert.equal(getUtcIsoWeekKey(Date.UTC(2026, 0, 1)), '2026-W01');
+  assert.equal(isValidIsoWeekKey('2026-W53'), true);
+  assert.equal(isValidIsoWeekKey('2026-W01'), true);
+  assert.equal(isValidIsoWeekKey('2025-W53'), false, '2025 has only 52 ISO weeks');
+  assert.equal(isValidIsoWeekKey('2026-W00'), false);
+  assert.equal(isValidIsoWeekKey('bad'), false);
+
+  // Determinism & escalating stage pools
+  const specA = getWeeklyOdysseySpec('2026-W53');
+  const specB = getWeeklyOdysseySpec('2026-W53');
+  assert.deepEqual(specA, specB);
+  assert.equal(specA.stages.length, WEEKLY_STAGE_COUNT);
+  assert.ok(specA.stages[0].mapIndex >= 0 && specA.stages[0].mapIndex <= 6);
+  assert.ok(specA.stages[1].mapIndex >= 7 && specA.stages[1].mapIndex <= 13);
+  assert.ok(specA.stages[2].mapIndex >= 14 && specA.stages[2].mapIndex <= 19);
+
+  // Find weeks hitting each of the 3 rotating mutators
+  const byMutator = new Map<string, string>();
+  for (let w = 1; w <= 12; w++) {
+    const wk = `2026-W${String(w).padStart(2, '0')}`;
+    const sp = getWeeklyOdysseySpec(wk);
+    if (!byMutator.has(sp.mutator.id)) byMutator.set(sp.mutator.id, wk);
+  }
+  const splashWk = byMutator.get('splash_fortress');
+  const twinWk = byMutator.get('twin_bosses');
+  const blitzWk = byMutator.get('blitz_waves');
+  assert.ok(splashWk && twinWk && blitzWk, 'All 3 weekly mutators must rotate within 12 weeks');
+
+  // 1) splash_fortress: restricts towers & boosts barricade limit / discounts cost
+  for (const allowed of WEEKLY_SPLASH_BASE_TOWERS) {
+    assert.equal(isTowerAllowedInWeekly(allowed, splashWk), true);
+  }
+  assert.equal(isTowerAllowedInWeekly('gatling', splashWk), false);
+  assert.equal(isTowerAllowedInWeekly('laser', splashWk), false);
+  const barMods = getWeeklyBarricadeModifiers(splashWk);
+  assert.equal(barMods.limitBonus, 2);
+  assert.ok(barMods.costMul < 1);
+  assert.ok(getBarricadeBuildCost('steel', barMods.costMul) < BARRICADE_DEFS.steel.buildCost);
+
+  // 2) twin_bosses: final wave spawns 2 bosses on every stage
+  const twinSpec = getWeeklyOdysseySpec(twinWk);
+  for (const st of twinSpec.stages) {
+    const bossKinds = getBossWaveKinds(
+      WEEKLY_SECTOR_ID,
+      st.config.totalWaves,
+      'normal',
+      'classic',
+      st.config.doubleBoss,
+      undefined,
+      twinWk,
+      st.stageIndex
+    );
+    assert.equal(bossKinds.length, 2, `twin_bosses stage ${st.stageIndex} should spawn 2 bosses`);
+    assert.notEqual(bossKinds[0], bossKinds[1]);
+  }
+
+  // 3) blitz_waves: higher enemy speed & higher kill gold
+  const blitzSpec = getWeeklyOdysseySpec(blitzWk);
+  const s0 = blitzSpec.stages[0];
+  const normalSpeed = getSectorSpeedScale(s0.mapId, 'normal', 'classic');
+  const blitzSpeed = getSectorSpeedScale(
+    WEEKLY_SECTOR_ID,
+    'normal',
+    'classic',
+    undefined,
+    blitzWk,
+    0
+  );
+  assert.ok(blitzSpeed > normalSpeed * 1.18, `Expected blitz speed (${blitzSpeed}) > ${normalSpeed}`);
+  const normalQueue = buildWaveQueue(2, s0.mapId, 'normal', 'classic');
+  const blitzQueue = buildWaveQueue(2, WEEKLY_SECTOR_ID, 'normal', 'classic', undefined, blitzWk, 0);
+  const normalGold = normalQueue.reduce((acc, e) => acc + e.reward, 0);
+  const blitzGold = blitzQueue.reduce((acc, e) => acc + e.reward, 0);
+  assert.ok(blitzGold > normalGold, `Expected blitz gold (${blitzGold}) > normal (${normalGold})`);
+
+  // One-time +2 Lab bonus stars reward per week (across weeks)
+  const mem = new Map<string, string>();
+  const mockStorage: StorageLike = {
+    getItem: (k) => mem.get(k) ?? null,
+    setItem: (k, v) => {
+      mem.set(k, v);
+    },
+    removeItem: (k) => {
+      mem.delete(k);
+    },
+  };
+  const store = createProgressStore({ storage: mockStorage, cloud: null });
+  const c1 = store.saveWeeklyStageClear('2026-W53', 0);
+  assert.equal(c1.progress.clearedStages, 1);
+  assert.equal(c1.newlyClaimedReward, false);
+  const c2 = store.saveWeeklyStageClear('2026-W53', 1);
+  assert.equal(c2.progress.clearedStages, 2);
+  assert.equal(c2.newlyClaimedReward, false);
+  const c3 = store.saveWeeklyStageClear('2026-W53', 2);
+  assert.equal(c3.progress.clearedStages, 3);
+  assert.equal(c3.newlyClaimedReward, true);
+  assert.equal(c3.rewardStarsDelta, WEEKLY_REWARD_STARS);
+  assert.equal(c3.campaign.weeklyBonusStars, 2);
+  assert.equal(getTotalLabStarBudget(c3.campaign), 2);
+  // Re-clearing stage 3 same week gives 0 extra stars
+  const c3Repeat = store.saveWeeklyStageClear('2026-W53', 2);
+  assert.equal(c3Repeat.newlyClaimedReward, false);
+  assert.equal(c3Repeat.rewardStarsDelta, 0);
+  assert.equal(c3Repeat.campaign.weeklyBonusStars, 2);
+  // Next week awards +2 again cumulatively
+  store.saveWeeklyStageClear('2027-W01', 0);
+  store.saveWeeklyStageClear('2027-W01', 1);
+  const nextWk = store.saveWeeklyStageClear('2027-W01', 2);
+  assert.equal(nextWk.newlyClaimedReward, true);
+  assert.equal(nextWk.campaign.weeklyBonusStars, 4);
+  assert.equal(getTotalLabStarBudget(nextWk.campaign), 4);
+
+  // Pure helper edge case
+  const direct = applyWeeklyStageClear(undefined, '2026-W53', 2);
+  assert.equal(direct.newlyClaimedReward, true);
+  assert.equal(direct.rewardStarsDelta, 2);
+
+  // Legacy save compatibility (without weekly fields)
+  mem.set(CAMPAIGN_KEY, JSON.stringify({ stars: { 1: 3 }, endlessBest: 5 }));
+  const legacy = loadCampaignData(mockStorage);
+  assert.equal(legacy.stars[1], 3);
+  assert.equal(legacy.weeklyProgress, undefined);
+  assert.equal(legacy.weeklyBonusStars, undefined);
+
+  // CloudStorage 4096 B limit: maxed CampaignData + weekly fields
+  const classicAll: Record<number, number> = {};
+  const classicClears: Record<number, 'insane'> = {};
+  for (let id = 1; id <= 20; id++) {
+    classicAll[id] = 3;
+    classicClears[id] = 'insane';
+  }
+  const mazeAll: Record<number, number> = {};
+  const mazeClears: Record<number, 'insane'> = {};
+  for (let id = 1; id <= 15; id++) {
+    mazeAll[id] = 3;
+    mazeClears[id] = 'insane';
+  }
+  const maxedWithWeekly = {
+    stars: mazeAll,
+    starsByDifficulty: { normal: mazeAll, hard: mazeAll, insane: mazeAll },
+    difficultyClears: mazeClears,
+    classicStars: classicAll,
+    classicStarsByDifficulty: { normal: classicAll, hard: classicAll, insane: classicAll },
+    classicHardClears: classicClears,
+    contracts: CONTRACT_IDS.slice(),
+    endlessBest: 99,
+    lab: {
+      starting_gold: 3,
+      pod_veteran: 3,
+      emp_overclock: 3,
+      salvage_ops: 3,
+      outpost_armor: 3,
+      fusion_yield: 3,
+    },
+    labUpdatedAt: 1700000999000,
+    dailyBest: { date: '2026-12-31', wave: 12, stars: 3, pathLen: 60 },
+    weeklyProgress: { weekKey: '2026-W53', clearedStages: 3, rewardClaimed: true },
+    weeklyBonusStars: 12,
+    adBonusStars: 12,
+    updatedAt: 1700000999000,
+  };
+  const maxedBytes = Buffer.byteLength(JSON.stringify(maxedWithWeekly), 'utf8');
+  assert.ok(
+    maxedBytes <= CLOUD_VALUE_LIMIT,
+    `Maxed profile with weekly fields exceeded ${CLOUD_VALUE_LIMIT}: ${maxedBytes} B`
+  );
+
+  // CloudStorage 4096 B limit: 80-tower Weekly SavedMission round-trip
+  const grid = Array.from({ length: ROWS }, () =>
+    Array.from({ length: COLS }, () => CELL_EMPTY as 0 | 1 | 2 | 3 | 4)
+  );
+  const towers = Array.from({ length: 80 }, (_, idx) => ({
+    c: idx % COLS,
+    r: Math.floor(idx / COLS),
+    type: 'mortar' as const,
+    level: 3,
+    isTemp: false,
+    priority: 'first' as const,
+    totalDamage: 12345,
+    kills: 42,
+  }));
+  const encWeekly = serializeMissionForCloud({
+    mode: 'classic',
+    sectorId: WEEKLY_SECTOR_ID,
+    classicSectorId: 16,
+    weeklyWeek: '2026-W53',
+    weeklyStage: 2,
+    phase: 'BUILD_READY',
+    wave: 10,
+    lives: 18,
+    gold: 250,
+    kills: 190,
+    speed: 2,
+    grid,
+    towers,
+    draftQueue: [],
+    draftIndex: 0,
+    synergyTriggers: 15,
+    barricadesBuilt: 3,
+    updatedAt: 1700000999000,
+  });
+  assert.ok(
+    encWeekly.length <= CLOUD_VALUE_LIMIT,
+    `80-tower weekly mission exceeded ${CLOUD_VALUE_LIMIT}: ${encWeekly.length}`
+  );
+  const decoded = deserializeMissionEnvelope(encWeekly).mission;
+  assert.ok(decoded);
+  assert.equal(decoded.weeklyWeek, '2026-W53');
+  assert.equal(decoded.weeklyStage, 2);
+  assert.equal(decoded.sectorId, WEEKLY_SECTOR_ID);
+});
+
+test('Sprint 17: shareCard model formatting (Victory/Endless/Weekly/Daily) and Web Share/download fallback', async () => {
+  const baseLabels = {
+    classic: 'CLASSIC',
+    maze: 'SECTOR',
+    endless: 'ENDLESS',
+    daily: 'DAILY',
+    weekly: 'WEEKLY',
+    victory: 'SECTOR SECURED',
+    defeat: 'BASE BREACHED',
+    endlessEnd: 'ENDLESS BREACH',
+    difficulty: 'INSANE',
+    mvp: 'MVP TURRET',
+    noMvp: 'No MVP data',
+    wave: 'WAVE',
+    kills: 'KILLS',
+    synergies: 'SYNERGIES',
+    damage: 'TOTAL DMG',
+    dmgShort: 'DMG',
+    killsShort: 'kills',
+  };
+
+  const classicVic = buildShareCardModel({
+    mode: 'classic',
+    sectorId: 16,
+    mapCode: 'C16',
+    mapName: 'Trench Gauntlet',
+    difficulty: 'insane',
+    victory: true,
+    stars: 3,
+    wave: 32,
+    totalWaves: 32,
+    kills: 412,
+    synergies: 28,
+    totalDamage: 145600,
+    mvpType: 'thermite_mortar',
+    mvpDamage: 54200,
+    mvpKills: 138,
+    dateUtc: '2026-12-31',
+    labels: baseLabels,
+  });
+  assert.equal(classicVic.modeBadge, 'CLASSIC C16 · INSANE');
+  assert.equal(classicVic.outcome, 'victory');
+  assert.equal(classicVic.stars, 3);
+  assert.equal(classicVic.waveValue, '32/32');
+  assert.equal(classicVic.synergiesValue, '28');
+  assert.equal(classicVic.damageValue, '145.6K');
+  assert.equal(classicVic.footerRight, '2026-12-31');
+
+  const endlessModel = buildShareCardModel({
+    mode: 'maze',
+    sectorId: 0,
+    mapCode: 'EX',
+    mapName: 'Endless Breach',
+    difficulty: 'normal',
+    victory: false,
+    isEndless: true,
+    stars: 0,
+    wave: 28,
+    totalWaves: 28,
+    kills: 510,
+    synergies: 19,
+    totalDamage: 1200000,
+    mvpType: null,
+    dateUtc: '2026-12-31',
+    labels: baseLabels,
+  });
+  assert.equal(endlessModel.modeBadge, 'ENDLESS · WAVE 28');
+  assert.equal(endlessModel.outcome, 'endless');
+  assert.equal(endlessModel.heroMetric, 'WAVE 28');
+  assert.equal(endlessModel.damageValue, '1.2M');
+  assert.equal(endlessModel.mvpName, 'No MVP data');
+
+  const weeklyModel = buildShareCardModel({
+    mode: 'classic',
+    sectorId: WEEKLY_SECTOR_ID,
+    mapCode: 'C18',
+    mapName: 'Chrono Bifurcation',
+    difficulty: 'normal',
+    victory: true,
+    weeklyWeek: '2026-W53',
+    weeklyStage: 2,
+    weeklyMutatorLabel: 'TWIN BOSSES',
+    stars: 2,
+    wave: 14,
+    totalWaves: 14,
+    kills: 230,
+    synergies: 14,
+    totalDamage: 88000,
+    mvpType: 'tesla_coil',
+    mvpDamage: 32000,
+    mvpKills: 70,
+    dateUtc: '2026-12-31',
+    labels: baseLabels,
+  });
+  assert.equal(weeklyModel.modeBadge, 'WEEKLY 2026-W53 · 3/3 · C18');
+  assert.equal(weeklyModel.footerMid, 'TWIN BOSSES');
+
+  const blob = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' });
+
+  // Web Share API path
+  let sharedFiles = 0;
+  const sharedOutcome = await shareOrDownloadResultCard({
+    blob,
+    title: 'Sector Zero',
+    text: 'Result',
+    navigatorLike: {
+      canShare: (d) => Boolean(d.files && d.files.length === 1),
+      share: async (d) => {
+        sharedFiles = d.files?.length ?? 0;
+      },
+    },
+  });
+  assert.equal(sharedOutcome, 'shared');
+  assert.equal(sharedFiles, 1);
+
+  // AbortError returns 'cancelled'
+  const cancelledOutcome = await shareOrDownloadResultCard({
+    blob,
+    title: 'Sector Zero',
+    text: 'Result',
+    navigatorLike: {
+      canShare: () => true,
+      share: async () => {
+        const e = new Error('cancelled');
+        e.name = 'AbortError';
+        throw e;
+      },
+    },
+  });
+  assert.equal(cancelledOutcome, 'cancelled');
+
+  // Fallback download path when navigator.share unavailable (e.g. CrazyGames iframe)
+  let clicked = false;
+  let downloadedName = '';
+  let revoked = false;
+  const dlOutcome = await shareOrDownloadResultCard({
+    blob,
+    title: 'Sector Zero',
+    text: 'Result',
+    navigatorLike: {},
+    documentLike: {
+      createElement: () => ({
+        href: '',
+        download: '',
+        click() {
+          clicked = true;
+          downloadedName = this.download;
+        },
+      }),
+      body: { appendChild: () => undefined },
+    },
+    urlLike: {
+      createObjectURL: () => 'blob:mock',
+      revokeObjectURL: () => {
+        revoked = true;
+      },
+    },
+  });
+  assert.equal(dlOutcome, 'downloaded');
+  assert.equal(clicked, true);
+  assert.equal(downloadedName, SHARE_CARD_FILENAME);
+  assert.equal(typeof revoked, 'boolean');
+});
+
+test('Sprint 17: 6-locale parity for all weekly.* and share.* keys with zero TODO-L10N stubs', () => {
+  const s17Keys = [
+    'classic.16.sub',
+    'weekly.title',
+    'weekly.continue',
+    'weekly.rewardBadge',
+    'weekly.rewardClaimed',
+    'weekly.rewardToast',
+    'weekly.ctaProgress',
+    'weekly.ctaDone',
+    'weekly.nextStage',
+    'weekly.completeBtn',
+    'weekly.phase.ready',
+    'weekly.splashOnlyNote',
+    'weekly.lockedTag',
+    'weekly.mod.splash_fortress.short',
+    'weekly.mod.splash_fortress.desc',
+    'weekly.mod.twin_bosses.short',
+    'weekly.mod.twin_bosses.desc',
+    'weekly.mod.blitz_waves.short',
+    'weekly.mod.blitz_waves.desc',
+    'share.saved',
+    'share.shared',
+    'share.savedToast',
+    'share.sharedToast',
+    'share.card.classic',
+    'share.card.maze',
+    'share.card.endless',
+    'share.card.daily',
+    'share.card.weekly',
+    'share.card.victory',
+    'share.card.defeat',
+    'share.card.endlessEnd',
+    'share.card.noMvp',
+    'share.card.killsShort',
+  ] as const;
+
+  const enCount = getTranslationKeys('en').length;
+  for (const lang of LANGS) {
+    assert.equal(
+      getTranslationKeys(lang).length,
+      enCount,
+      `Locale ${lang} key count mismatch vs EN (${enCount})`
+    );
+    for (const k of s17Keys) {
+      const val = getRawTranslation(lang, k);
+      assert.ok(typeof val === 'string' && val.trim().length > 0, `Locale ${lang} missing/empty ${k}`);
+      assert.ok(!val.includes('TODO-L10N-'), `Locale ${lang} has stub on ${k}`);
+    }
+  }
+  assert.ok(getRawTranslation('en', 'classic.16.sub')?.includes('2 portals'));
+  assert.ok(getRawTranslation('uk', 'classic.16.sub')?.includes('2 портали'));
+});
+

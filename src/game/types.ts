@@ -6,6 +6,7 @@ export const MAX_LIVES = 20;
 export const WALL_REMOVE_COST = 3;
 export const PODS_PER_DRAFT = 5;
 export const DAILY_SECTOR_ID = -1;
+export const WEEKLY_SECTOR_ID = -2;
 export const CAMPAIGN_SECTOR_COUNT = 15;
 export const CLASSIC_SECTOR_COUNT = 20;
 
@@ -102,6 +103,14 @@ export interface DailyBestRecord {
   wave: number;
   stars: number;
   pathLen: number;
+}
+
+export type WeeklyMutatorId = 'splash_fortress' | 'twin_bosses' | 'blitz_waves';
+
+export interface WeeklyProgressRecord {
+  weekKey: string; // 'YYYY-Www'
+  clearedStages: number; // 0..3
+  rewardClaimed: boolean;
 }
 
 export type DirectiveId =
@@ -567,6 +576,8 @@ export interface SavedTower {
 export interface SavedMission {
   sectorId: number;
   dailyDate?: string;
+  weeklyWeek?: string;
+  weeklyStage?: number;
   phase: GamePhase;
   wave: number;
   lives: number;
@@ -613,6 +624,8 @@ export interface CampaignData {
   lab?: LabAllocations;
   labUpdatedAt?: number;
   dailyBest?: DailyBestRecord;
+  weeklyProgress?: WeeklyProgressRecord;
+  weeklyBonusStars?: number;
   contracts?: ContractId[];
   difficultyClears?: Record<number, HardClearTier>;
   classicStars?: Record<number, number>;
@@ -636,6 +649,8 @@ export interface GameState {
   classicSectorId: number;
   classicPreviewTower: BaseElement | null;
   dailyDate?: string;
+  weeklyWeek?: string;
+  weeklyStage?: number;
   phase: GamePhase;
   wave: number;
   lives: number;

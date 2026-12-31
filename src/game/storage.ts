@@ -10,11 +10,19 @@ import {
   getPerkLevel,
   getSpentStars,
   getTotalLabStarBudget,
+  getWeeklyBonusStars,
   respecLab as respecLabData,
   sanitizeLabAllocations,
   upgradeLabPerk as upgradeLabPerkData,
 } from './meta.ts';
 import type { CloudStorageLike } from './telegram.ts';
+import {
+  applyWeeklyStageClear,
+  isValidIsoWeekKey,
+  mergeWeeklyProgress,
+  sanitizeWeeklyProgress,
+  weeklyProgressEqual,
+} from './weekly.ts';
 import {
   ABILITY_LOADOUT_KEY,
   AUTO_WAVE_KEY,
@@ -33,6 +41,7 @@ import {
   SEEN_THREATS_KEY,
   SYNC_META_KEY,
   TUTORIAL_DONE_KEY,
+  WEEKLY_SECTOR_ID,
   type AbilityId,
   type AbilityLoadout,
   type BaseElement,
@@ -56,6 +65,7 @@ import {
   type TargetPriority,
   type ThreatKind,
   type TowerId,
+  type WeeklyProgressRecord,
 } from './types.ts';
 
 export const CLOUD_VALUE_LIMIT = 4096;
@@ -101,6 +111,8 @@ interface CompactMissionV2 {
   ec?: number;
   dl?: number[];
   dd?: string;
+  ww?: string;
+  ws?: 0 | 1 | 2;
   sc?: number;
   df?: 1 | 2;
   ab?: [number, number];
@@ -419,6 +431,10 @@ function sanitizeCampaignObject(parsed: Partial<CampaignData>): CampaignData {
   if (cleanAdBonusStars > 0) {
     result.adBonusStars = cleanAdBonusStars;
   }
+  const cleanWeeklyBonusStars = getWeeklyBonusStars(parsed.weeklyBonusStars);
+  if (cleanWeeklyBonusStars > 0) {
+    result.weeklyBonusStars = cleanWeeklyBonusStars;
+  }
   if (parsed.lab && typeof parsed.lab === 'object') {
     const cleanLab = sanitizeLabAllocations(
       parsed.lab,
@@ -429,6 +445,7 @@ function sanitizeCampaignObject(parsed: Partial<CampaignData>): CampaignData {
         classicStarsByDifficulty: cleanClassicStarsByDiff,
         contracts: cleanContracts,
         adBonusStars: cleanAdBonusStars,
+        weeklyBonusStars: cleanWeeklyBonusStars,
       })
     );
     result.lab = cleanLab;
@@ -439,6 +456,10 @@ function sanitizeCampaignObject(parsed: Partial<CampaignData>): CampaignData {
   const cleanDaily = sanitizeDailyBest(parsed.dailyBest);
   if (cleanDaily) {
     result.dailyBest = cleanDaily;
+  }
+  const cleanWeekly = sanitizeWeeklyProgress(parsed.weeklyProgress);
+  if (cleanWeekly) {
+    result.weeklyProgress = cleanWeekly;
   }
   const cleanDiffClears = sanitizeDifficultyClears(parsed.difficultyClears);
   if (Object.keys(cleanDiffClears).length > 0) {
@@ -902,6 +923,14 @@ export function serializeMissionForCloud(mission: SavedMission): string {
   if (isValidUtcDateString(mission.dailyDate)) {
     compact.dd = mission.dailyDate;
   }
+  if (isValidIsoWeekKey(mission.weeklyWeek)) {
+    compact.ww = mission.weeklyWeek;
+    const st =
+      typeof mission.weeklyStage === 'number' && Number.isFinite(mission.weeklyStage)
+        ? Math.max(0, Math.min(2, Math.floor(mission.weeklyStage)))
+        : 0;
+    compact.ws = st as 0 | 1 | 2;
+  }
   if (
     typeof mission.soldTowersCount === 'number' &&
     Number.isFinite(mission.soldTowersCount) &&
@@ -1132,6 +1161,14 @@ export function deserializeMissionEnvelope(
       if (isValidUtcDateString(parsed.dd)) {
         mission.dailyDate = parsed.dd;
       }
+      if (isValidIsoWeekKey(parsed.ww)) {
+        mission.weeklyWeek = parsed.ww;
+        const ws =
+          typeof parsed.ws === 'number' && Number.isFinite(parsed.ws)
+            ? Math.max(0, Math.min(2, Math.floor(parsed.ws)))
+            : 0;
+        mission.weeklyStage = ws;
+      }
       if (typeof parsed.sc === 'number' && Number.isFinite(parsed.sc) && parsed.sc >= 0) {
         mission.soldTowersCount = Math.round(parsed.sc);
       }
@@ -1182,7 +1219,9 @@ export function deserializeMissionEnvelope(
       if (parsed.m === 1) {
         mission.mode = 'classic';
         mission.classicSectorId = mission.sectorId;
-        if (mission.dailyDate) {
+        if (mission.weeklyWeek) {
+          mission.sectorId = WEEKLY_SECTOR_ID;
+        } else if (mission.dailyDate) {
           mission.sectorId = DAILY_SECTOR_ID;
         }
       }
@@ -1308,6 +1347,8 @@ export function mergeCampaignData(
       getSpentStars(local.lab) > 0 ||
       (local.labUpdatedAt ?? 0) > 0 ||
       local.dailyBest !== undefined ||
+      local.weeklyProgress !== undefined ||
+      getWeeklyBonusStars(local.weeklyBonusStars) > 0 ||
       sanitizeContracts(local.contracts).length > 0 ||
       Object.keys(sanitizeDifficultyClears(local.difficultyClears)).length > 0 ||
       Object.keys(sanitizeClassicStars(local.classicStars)).length > 0 ||
@@ -1332,6 +1373,8 @@ export function mergeCampaignData(
         (local.endlessBest || 1) > 1 ||
         getSpentStars(local.lab) > 0 ||
         local.dailyBest !== undefined ||
+        local.weeklyProgress !== undefined ||
+        getWeeklyBonusStars(local.weeklyBonusStars) > 0 ||
         sanitizeContracts(local.contracts).length > 0 ||
         Object.keys(sanitizeDifficultyClears(local.difficultyClears)).length > 0 ||
         Object.keys(sanitizeClassicStars(local.classicStars)).length > 0 ||
@@ -1344,6 +1387,8 @@ export function mergeCampaignData(
         (cloud.endlessBest || 1) > 1 ||
         getSpentStars(cloud.lab) > 0 ||
         cloud.dailyBest !== undefined ||
+        cloud.weeklyProgress !== undefined ||
+        getWeeklyBonusStars(cloud.weeklyBonusStars) > 0 ||
         sanitizeContracts(cloud.contracts).length > 0 ||
         Object.keys(sanitizeDifficultyClears(cloud.difficultyClears)).length > 0 ||
         Object.keys(sanitizeClassicStars(cloud.classicStars)).length > 0 ||
@@ -1362,6 +1407,8 @@ export function mergeCampaignData(
     }
     if (localHasNewer && !cloudHasNewer) {
       const cleanDaily = sanitizeDailyBest(local.dailyBest);
+      const cleanWeekly = sanitizeWeeklyProgress(local.weeklyProgress);
+      const cleanWeeklyBonusStars = getWeeklyBonusStars(local.weeklyBonusStars);
       const cleanContracts = sanitizeContracts(local.contracts);
       const cleanDiffClears = sanitizeDifficultyClears(local.difficultyClears);
       const cleanStarsByDiff = sanitizeDifficultyStarsMap(
@@ -1394,6 +1441,7 @@ export function mergeCampaignData(
             ? { classicHardClears: cleanClassicHardClears }
             : {}),
           ...(cleanAdBonusStars > 0 ? { adBonusStars: cleanAdBonusStars } : {}),
+          ...(cleanWeeklyBonusStars > 0 ? { weeklyBonusStars: cleanWeeklyBonusStars } : {}),
           ...(local.lab
             ? {
                 lab: sanitizeLabAllocations(
@@ -1405,12 +1453,14 @@ export function mergeCampaignData(
                     classicStarsByDifficulty: cleanClassicStarsByDiff,
                     contracts: cleanContracts,
                     adBonusStars: cleanAdBonusStars,
+                    weeklyBonusStars: cleanWeeklyBonusStars,
                   })
                 ),
               }
             : {}),
           ...(local.labUpdatedAt ? { labUpdatedAt: local.labUpdatedAt } : {}),
           ...(cleanDaily ? { dailyBest: cleanDaily } : {}),
+          ...(cleanWeekly ? { weeklyProgress: cleanWeekly } : {}),
           ...(cleanContracts.length > 0 ? { contracts: cleanContracts } : {}),
           ...(Object.keys(cleanDiffClears).length > 0 ? { difficultyClears: cleanDiffClears } : {}),
         },
@@ -1420,6 +1470,8 @@ export function mergeCampaignData(
     }
     if (cloudHasNewer && !localHasNewer) {
       const cleanDaily = sanitizeDailyBest(cloud.dailyBest);
+      const cleanWeekly = sanitizeWeeklyProgress(cloud.weeklyProgress);
+      const cleanWeeklyBonusStars = getWeeklyBonusStars(cloud.weeklyBonusStars);
       const cleanContracts = sanitizeContracts(cloud.contracts);
       const cleanDiffClears = sanitizeDifficultyClears(cloud.difficultyClears);
       const cleanStarsByDiff = sanitizeDifficultyStarsMap(
@@ -1452,6 +1504,7 @@ export function mergeCampaignData(
             ? { classicHardClears: cleanClassicHardClears }
             : {}),
           ...(cleanAdBonusStars > 0 ? { adBonusStars: cleanAdBonusStars } : {}),
+          ...(cleanWeeklyBonusStars > 0 ? { weeklyBonusStars: cleanWeeklyBonusStars } : {}),
           ...(cloud.lab
             ? {
                 lab: sanitizeLabAllocations(
@@ -1463,12 +1516,14 @@ export function mergeCampaignData(
                     classicStarsByDifficulty: cleanClassicStarsByDiff,
                     contracts: cleanContracts,
                     adBonusStars: cleanAdBonusStars,
+                    weeklyBonusStars: cleanWeeklyBonusStars,
                   })
                 ),
               }
             : {}),
           ...(cloud.labUpdatedAt ? { labUpdatedAt: cloud.labUpdatedAt } : {}),
           ...(cleanDaily ? { dailyBest: cleanDaily } : {}),
+          ...(cleanWeekly ? { weeklyProgress: cleanWeekly } : {}),
           ...(cleanContracts.length > 0 ? { contracts: cleanContracts } : {}),
           ...(Object.keys(cleanDiffClears).length > 0 ? { difficultyClears: cleanDiffClears } : {}),
         },
@@ -1528,6 +1583,9 @@ export function mergeCampaignData(
   const localAdBonus = getAdBonusStars(local.adBonusStars);
   const cloudAdBonus = getAdBonusStars(cloud.adBonusStars);
   const mergedAdBonus = Math.max(localAdBonus, cloudAdBonus);
+  const localWeeklyBonus = getWeeklyBonusStars(local.weeklyBonusStars);
+  const cloudWeeklyBonus = getWeeklyBonusStars(cloud.weeklyBonusStars);
+  const mergedWeeklyBonus = Math.max(localWeeklyBonus, cloudWeeklyBonus);
   const earnedTotal = getTotalLabStarBudget({
     stars: mergedStars,
     classicStars: mergedClassicStars,
@@ -1535,6 +1593,7 @@ export function mergeCampaignData(
     classicStarsByDifficulty: mergedClassicStarsByDiff,
     contracts: mergedContracts,
     adBonusStars: mergedAdBonus,
+    weeklyBonusStars: mergedWeeklyBonus,
   });
 
   const localLabTs = local.labUpdatedAt ?? 0;
@@ -1566,6 +1625,10 @@ export function mergeCampaignData(
     mergedDaily = cloudDaily;
   }
 
+  const localWeekly = sanitizeWeeklyProgress(local.weeklyProgress);
+  const cloudWeekly = sanitizeWeeklyProgress(cloud.weeklyProgress);
+  const mergedWeekly = mergeWeeklyProgress(localWeekly, cloudWeekly);
+
   const mergedDiffClears = mergeDifficultyClears(local.difficultyClears, cloud.difficultyClears);
   const hasDiffClears = Object.keys(mergedDiffClears).length > 0;
   const mergedClassicHardClears = mergeClassicHardClears(
@@ -1594,12 +1657,18 @@ export function mergeCampaignData(
   if (mergedAdBonus > 0) {
     merged.adBonusStars = mergedAdBonus;
   }
+  if (mergedWeeklyBonus > 0) {
+    merged.weeklyBonusStars = mergedWeeklyBonus;
+  }
   if (hasAnyLab) {
     merged.lab = mergedLab;
     if (chosenLabTs > 0) merged.labUpdatedAt = chosenLabTs;
   }
   if (mergedDaily) {
     merged.dailyBest = mergedDaily;
+  }
+  if (mergedWeekly) {
+    merged.weeklyProgress = mergedWeekly;
   }
   if (mergedContracts.length > 0) {
     merged.contracts = mergedContracts;
@@ -1615,8 +1684,10 @@ export function mergeCampaignData(
     !difficultyStarsEqual(mergedClassicStarsByDiff, localClassicStarsByDiff, CLASSIC_SECTOR_COUNT) ||
     mergedBest !== (local.endlessBest || 1) ||
     mergedAdBonus !== localAdBonus ||
+    mergedWeeklyBonus !== localWeeklyBonus ||
     (hasAnyLab && (!labEqual(mergedLab, local.lab) || (chosenLabTs > 0 && chosenLabTs !== localLabTs))) ||
     !dailyBestEqual(mergedDaily, localDaily) ||
+    !weeklyProgressEqual(mergedWeekly, localWeekly) ||
     !contractsEqual(mergedContracts, local.contracts) ||
     !difficultyClearsEqual(mergedDiffClears, local.difficultyClears) ||
     !classicHardClearsEqual(mergedClassicHardClears, local.classicHardClears) ||
@@ -1627,8 +1698,10 @@ export function mergeCampaignData(
         hasClassicStarsByDiff ||
         mergedBest > 1 ||
         mergedAdBonus > 0 ||
+        mergedWeeklyBonus > 0 ||
         getSpentStars(mergedLab) > 0 ||
         mergedDaily !== undefined ||
+        mergedWeekly !== undefined ||
         mergedContracts.length > 0 ||
         hasDiffClears ||
         hasClassicHardClears));
@@ -1639,8 +1712,10 @@ export function mergeCampaignData(
     !difficultyStarsEqual(mergedClassicStarsByDiff, cloudClassicStarsByDiff, CLASSIC_SECTOR_COUNT) ||
     mergedBest !== (cloud.endlessBest || 1) ||
     mergedAdBonus !== cloudAdBonus ||
+    mergedWeeklyBonus !== cloudWeeklyBonus ||
     (hasAnyLab && (!labEqual(mergedLab, cloud.lab) || (chosenLabTs > 0 && chosenLabTs !== cloudLabTs))) ||
     !dailyBestEqual(mergedDaily, cloudDaily) ||
+    !weeklyProgressEqual(mergedWeekly, cloudWeekly) ||
     !contractsEqual(mergedContracts, cloud.contracts) ||
     !difficultyClearsEqual(mergedDiffClears, cloud.difficultyClears) ||
     !classicHardClearsEqual(mergedClassicHardClears, cloud.classicHardClears) ||
@@ -1651,8 +1726,10 @@ export function mergeCampaignData(
         hasClassicStarsByDiff ||
         mergedBest > 1 ||
         mergedAdBonus > 0 ||
+        mergedWeeklyBonus > 0 ||
         getSpentStars(mergedLab) > 0 ||
         mergedDaily !== undefined ||
+        mergedWeekly !== undefined ||
         mergedContracts.length > 0 ||
         hasDiffClears ||
         hasClassicHardClears));
@@ -1887,6 +1964,15 @@ export interface ProgressStore {
   saveClassicHardClear(mapId: number, difficulty: DifficultyId): void;
   saveEndlessBest(wave: number): void;
   saveDailyBest(record: DailyBestRecord): boolean;
+  saveWeeklyStageClear(
+    weekKey: string,
+    stageIndex: number
+  ): {
+    progress: WeeklyProgressRecord;
+    newlyClaimedReward: boolean;
+    rewardStarsDelta: number;
+    campaign: CampaignData;
+  };
   unlockContracts(ids: readonly ContractId[]): ContractId[];
   addAdBonusStars(amount: number): CampaignData;
   upgradeLabPerk(perkId: LabPerkId): CampaignData | null;
@@ -2122,6 +2208,41 @@ export function createProgressStore(options: ProgressStoreOptions = {}): Progres
       campaignEpoch += 1;
       enqueueCampaign(JSON.stringify(data));
       return true;
+    },
+
+    saveWeeklyStageClear(
+      weekKey: string,
+      stageIndex: number
+    ): {
+      progress: WeeklyProgressRecord;
+      newlyClaimedReward: boolean;
+      rewardStarsDelta: number;
+      campaign: CampaignData;
+    } {
+      const data = loadCampaignData(storage);
+      const res = applyWeeklyStageClear(data.weeklyProgress, weekKey, stageIndex);
+      const prev = data.weeklyProgress;
+      const changedProgress = !weeklyProgressEqual(prev, res.next);
+      if (changedProgress || res.rewardStarsDelta > 0) {
+        data.weeklyProgress = res.next;
+        if (res.rewardStarsDelta > 0) {
+          data.weeklyBonusStars = getWeeklyBonusStars(
+            (data.weeklyBonusStars ?? 0) + res.rewardStarsDelta
+          );
+        }
+        data.updatedAt = now();
+        delete data.resetAt;
+        writeLocalCampaign(data);
+        clearMetaResetIfNeeded();
+        campaignEpoch += 1;
+        enqueueCampaign(JSON.stringify(data));
+      }
+      return {
+        progress: res.next,
+        newlyClaimedReward: res.newlyClaimedReward,
+        rewardStarsDelta: res.rewardStarsDelta,
+        campaign: data,
+      };
     },
 
     unlockContracts(ids: readonly ContractId[]): ContractId[] {

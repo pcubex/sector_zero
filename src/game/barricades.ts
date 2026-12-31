@@ -83,13 +83,32 @@ export const ENEMY_BARRICADE_DPS: Readonly<Record<EnemyKind, number>> = {
   boss_chrono_weaver: 130,
 };
 
+export interface BarricadeCostOptions {
+  maxBonus?: number;
+  costMul?: number;
+}
+
 export function isBarricadeTier(val: unknown): val is BarricadeTier {
   return val === 'steel' || val === 'titanium' || val === 'energy';
 }
 
-export function getMaxBarricadesForClassicMap(mapId: number): number {
+export function getBarricadeBuildCost(tier: BarricadeTier, costMul = 1): number {
+  const safeMul = Number.isFinite(costMul) && costMul > 0 ? costMul : 1;
+  return Math.max(1, Math.round(BARRICADE_DEFS[tier].buildCost * safeMul));
+}
+
+export function getBarricadeUpgradeCost(tier: BarricadeTier, costMul = 1): number | null {
+  const base = BARRICADE_DEFS[tier].upgradeCost;
+  if (base === null) return null;
+  const safeMul = Number.isFinite(costMul) && costMul > 0 ? costMul : 1;
+  return Math.max(1, Math.round(base * safeMul));
+}
+
+export function getMaxBarricadesForClassicMap(mapId: number, maxBonus = 0): number {
   const rank = getClassicMapOrderIndex(mapId) + 1;
-  return rank <= 7 ? BARRICADE_MAX_EARLY : BARRICADE_MAX_LATE;
+  const base = rank <= 7 ? BARRICADE_MAX_EARLY : BARRICADE_MAX_LATE;
+  const bonus = Number.isFinite(maxBonus) && maxBonus > 0 ? Math.floor(maxBonus) : 0;
+  return base + bonus;
 }
 
 export function isClassicRoadTile(map: ClassicMapConfig, c: number, r: number): boolean {
@@ -144,7 +163,8 @@ export function placeBarricade(
   r: number,
   tier: BarricadeTier,
   gold: number,
-  cooldown: number
+  cooldown: number,
+  opts?: BarricadeCostOptions
 ): {
   barricade: ClassicBarricade;
   nextGold: number;
@@ -154,12 +174,13 @@ export function placeBarricade(
   if (!isBarricadeTier(tier)) return null;
   if (!isClassicRoadTile(map, c, r)) return null;
   if (getBarricadeAt(barricades, c, r)) return null;
-  const maxActive = getMaxBarricadesForClassicMap(map.id);
+  const maxActive = getMaxBarricadesForClassicMap(map.id, opts?.maxBonus ?? 0);
   const activeCount = barricades.filter((b) => b.hp > 0).length;
   if (activeCount >= maxActive) return null;
   if (cooldown > 0) return null;
   const def = BARRICADE_DEFS[tier];
-  if (gold < def.buildCost) return null;
+  const buildCost = getBarricadeBuildCost(tier, opts?.costMul ?? 1);
+  if (gold < buildCost) return null;
 
   const barricade: ClassicBarricade = {
     c,
@@ -172,42 +193,45 @@ export function placeBarricade(
   barricades.push(barricade);
   return {
     barricade,
-    nextGold: gold - def.buildCost,
-    cost: def.buildCost,
+    nextGold: gold - buildCost,
+    cost: buildCost,
     nextCooldown: BARRICADE_PLACE_COOLDOWN_SEC,
   };
 }
 
 export function upgradeBarricade(
   barricade: ClassicBarricade,
-  gold: number
+  gold: number,
+  costMul = 1
 ): { nextTier: BarricadeTier; nextGold: number; cost: number } | null {
   const curDef = BARRICADE_DEFS[barricade.tier];
-  if (!curDef || !curDef.upgradeTo || curDef.upgradeCost === null) return null;
-  if (gold < curDef.upgradeCost) return null;
+  const upgradeCost = getBarricadeUpgradeCost(barricade.tier, costMul);
+  if (!curDef || !curDef.upgradeTo || upgradeCost === null) return null;
+  if (gold < upgradeCost) return null;
   const nextDef = BARRICADE_DEFS[curDef.upgradeTo];
   barricade.tier = nextDef.tier;
   barricade.maxHp = nextDef.maxHp;
   barricade.hp = nextDef.maxHp;
   return {
     nextTier: nextDef.tier,
-    nextGold: gold - curDef.upgradeCost,
-    cost: curDef.upgradeCost,
+    nextGold: gold - upgradeCost,
+    cost: upgradeCost,
   };
 }
 
-export function getBarricadeRepairCost(barricade: ClassicBarricade): number {
+export function getBarricadeRepairCost(barricade: ClassicBarricade, costMul = 1): number {
   if (barricade.hp >= barricade.maxHp) return 0;
-  const def = BARRICADE_DEFS[barricade.tier];
+  const buildCost = getBarricadeBuildCost(barricade.tier, costMul);
   const missingRatio = Math.max(0, 1 - Math.max(0, barricade.hp) / Math.max(1, barricade.maxHp));
-  return Math.max(5, Math.ceil(missingRatio * def.buildCost * 0.45));
+  return Math.max(5, Math.ceil(missingRatio * buildCost * 0.45));
 }
 
 export function repairBarricade(
   barricade: ClassicBarricade,
-  gold: number
+  gold: number,
+  costMul = 1
 ): { nextGold: number; cost: number; healed: number } | null {
-  const cost = getBarricadeRepairCost(barricade);
+  const cost = getBarricadeRepairCost(barricade, costMul);
   if (cost <= 0 || gold < cost) return null;
   const healed = Math.max(0, barricade.maxHp - barricade.hp);
   barricade.hp = barricade.maxHp;
@@ -220,26 +244,28 @@ export function repairBarricade(
 
 export function getBarricadeSalvageValue(
   barricade: ClassicBarricade,
-  fullRefund = false
+  fullRefund = false,
+  costMul = 1
 ): number {
-  const def = BARRICADE_DEFS[barricade.tier];
-  if (fullRefund) return def.buildCost;
+  const buildCost = getBarricadeBuildCost(barricade.tier, costMul);
+  if (fullRefund) return buildCost;
   const hpRatio = Math.max(0.2, Math.min(1, barricade.hp / Math.max(1, barricade.maxHp)));
-  return Math.max(5, Math.floor(def.buildCost * 0.5 * hpRatio));
+  return Math.max(5, Math.floor(buildCost * 0.5 * hpRatio));
 }
 
 export function removeBarricade(
   barricades: ClassicBarricade[],
   c: number,
   r: number,
-  fullRefund = false
+  fullRefund = false,
+  costMul = 1
 ): { removed: ClassicBarricade; refund: number } | null {
   const idx = barricades.findIndex((b) => b.c === c && b.r === r);
   if (idx < 0) return null;
   const [removed] = barricades.splice(idx, 1);
   return {
     removed,
-    refund: getBarricadeSalvageValue(removed, fullRefund),
+    refund: getBarricadeSalvageValue(removed, fullRefund, costMul),
   };
 }
 

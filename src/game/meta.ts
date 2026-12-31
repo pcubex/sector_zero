@@ -138,10 +138,16 @@ export function getContractBonusStars(contracts?: readonly ContractId[]): number
 }
 
 export const MAX_AD_BONUS_STARS = 99;
+export const MAX_WEEKLY_BONUS_STARS = 99;
 
 export function getAdBonusStars(raw: unknown): number {
   if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return 0;
   return Math.min(MAX_AD_BONUS_STARS, Math.floor(raw));
+}
+
+export function getWeeklyBonusStars(raw: unknown): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) return 0;
+  return Math.min(MAX_WEEKLY_BONUS_STARS, Math.floor(raw));
 }
 
 export function getMazeStarsForDifficulty(
@@ -265,12 +271,14 @@ export function getTotalLabStarBudget(
     | 'classicStarsByDifficulty'
     | 'contracts'
     | 'adBonusStars'
+    | 'weeklyBonusStars'
   >
 ): number {
   return (
     getLabPointsFromDifficultyStars(campaign) +
     getContractBonusStars(campaign.contracts) +
-    getAdBonusStars(campaign.adBonusStars)
+    getAdBonusStars(campaign.adBonusStars) +
+    getWeeklyBonusStars(campaign.weeklyBonusStars)
   );
 }
 
@@ -370,6 +378,10 @@ export function upgradeLabPerk(
     labUpdatedAt: nowMs,
     updatedAt: nowMs,
     ...(campaign.dailyBest ? { dailyBest: { ...campaign.dailyBest } } : {}),
+    ...(campaign.weeklyProgress ? { weeklyProgress: { ...campaign.weeklyProgress } } : {}),
+    ...(getWeeklyBonusStars(campaign.weeklyBonusStars) > 0
+      ? { weeklyBonusStars: getWeeklyBonusStars(campaign.weeklyBonusStars) }
+      : {}),
     ...(campaign.contracts && campaign.contracts.length > 0
       ? { contracts: campaign.contracts.slice() }
       : {}),
@@ -401,6 +413,10 @@ export function respecLab(campaign: CampaignData, nowMs = Date.now()): CampaignD
     labUpdatedAt: nowMs,
     updatedAt: nowMs,
     ...(campaign.dailyBest ? { dailyBest: { ...campaign.dailyBest } } : {}),
+    ...(campaign.weeklyProgress ? { weeklyProgress: { ...campaign.weeklyProgress } } : {}),
+    ...(getWeeklyBonusStars(campaign.weeklyBonusStars) > 0
+      ? { weeklyBonusStars: getWeeklyBonusStars(campaign.weeklyBonusStars) }
+      : {}),
     ...(campaign.contracts && campaign.contracts.length > 0
       ? { contracts: campaign.contracts.slice() }
       : {}),

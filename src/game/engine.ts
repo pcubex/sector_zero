@@ -154,7 +154,17 @@ import {
   stepPhaseStalker,
 } from './enemies.ts';
 import { SECTORS, createGridForSector } from './levels.ts';
-import { initLang, onLangChange, t as tr, toggleLang, towerShort, type TKey } from './i18n.ts';
+import {
+  classicMapName,
+  initLang,
+  onLangChange,
+  sectorName,
+  t as tr,
+  toggleLang,
+  towerName,
+  towerShort,
+  type TKey,
+} from './i18n.ts';
 import {
   computeLabBonuses,
   getAvailableStars,
@@ -200,6 +210,21 @@ import {
 } from './storage.ts';
 import { buildShareUrl, createTelegramBridge, formatShareResultText } from './telegram.ts';
 import {
+  getUtcIsoWeekKey,
+  getWeeklyBarricadeModifiers,
+  getWeeklyStageSpec,
+  isTowerAllowedInWeekly,
+  isValidIsoWeekKey,
+} from './weekly.ts';
+import {
+  SHARE_CARD_FILENAME,
+  buildShareCardModel,
+  canvasToPngBlob,
+  loadTowerSpriteForCard,
+  renderShareCardToCanvas,
+  shareOrDownloadResultCard,
+} from './shareCard.ts';
+import {
   CELL_EMPTY,
   CELL_OBSTACLE,
   CELL_TEMP,
@@ -217,6 +242,7 @@ import {
   PODS_PER_DRAFT,
   ROWS,
   SPAWN,
+  WEEKLY_SECTOR_ID,
   type AbilityId,
   type AbilityLoadout,
   type BarricadeTier,
@@ -284,6 +310,8 @@ declare global {
         sectorId: number;
         classicSectorId: number;
         dailyDate?: string;
+        weeklyWeek?: string;
+        weeklyStage?: number;
         difficulty: DifficultyId;
         abilities: AbilityLoadout;
         abilityCooldowns: Record<AbilityId, number>;
@@ -474,6 +502,8 @@ export function bootGame(): void {
     classicSectorId: 1,
     classicPreviewTower: null,
     dailyDate: undefined,
+    weeklyWeek: undefined,
+    weeklyStage: undefined,
     difficulty: selectedDifficulty,
     abilities: [...selectedAbilities],
     abilityCooldowns: createZeroAbilityCooldowns(),
@@ -535,7 +565,10 @@ export function bootGame(): void {
   let tutorialSawStep3 = false;
   let seenThreats: Set<ThreatKind> = loadSeenThreats();
   let lastThreatKey = '';
-  const contractToastQueue: ContractId[] = [];
+  type ToastItem =
+    | { kind: 'contract'; id: ContractId }
+    | { kind: 'notice'; icon: string; accent: string; text: string };
+  const contractToastQueue: ToastItem[] = [];
   let contractToastTimer: ReturnType<typeof setTimeout> | null = null;
 
   function refreshThreatBanner(force = false): void {
@@ -548,10 +581,18 @@ export function bootGame(): void {
       return;
     }
     const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
-    const key = `${state.mode}:${effectiveId}:${state.wave}:${state.difficulty}:${state.dailyDate ?? ''}:${seenThreats.size}`;
+    const key = `${state.mode}:${effectiveId}:${state.wave}:${state.difficulty}:${state.dailyDate ?? ''}:${state.weeklyWeek ?? ''}:${state.weeklyStage ?? ''}:${seenThreats.size}`;
     if (!force && key === lastThreatKey) return;
     lastThreatKey = key;
-    const q = buildWaveQueue(state.wave, effectiveId, state.difficulty, state.mode, state.dailyDate);
+    const q = buildWaveQueue(
+      state.wave,
+      effectiveId,
+      state.difficulty,
+      state.mode,
+      state.dailyDate,
+      state.weeklyWeek,
+      state.weeklyStage
+    );
     state.activeThreatBanner = pickFirstUnseenThreat(q, seenThreats);
   }
 
@@ -584,7 +625,7 @@ export function bootGame(): void {
 
   function getActiveSectorConfig() {
     const id = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
-    return getMissionSectorConfig(id, state.mode, state.dailyDate);
+    return getMissionSectorConfig(id, state.mode, state.dailyDate, state.weeklyWeek, state.weeklyStage);
   }
 
   function getActiveExitPoints(): GridPoint[] {
@@ -645,16 +686,22 @@ export function bootGame(): void {
 
   function pumpContractToast(): void {
     if (contractToastTimer !== null || contractToastQueue.length === 0) return;
-    const id = contractToastQueue.shift()!;
-    const def = CONTRACT_DEFS[id];
-    dom.contractToastIcon.textContent = def.icon;
-    dom.contractToastIcon.style.color = def.accent;
-    dom.contractToastText.textContent = tr('contracts.toast', {
-      name: tr(`contracts.${id}.name` as TKey),
-    });
+    const item = contractToastQueue.shift()!;
+    if (item.kind === 'contract') {
+      const def = CONTRACT_DEFS[item.id];
+      dom.contractToastIcon.textContent = def.icon;
+      dom.contractToastIcon.style.color = def.accent;
+      dom.contractToastText.textContent = tr('contracts.toast', {
+        name: tr(`contracts.${item.id}.name` as TKey),
+      });
+      haptic('success');
+    } else {
+      dom.contractToastIcon.textContent = item.icon;
+      dom.contractToastIcon.style.color = item.accent;
+      dom.contractToastText.textContent = item.text;
+    }
     dom.contractToast.setAttribute('aria-hidden', 'false');
     dom.contractToast.classList.add('visible');
-    haptic('success');
     contractToastTimer = setTimeout(() => {
       dom.contractToast.classList.remove('visible');
       dom.contractToast.setAttribute('aria-hidden', 'true');
@@ -663,6 +710,11 @@ export function bootGame(): void {
         setTimeout(pumpContractToast, 180);
       }
     }, 2800);
+  }
+
+  function enqueueNoticeToast(icon: string, accent: string, text: string): void {
+    contractToastQueue.push({ kind: 'notice', icon, accent, text });
+    pumpContractToast();
   }
 
   function refreshMenu(): void {
@@ -676,16 +728,25 @@ export function bootGame(): void {
     );
   }
 
+  function isWeeklyMission(): boolean {
+    return Boolean(state.weeklyWeek) || state.sectorId === WEEKLY_SECTOR_ID;
+  }
+
   function isDailyMission(): boolean {
-    return Boolean(state.dailyDate) || state.sectorId === DAILY_SECTOR_ID;
+    return !isWeeklyMission() && (Boolean(state.dailyDate) || state.sectorId === DAILY_SECTOR_ID);
   }
 
   function checkContracts(event: 'wave_clear' | 'victory' | 'gameover', starsEarned = 0): void {
     const campaign = progress.loadCampaign();
     const pathLen = Math.max(0, state.currentPath.length - 1);
+    const isWeekly = isWeeklyMission();
     const isDaily = isDailyMission();
     const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
-    const contractSectorId = isDaily ? DAILY_SECTOR_ID : effectiveId;
+    const contractSectorId = isWeekly
+      ? WEEKLY_SECTOR_ID
+      : isDaily
+        ? DAILY_SECTOR_ID
+        : effectiveId;
     const sec = getActiveSectorConfig();
     const isDualBossVictory =
       event === 'victory' &&
@@ -695,7 +756,9 @@ export function bootGame(): void {
         state.difficulty,
         state.mode,
         sec.id !== 0 && sec.doubleBoss,
-        state.dailyDate
+        state.dailyDate,
+        state.weeklyWeek,
+        state.weeklyStage
       ).length >= 2;
     const hasHighAndLow =
       state.mode === 'classic' &&
@@ -736,7 +799,7 @@ export function bootGame(): void {
       if (!viewingContracts) {
         unseenContractsCount += added.length;
       }
-      contractToastQueue.push(...added);
+      contractToastQueue.push(...added.map((id) => ({ kind: 'contract' as const, id })));
       pumpContractToast();
       const fresh = progress.loadCampaign();
       const saved = progress.loadMission();
@@ -756,51 +819,142 @@ export function bootGame(): void {
     }
   }
 
+  function flashShareBtn(btn: HTMLButtonElement, labelKey: TKey, copiedStyle: boolean): void {
+    btn.textContent = tr(labelKey);
+    if (copiedStyle) btn.classList.add('copied');
+    setTimeout(() => {
+      btn.textContent = tr('btn.share');
+      btn.classList.remove('copied');
+    }, 2000);
+  }
+
   function handleShareResult(victory: boolean): void {
     const sec = getActiveSectorConfig();
     const mvp = getMvpTower(state.towers);
     const stars = victory ? calculateStars(state.lives, state.maxLives) : 0;
     const pathLen = Math.max(0, state.currentPath.length - 1);
     const totalWaves = getEffectiveTotalWaves(sec, state.difficulty);
+    const isWeekly = isWeeklyMission();
     const isDaily = isDailyMission();
+    const isEndless = state.mode !== 'classic' && sec.id === 0;
+    const displayWave = victory && (state.mode === 'classic' || !isEndless) ? totalWaves : state.wave;
+    const mapId = state.mode === 'classic' ? state.classicSectorId : sec.id;
+    const mapCfg = state.mode === 'classic' ? getClassicMapConfig(mapId) : sec;
+    const mapCode = isEndless ? 'EX' : mapCfg.code;
+    const mapName = isEndless
+      ? tr('endless.title')
+      : state.mode === 'classic'
+        ? classicMapName(mapId)
+        : sectorName(sec.id);
+    const weeklyMutatorLabel = isWeekly
+      ? tr(`weekly.mod.${getWeeklyStageSpec(state.weeklyWeek, state.weeklyStage ?? 0).mutator.id}.short` as TKey)
+      : undefined;
+
     const text = formatShareResultText({
       mode: state.mode,
-      sectorId: isDaily
-        ? DAILY_SECTOR_ID
-        : state.mode === 'classic'
-          ? state.classicSectorId
-          : state.sectorId,
+      sectorId: isWeekly
+        ? WEEKLY_SECTOR_ID
+        : isDaily
+          ? DAILY_SECTOR_ID
+          : state.mode === 'classic'
+            ? state.classicSectorId
+            : state.sectorId,
       dailyDate: state.dailyDate,
       victory,
       stars,
-      wave: victory && (state.mode === 'classic' || sec.id !== 0) ? totalWaves : state.wave,
+      wave: displayWave,
       totalWaves,
       pathLen,
       mvpType: mvp?.type ?? null,
     });
     const urlMode = isDaily
       ? 'daily'
-      : state.mode !== 'classic' && state.sectorId === 0
+      : isEndless
         ? 'endless'
         : 'campaign';
     const shareUrl = buildShareUrl(window.location.href, urlMode);
     const btn = victory ? dom.btnVictoryShare : dom.btnGameOverShare;
     haptic('light');
-    void telegram.shareResult(text, shareUrl).then((outcome) => {
-      if (outcome === 'clipboard') {
-        btn.textContent = tr('share.copied');
-        btn.classList.add('copied');
-        setTimeout(() => {
-          btn.textContent = tr('btn.share');
-          btn.classList.remove('copied');
-        }, 2000);
-      } else if (outcome === 'failed') {
-        btn.textContent = tr('share.failed');
-        setTimeout(() => {
-          btn.textContent = tr('btn.share');
-        }, 2000);
-      }
+
+    const model = buildShareCardModel({
+      mode: state.mode,
+      sectorId: sec.id,
+      mapCode,
+      mapName,
+      difficulty: state.difficulty,
+      victory,
+      isEndless,
+      dailyDate: state.dailyDate,
+      weeklyWeek: state.weeklyWeek,
+      weeklyStage: state.weeklyStage,
+      weeklyMutatorLabel,
+      stars,
+      wave: displayWave,
+      totalWaves,
+      kills: state.kills,
+      synergies: state.synergyTriggers,
+      totalDamage: state.totalDamageDealt,
+      mvpType: mvp?.type ?? null,
+      mvpName: mvp ? towerName(mvp.type) : null,
+      mvpDamage: mvp?.totalDamage ?? 0,
+      mvpKills: mvp?.kills ?? 0,
+      labels: {
+        classic: tr('share.card.classic'),
+        maze: tr('share.card.maze'),
+        endless: tr('share.card.endless'),
+        daily: tr('share.card.daily'),
+        weekly: tr('share.card.weekly'),
+        victory: tr('share.card.victory'),
+        defeat: tr('share.card.defeat'),
+        endlessEnd: tr('share.card.endlessEnd'),
+        difficulty: tr(`diff.${state.difficulty}` as TKey),
+        mvp: tr('summary.mvp'),
+        noMvp: tr('share.card.noMvp'),
+        wave: tr('hud.wave'),
+        kills: tr('stat.kills'),
+        synergies: tr('summary.synergies'),
+        damage: tr('summary.totalDmg'),
+        dmgShort: tr('unit.dmg'),
+        killsShort: tr('share.card.killsShort'),
+      },
     });
+
+    void (async () => {
+      try {
+        const sprite = await loadTowerSpriteForCard(mvp?.type ?? null);
+        const canvas = renderShareCardToCanvas(model, sprite);
+        const blob = await canvasToPngBlob(canvas);
+        if (blob) {
+          const outcome = await shareOrDownloadResultCard({
+            blob,
+            filename: SHARE_CARD_FILENAME,
+            title: 'Sector Zero',
+            text,
+          });
+          if (outcome === 'shared') {
+            flashShareBtn(btn, 'share.shared', true);
+            enqueueNoticeToast('↗', '#38bdf8', tr('share.sharedToast'));
+            return;
+          }
+          if (outcome === 'downloaded') {
+            flashShareBtn(btn, 'share.saved', true);
+            enqueueNoticeToast('↓', '#4ade80', tr('share.savedToast'));
+            return;
+          }
+          if (outcome === 'cancelled') {
+            return;
+          }
+        }
+      } catch {
+        // Fallback to text/URL share below
+      }
+      const fallbackOutcome = await telegram.shareResult(text, shareUrl);
+      if (fallbackOutcome === 'clipboard') {
+        flashShareBtn(btn, 'share.copied', true);
+      } else if (fallbackOutcome === 'failed') {
+        flashShareBtn(btn, 'share.failed', false);
+      }
+    })();
   }
 
   function prefersReducedMotion(): boolean {
@@ -828,6 +982,8 @@ export function bootGame(): void {
       difficulty: state.difficulty,
       mode: state.mode,
       dailyDate: state.dailyDate,
+      weeklyWeek: state.weeklyWeek,
+      weeklyStage: state.weeklyStage,
     });
   }
 
@@ -1075,9 +1231,17 @@ export function bootGame(): void {
     const isClassic = state.mode === 'classic';
     const payload: SavedMission = {
       mode: state.mode,
-      sectorId: isDailyMission() ? DAILY_SECTOR_ID : isClassic ? state.classicSectorId : state.sectorId,
+      sectorId: isWeeklyMission()
+        ? WEEKLY_SECTOR_ID
+        : isDailyMission()
+          ? DAILY_SECTOR_ID
+          : isClassic
+            ? state.classicSectorId
+            : state.sectorId,
       classicSectorId: isClassic ? state.classicSectorId : undefined,
       dailyDate: state.dailyDate,
+      weeklyWeek: state.weeklyWeek,
+      weeklyStage: state.weeklyStage,
       difficulty: state.difficulty,
       abilities: [...state.abilities],
       abilityCooldowns: {
@@ -1148,6 +1312,8 @@ export function bootGame(): void {
     activeSectorModeTab = 'classic';
     classicSpawnCounter = 0;
     state.dailyDate = dailyDate;
+    state.weeklyWeek = undefined;
+    state.weeklyStage = undefined;
     state.difficulty = 'normal';
     state.abilities = [...selectedAbilities];
     state.abilityCooldowns = createZeroAbilityCooldowns();
@@ -1210,7 +1376,94 @@ export function bootGame(): void {
     updateUI();
   }
 
+  function startWeeklyStage(stageIndex?: number, weekKeyInput?: string): void {
+    progress.clearMission();
+    const weekKey = isValidIsoWeekKey(weekKeyInput) ? weekKeyInput : getUtcIsoWeekKey();
+    const campaign = progress.loadCampaign();
+    const wp =
+      campaign.weeklyProgress && campaign.weeklyProgress.weekKey === weekKey
+        ? campaign.weeklyProgress
+        : undefined;
+    const defaultStage = wp && wp.clearedStages < 3 ? wp.clearedStages : 0;
+    const stageIdx = Math.max(0, Math.min(2, Math.floor(stageIndex ?? defaultStage)));
+    const stageSpec = getWeeklyStageSpec(weekKey, stageIdx);
+    const bonuses = getLabBonuses();
+    state.mode = 'classic';
+    state.classicSectorId = stageSpec.mapId;
+    state.sectorId = WEEKLY_SECTOR_ID;
+    state.classicPreviewTower = null;
+    activeSectorModeTab = 'classic';
+    classicSpawnCounter = 0;
+    state.dailyDate = undefined;
+    state.weeklyWeek = weekKey;
+    state.weeklyStage = stageIdx;
+    state.difficulty = 'normal';
+    state.abilities = [...selectedAbilities];
+    state.abilityCooldowns = createZeroAbilityCooldowns();
+    state.overclockTimer = 0;
+    state.aegisShieldCharges = 0;
+    state.aegisShieldTimer = 0;
+    state.reviveUsed = false;
+    state.directiveRerollUsed = false;
+    state.phase = 'BUILD_READY';
+    state.wave = 1;
+    state.maxLives = getStartingMaxLives(state.difficulty, bonuses.maxLivesBonus);
+    state.lives = state.maxLives;
+    state.gold = stageSpec.config.startGold + bonuses.startingGoldBonus;
+    state.kills = 0;
+    state.grid = createGridForClassicMap(stageSpec.mapId);
+    state.towers = [];
+    state.barricades = [];
+    state.barricadeCooldown = 0;
+    state.distField = null;
+    state.currentPath = [];
+    state.draftQueue = [];
+    state.draftLevels = [];
+    state.draftIndex = 0;
+    state.draftStack = [];
+    state.draftStartPathLen = 0;
+    state.directives = [];
+    state.pendingDirectives = [];
+    state.earlyCalls = 0;
+    state.soldTowersCount = 0;
+    state.abilitiesUsed = 0;
+    state.classicEvolutionsCount = 0;
+    state.synergyTriggers = 0;
+    state.barricadesBuilt = 0;
+    state.upgradedEnergyBarricade = false;
+    state.defeatedBosses = [];
+    tutorialSawStep3 = false;
+    state.autoWaveTimer = 0;
+    state.autoWaveCancelled = false;
+    state.fusionsCount = 0;
+    state.totalDamageDealt = 0;
+    state.screenShake = null;
+    state.previewCell = null;
+    state.selectedCell = null;
+    state.flashInvalid = null;
+    state.enemies = [];
+    pendingSpawns = null;
+    state.spawnQueue = [];
+    state.spawnTimer = 0;
+    state.projectiles = [];
+    state.effects = [];
+    closeDrawer();
+    closeDirectiveModal();
+    closeDirectivesListModal();
+    closeContractsModal();
+    for (let i = 0; i < MAX_PARTICLES; i++) particlePool[i].active = false;
+    for (let i = 0; i < MAX_FLOATING_TEXT; i++) floatPool[i].active = false;
+    saveMissionState();
+    trackLevelStart({ mode: 'classic', mapId: WEEKLY_SECTOR_ID, difficulty: state.difficulty });
+    setScreen('playing');
+    updateUI();
+  }
+
   function startSector(sectorId: number): void {
+    if (sectorId === WEEKLY_SECTOR_ID) {
+      startWeeklyStage();
+      return;
+    }
     if (sectorId === DAILY_SECTOR_ID) {
       startDailyClassic();
       return;
@@ -1226,6 +1479,8 @@ export function bootGame(): void {
     classicSpawnCounter = 0;
     state.sectorId = sec.id;
     state.dailyDate = dailyDate;
+    state.weeklyWeek = undefined;
+    state.weeklyStage = undefined;
     state.difficulty = selectedDifficulty;
     state.abilities = [...selectedAbilities];
     state.abilityCooldowns = createZeroAbilityCooldowns();
@@ -1298,6 +1553,8 @@ export function bootGame(): void {
     activeSectorModeTab = 'classic';
     classicSpawnCounter = 0;
     state.dailyDate = undefined;
+    state.weeklyWeek = undefined;
+    state.weeklyStage = undefined;
     state.difficulty = selectedDifficulty;
     state.abilities = [...selectedAbilities];
     state.abilityCooldowns = createZeroAbilityCooldowns();
@@ -1362,15 +1619,27 @@ export function bootGame(): void {
 
   function resumeSavedMission(saved: SavedMission): void {
     const isClassic = saved.mode === 'classic';
+    const resumedWeeklyWeek =
+      isClassic && saved.weeklyWeek && isValidIsoWeekKey(saved.weeklyWeek)
+        ? saved.weeklyWeek
+        : undefined;
+    const resumedWeeklyStage = resumedWeeklyWeek
+      ? Math.max(0, Math.min(2, Math.floor(saved.weeklyStage ?? 0)))
+      : undefined;
     const resumedDailyDate =
-      saved.dailyDate && isValidUtcDateString(saved.dailyDate)
+      !resumedWeeklyWeek && saved.dailyDate && isValidUtcDateString(saved.dailyDate)
         ? saved.dailyDate
         : !isClassic && saved.sectorId === DAILY_SECTOR_ID
           ? getUtcDateString()
           : undefined;
     state.mode = isClassic ? 'classic' : 'maze';
+    state.weeklyWeek = resumedWeeklyWeek;
+    state.weeklyStage = resumedWeeklyStage;
     state.dailyDate = resumedDailyDate;
-    if (isClassic && resumedDailyDate) {
+    if (isClassic && resumedWeeklyWeek) {
+      state.classicSectorId = getWeeklyStageSpec(resumedWeeklyWeek, resumedWeeklyStage ?? 0).mapId;
+      state.sectorId = WEEKLY_SECTOR_ID;
+    } else if (isClassic && resumedDailyDate) {
       state.classicSectorId = getDailyClassicSpec(resumedDailyDate).mapId;
       state.sectorId = DAILY_SECTOR_ID;
     } else {
@@ -1697,6 +1966,11 @@ export function bootGame(): void {
 
   function handleBuyClassicTower(type: BaseElement): void {
     if (state.mode !== 'classic' || !state.selectedCell) return;
+    if (isWeeklyMission() && !isTowerAllowedInWeekly(type, state.weeklyWeek)) {
+      haptic('error');
+      audio.sfxError();
+      return;
+    }
     const { c, r } = state.selectedCell;
     const map = getClassicMapConfig(state.classicSectorId);
     const pad = getClassicBuildPad(map, c, r);
@@ -1754,6 +2028,9 @@ export function bootGame(): void {
     if (state.mode !== 'classic' || !state.selectedCell) return;
     const { c, r } = state.selectedCell;
     const map = getClassicMapConfig(state.classicSectorId);
+    const barMods = isWeeklyMission()
+      ? getWeeklyBarricadeModifiers(state.weeklyWeek)
+      : { limitBonus: 0, costMul: 1 };
     const res = placeBarricade(
       map,
       state.barricades,
@@ -1761,7 +2038,8 @@ export function bootGame(): void {
       r,
       tier,
       state.gold,
-      state.barricadeCooldown
+      state.barricadeCooldown,
+      { maxBonus: barMods.limitBonus, costMul: barMods.costMul }
     );
     if (!res) {
       haptic('error');
@@ -1784,7 +2062,8 @@ export function bootGame(): void {
     if (state.mode !== 'classic' || !state.selectedCell) return;
     const b = getBarricadeAt(state.barricades, state.selectedCell.c, state.selectedCell.r);
     if (!b) return;
-    const res = upgradeBarricade(b, state.gold);
+    const costMul = isWeeklyMission() ? getWeeklyBarricadeModifiers(state.weeklyWeek).costMul : 1;
+    const res = upgradeBarricade(b, state.gold, costMul);
     if (!res) {
       haptic('error');
       audio.sfxError();
@@ -1807,7 +2086,8 @@ export function bootGame(): void {
     if (state.mode !== 'classic' || !state.selectedCell) return;
     const b = getBarricadeAt(state.barricades, state.selectedCell.c, state.selectedCell.r);
     if (!b) return;
-    const res = repairBarricade(b, state.gold);
+    const costMul = isWeeklyMission() ? getWeeklyBarricadeModifiers(state.weeklyWeek).costMul : 1;
+    const res = repairBarricade(b, state.gold, costMul);
     if (!res) {
       haptic('error');
       audio.sfxError();
@@ -1826,7 +2106,8 @@ export function bootGame(): void {
     if (state.mode !== 'classic' || !state.selectedCell) return;
     const { c, r } = state.selectedCell;
     const fullRefund = isPreFirstWave(state.wave, state.phase);
-    const res = removeBarricade(state.barricades, c, r, fullRefund);
+    const costMul = isWeeklyMission() ? getWeeklyBarricadeModifiers(state.weeklyWeek).costMul : 1;
+    const res = removeBarricade(state.barricades, c, r, fullRefund, costMul);
     if (!res) return;
     state.gold += res.refund;
     spawnParticles(c + 0.5, r + 0.5, '#fbbf24', 12, 2.2);
@@ -2109,7 +2390,7 @@ export function bootGame(): void {
         spawnQueueLength: state.spawnQueue.length,
         aliveEnemies,
         wave: state.wave,
-        sectorId: isDaily ? DAILY_SECTOR_ID : effectiveId,
+        sectorId: isWeeklyMission() ? WEEKLY_SECTOR_ID : isDaily ? DAILY_SECTOR_ID : effectiveId,
         totalWaves,
         pendingDirectivesCount: state.pendingDirectives.length,
         takenDirectives: state.directives,
@@ -2124,11 +2405,27 @@ export function bootGame(): void {
     dismissActiveThreatBanner();
     state.wave += 1;
     state.spawnQueue.push(
-      ...buildWaveQueue(state.wave, effectiveId, state.difficulty, state.mode, state.dailyDate)
+      ...buildWaveQueue(
+        state.wave,
+        effectiveId,
+        state.difficulty,
+        state.mode,
+        state.dailyDate,
+        state.weeklyWeek,
+        state.weeklyStage
+      )
     );
     if (state.spawnTimer <= 0) state.spawnTimer = 0.25;
     const isBoss = sec.id !== 0 ? state.wave === totalWaves : state.wave % 5 === 0;
-    const isAir = isAirWave(state.wave, effectiveId, state.mode, state.difficulty, state.dailyDate);
+    const isAir = isAirWave(
+      state.wave,
+      effectiveId,
+      state.mode,
+      state.difficulty,
+      state.dailyDate,
+      state.weeklyWeek,
+      state.weeklyStage
+    );
     const portal = getPrimaryPortalPoint();
     spawnFloatingText(portal.c + 0.5, portal.r + 0.6, tr('float.earlyWave', { n: bonus }), '#fbbf24');
     haptic(isBoss ? 'warning' : 'medium');
@@ -2152,12 +2449,28 @@ export function bootGame(): void {
     state.previewCell = null;
     state.classicPreviewTower = null;
     classicSpawnCounter = 0;
-    state.spawnQueue = buildWaveQueue(state.wave, effectiveId, state.difficulty, state.mode, state.dailyDate);
+    state.spawnQueue = buildWaveQueue(
+      state.wave,
+      effectiveId,
+      state.difficulty,
+      state.mode,
+      state.dailyDate,
+      state.weeklyWeek,
+      state.weeklyStage
+    );
     state.spawnTimer = 0.25;
     const sec = getActiveSectorConfig();
     const totalWaves = getEffectiveTotalWaves(sec, state.difficulty);
     const isBoss = sec.id !== 0 ? state.wave === totalWaves : state.wave % 5 === 0;
-    const isAir = isAirWave(state.wave, effectiveId, state.mode, state.difficulty, state.dailyDate);
+    const isAir = isAirWave(
+      state.wave,
+      effectiveId,
+      state.mode,
+      state.difficulty,
+      state.dailyDate,
+      state.weeklyWeek,
+      state.weeklyStage
+    );
     haptic(isBoss ? 'warning' : 'medium');
     audio.sfxWaveStart(isAir, isBoss);
     syncMusicForState();
@@ -2388,7 +2701,7 @@ export function bootGame(): void {
 
     const base = ENEMY_BASE_STATS.fast;
     const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
-    const speedScale = getSectorSpeedScale(effectiveId, state.difficulty, state.mode, state.dailyDate);
+    const speedScale = getSectorSpeedScale(effectiveId, state.difficulty, state.mode, state.dailyDate, state.weeklyWeek, state.weeklyStage);
     const classicMap = state.mode === 'classic' ? getClassicMapConfig(state.classicSectorId) : null;
 
     for (let k = 0; k < allowed; k++) {
@@ -2602,8 +2915,8 @@ export function bootGame(): void {
     }
 
     const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
-    const hpScale = getHpScale(state.wave, effectiveId, state.difficulty, state.mode, state.dailyDate);
-    const speedScale = getSectorSpeedScale(effectiveId, state.difficulty, state.mode, state.dailyDate);
+    const hpScale = getHpScale(state.wave, effectiveId, state.difficulty, state.mode, state.dailyDate, state.weeklyWeek, state.weeklyStage);
+    const speedScale = getSectorSpeedScale(effectiveId, state.difficulty, state.mode, state.dailyDate, state.weeklyWeek, state.weeklyStage);
 
     if (action.spawnAirDrones > 0) {
       const aliveNow = state.enemies.filter((e) => !e.dead).length + (pendingSpawns?.length ?? 0);
@@ -2719,7 +3032,7 @@ export function bootGame(): void {
       const count = Math.max(0, Math.min(enemy.splits, MAX_DEATH_SPAWN_ENEMIES - aliveNow));
       const baseFast = ENEMY_BASE_STATS.fast;
       const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
-      const speedScale = getSectorSpeedScale(effectiveId, state.difficulty, state.mode, state.dailyDate);
+      const speedScale = getSectorSpeedScale(effectiveId, state.difficulty, state.mode, state.dailyDate, state.weeklyWeek, state.weeklyStage);
       for (let k = 0; k < count; k++) {
         const at =
           state.mode === 'classic'
@@ -3144,7 +3457,14 @@ export function bootGame(): void {
     const sec = getActiveSectorConfig();
     const stars = calculateStars(state.lives, state.maxLives);
     const pathLen = Math.max(0, state.currentPath.length - 1);
-    if (isDailyMission()) {
+    if (isWeeklyMission()) {
+      const weekKey = state.weeklyWeek ?? getUtcIsoWeekKey();
+      const stageIdx = state.weeklyStage ?? 0;
+      const weeklyRes = progress.saveWeeklyStageClear(weekKey, stageIdx);
+      if (weeklyRes.newlyClaimedReward) {
+        enqueueNoticeToast('★', '#fbbf24', tr('weekly.rewardToast'));
+      }
+    } else if (isDailyMission()) {
       progress.saveDailyBest({
         date: state.dailyDate ?? getUtcDateString(),
         wave: state.wave,
@@ -3169,7 +3489,7 @@ export function bootGame(): void {
     const canDouble = canDoubleVictoryReward(doubleRewardUsed, ads.isRewardedAvailable(), stars);
     trackLevelWin({
       mode: state.mode,
-      mapId: isDailyMission() ? DAILY_SECTOR_ID : sec.id,
+      mapId: isWeeklyMission() ? WEEKLY_SECTOR_ID : isDailyMission() ? DAILY_SECTOR_ID : sec.id,
       difficulty: state.difficulty,
       stars,
       wave: state.wave,
@@ -3306,7 +3626,7 @@ export function bootGame(): void {
           const count = Math.max(0, Math.min(periodic.spawnSwarmlings, MAX_SPAWNED_MINIONS - aliveNow));
           if (count > 0) {
             const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
-            const hpScale = getHpScale(state.wave, effectiveId, state.difficulty, state.mode, state.dailyDate);
+            const hpScale = getHpScale(state.wave, effectiveId, state.difficulty, state.mode, state.dailyDate, state.weeklyWeek, state.weeklyStage);
             spawnGroundTroopers(e, count, ENEMY_BASE_STATS.swarm.hp * hpScale, 1, 0.9, false);
           }
         }
@@ -3315,7 +3635,7 @@ export function bootGame(): void {
           const count = Math.max(0, Math.min(periodic.dropTroopers ?? 0, MAX_SPAWNED_MINIONS - aliveNow));
           if (count > 0) {
             const effectiveId = state.mode === 'classic' ? state.classicSectorId : state.sectorId;
-            const hpScale = getHpScale(state.wave, effectiveId, state.difficulty, state.mode, state.dailyDate);
+            const hpScale = getHpScale(state.wave, effectiveId, state.difficulty, state.mode, state.dailyDate, state.weeklyWeek, state.weeklyStage);
             state.effects.push({
               type: 'ring',
               x: e.x,
@@ -3788,7 +4108,7 @@ export function bootGame(): void {
       if (
         shouldOfferDirective(
           clearedWave,
-          isDailyMission() ? DAILY_SECTOR_ID : sec.id,
+          isWeeklyMission() ? WEEKLY_SECTOR_ID : isDailyMission() ? DAILY_SECTOR_ID : sec.id,
           totalWaves,
           state.directives
         )
@@ -4409,6 +4729,12 @@ export function bootGame(): void {
     startDailyClassic();
   });
 
+  dom.btnMenuWeekly.addEventListener('click', () => {
+    audio.unlock();
+    haptic('medium');
+    startWeeklyStage();
+  });
+
   dom.btnMenuSettings.addEventListener('click', () => {
     audio.unlock();
     openSettings();
@@ -4714,7 +5040,15 @@ export function bootGame(): void {
   dom.btnVictoryNext.addEventListener('click', () => {
     haptic('medium');
     exitResultsWithMidgameAd(() => {
-      if (isDailyMission()) {
+      if (isWeeklyMission()) {
+        const curStage = Math.max(0, Math.min(2, Math.floor(state.weeklyStage ?? 0)));
+        if (curStage < 2) {
+          startWeeklyStage(curStage + 1, state.weeklyWeek);
+        } else {
+          activeHubTab = 'play';
+          setScreen('title');
+        }
+      } else if (isDailyMission()) {
         startDailyClassic();
       } else if (state.mode === 'classic') {
         const nextMap = getNextClassicMap(state.classicSectorId);
@@ -4742,7 +5076,8 @@ export function bootGame(): void {
   dom.btnGameOverRetry.addEventListener('click', () => {
     haptic('medium');
     exitResultsWithMidgameAd(() => {
-      if (isDailyMission()) startDailyClassic();
+      if (isWeeklyMission()) startWeeklyStage(state.weeklyStage ?? 0, state.weeklyWeek);
+      else if (isDailyMission()) startDailyClassic();
       else if (state.mode === 'classic') startClassicMap(state.classicSectorId);
       else startSector(state.sectorId);
     });
@@ -5173,6 +5508,8 @@ export function bootGame(): void {
         sectorId: state.sectorId,
         classicSectorId: state.classicSectorId,
         dailyDate: state.dailyDate,
+        weeklyWeek: state.weeklyWeek,
+        weeklyStage: state.weeklyStage,
         difficulty: state.difficulty,
         abilities: [...state.abilities],
         abilityCooldowns: { ...state.abilityCooldowns },
@@ -5203,7 +5540,7 @@ export function bootGame(): void {
           spawnQueueLength: state.spawnQueue.length,
           aliveEnemies,
           wave: state.wave,
-          sectorId: isDailyMission() ? DAILY_SECTOR_ID : effectiveId,
+          sectorId: isWeeklyMission() ? WEEKLY_SECTOR_ID : isDailyMission() ? DAILY_SECTOR_ID : effectiveId,
           totalWaves: getEffectiveTotalWaves(sec, state.difficulty),
           pendingDirectivesCount: state.pendingDirectives.length,
           takenDirectives: state.directives,

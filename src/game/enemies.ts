@@ -1,10 +1,12 @@
 import { getClassicMapOrderIndex } from './classic.ts';
 import { getDailyClassicSpec } from './daily.ts';
+import { getWeeklyStageSpec } from './weekly.ts';
 import {
   COLS,
   DAILY_SECTOR_ID,
   ROWS,
   SPAWN,
+  WEEKLY_SECTOR_ID,
   type BossKind,
   type ClassicMapConfig,
   type DifficultyId,
@@ -560,8 +562,13 @@ export function getBossKindForLevel(
   sectorId: number,
   wave: number,
   mode: GameMode = 'maze',
-  dailyDate?: string
+  dailyDate?: string,
+  weeklyWeek?: string,
+  weeklyStage?: number
 ): BossKind {
+  if (sectorId === WEEKLY_SECTOR_ID || (mode === 'classic' && Boolean(weeklyWeek))) {
+    return getWeeklyStageSpec(weeklyWeek, weeklyStage ?? 0).bossKind;
+  }
   if (sectorId === DAILY_SECTOR_ID || (mode === 'classic' && Boolean(dailyDate))) {
     return getDailyClassicSpec(dailyDate).bossKind;
   }
@@ -600,10 +607,16 @@ export function getBossWaveKinds(
   difficulty: DifficultyId = 'normal',
   mode: GameMode = 'maze',
   doubleBoss = false,
-  dailyDate?: string
+  dailyDate?: string,
+  weeklyWeek?: string,
+  weeklyStage?: number
 ): BossKind[] {
-  const primary = getBossKindForLevel(sectorId, wave, mode, dailyDate);
+  const isWeekly = sectorId === WEEKLY_SECTOR_ID || (mode === 'classic' && Boolean(weeklyWeek));
+  const primary = getBossKindForLevel(sectorId, wave, mode, dailyDate, weeklyWeek, weeklyStage);
   if (sectorId !== 0 && difficulty === 'insane') {
+    return [primary, INSANE_DUAL_BOSS_PARTNER[primary]];
+  }
+  if (isWeekly && doubleBoss) {
     return [primary, INSANE_DUAL_BOSS_PARTNER[primary]];
   }
   if (sectorId !== 0 && doubleBoss) {
