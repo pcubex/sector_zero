@@ -47,13 +47,11 @@ import {
   canAutoStartWave,
   canCallWaveEarly,
   canTargetEnemy,
-  computeEarlyWaveBonus,
   computeWaveClearGold,
   EMP_BASE_DMG,
   EMP_FREEZE_SEC,
   EMP_WAVE_DMG_STEP,
   evolveClassicTower,
-  POWER_NODE_RATE_MUL,
   TARGET_PRIORITIES,
   getAdjacencyBuffs,
   getEffectiveTotalWaves,
@@ -82,6 +80,7 @@ import {
   BARRICADE_DEFS,
   findBlockingBarricadeForEnemy,
   getBarricadeAt,
+  getBarricadeMaxHp,
   isBarricadeTier,
   isClassicRoadTile,
   placeBarricade,
@@ -166,9 +165,13 @@ import {
   type TKey,
 } from './i18n.ts';
 import {
+  computeKillBountyGold,
   computeLabBonuses,
   getAvailableStars,
+  getBossDamageMultiplier,
   getContractBonusStars,
+  getEffectiveEarlyWaveBonus,
+  getEffectivePowerNodeRateMul,
   getEffectiveWallRemoveCost,
   getSpentStars,
   type LabBonuses,
@@ -669,8 +672,18 @@ export function bootGame(): void {
     }
   }
 
+  let cachedLabBonuses: LabBonuses | null = null;
+  let bountyCarry = 0;
+
+  function invalidateLabBonuses(): void {
+    cachedLabBonuses = null;
+  }
+
   function getLabBonuses(): LabBonuses {
-    return computeLabBonuses(progress.loadCampaign().lab);
+    if (!cachedLabBonuses) {
+      cachedLabBonuses = computeLabBonuses(progress.loadCampaign().lab);
+    }
+    return cachedLabBonuses;
   }
 
   function getDirectiveMods() {
@@ -1093,6 +1106,7 @@ export function bootGame(): void {
     if (!progress.hasCloud) return;
     void progress.syncFromCloud().then(({ campaignChanged, missionChanged }) => {
       if (campaignChanged || missionChanged) {
+        invalidateLabBonuses();
         const campaign = progress.loadCampaign();
         const saved = progress.loadMission();
         renderMenuScreen(
@@ -1304,6 +1318,8 @@ export function bootGame(): void {
     progress.clearMission();
     const dailyDate = isValidUtcDateString(dateStr) ? dateStr : getUtcDateString();
     const daily = getDailyClassicSpec(dailyDate);
+    invalidateLabBonuses();
+    bountyCarry = 0;
     const bonuses = getLabBonuses();
     state.mode = 'classic';
     state.classicSectorId = daily.mapId;
@@ -1387,6 +1403,8 @@ export function bootGame(): void {
     const defaultStage = wp && wp.clearedStages < 3 ? wp.clearedStages : 0;
     const stageIdx = Math.max(0, Math.min(2, Math.floor(stageIndex ?? defaultStage)));
     const stageSpec = getWeeklyStageSpec(weekKey, stageIdx);
+    invalidateLabBonuses();
+    bountyCarry = 0;
     const bonuses = getLabBonuses();
     state.mode = 'classic';
     state.classicSectorId = stageSpec.mapId;
@@ -1471,6 +1489,8 @@ export function bootGame(): void {
     progress.clearMission();
     const dailyDate = undefined;
     const sec = getMissionSectorConfig(sectorId, 'maze', dailyDate);
+    invalidateLabBonuses();
+    bountyCarry = 0;
     const bonuses = getLabBonuses();
     state.mode = 'maze';
     state.classicSectorId = 1;
@@ -1545,6 +1565,8 @@ export function bootGame(): void {
   function startClassicMap(mapId: number): void {
     progress.clearMission();
     const map = getClassicMapConfig(mapId);
+    invalidateLabBonuses();
+    bountyCarry = 0;
     const bonuses = getLabBonuses();
     state.mode = 'classic';
     state.classicSectorId = map.id;
@@ -1698,6 +1720,9 @@ export function bootGame(): void {
       recoil: 0,
       muzzleFlash: 0,
     }));
+    invalidateLabBonuses();
+    bountyCarry = 0;
+    const restoredBarricadeHpMul = 1 + getLabBonuses().barricadeHpBonus;
     if (isClassic) {
       const classicMap = getClassicMapConfig(state.classicSectorId);
       state.barricades = Array.isArray(saved.barricades)
@@ -1711,7 +1736,7 @@ export function bootGame(): void {
                 b.hp > 0
             )
             .map((b) => {
-              const maxHp = BARRICADE_DEFS[b.tier].maxHp;
+              const maxHp = getBarricadeMaxHp(b.tier, restoredBarricadeHpMul);
               return {
                 c: b.c,
                 r: b.r,
@@ -2031,6 +2056,7 @@ export function bootGame(): void {
     const barMods = isWeeklyMission()
       ? getWeeklyBarricadeModifiers(state.weeklyWeek)
       : { limitBonus: 0, costMul: 1 };
+    const bonuses = getLabBonuses();
     const res = placeBarricade(
       map,
       state.barricades,
@@ -2039,7 +2065,12 @@ export function bootGame(): void {
       tier,
       state.gold,
       state.barricadeCooldown,
-      { maxBonus: barMods.limitBonus, costMul: barMods.costMul }
+      {
+        maxBonus: barMods.limitBonus,
+        costMul: barMods.costMul,
+        hpMul: 1 + bonuses.barricadeHpBonus,
+        cooldownMul: 1 - bonuses.barricadeCooldownReduction,
+      }
     );
     if (!res) {
       haptic('error');
@@ -2063,7 +2094,7 @@ export function bootGame(): void {
     const b = getBarricadeAt(state.barricades, state.selectedCell.c, state.selectedCell.r);
     if (!b) return;
     const costMul = isWeeklyMission() ? getWeeklyBarricadeModifiers(state.weeklyWeek).costMul : 1;
-    const res = upgradeBarricade(b, state.gold, costMul);
+    const res = upgradeBarricade(b, state.gold, costMul, 1 + getLabBonuses().barricadeHpBonus);
     if (!res) {
       haptic('error');
       audio.sfxError();
@@ -2398,7 +2429,7 @@ export function bootGame(): void {
     ) {
       return;
     }
-    const bonus = computeEarlyWaveBonus(aliveEnemies);
+    const bonus = getEffectiveEarlyWaveBonus(aliveEnemies, getLabBonuses());
     state.gold += bonus;
     state.earlyCalls += 1;
     if (state.mode !== 'classic' && sec.id === 0) saveEndlessProgress(state.wave);
@@ -2972,7 +3003,10 @@ export function bootGame(): void {
     const dirMods = getDirectiveMods();
     const isBoss = isBossKind(enemy.kind);
     enemy.dead = true;
-    state.gold += enemy.reward;
+    const bounty = computeKillBountyGold(enemy.reward, getLabBonuses(), bountyCarry);
+    bountyCarry = bounty.nextCarry;
+    const earnedGold = bounty.gold;
+    state.gold += earnedGold;
     state.kills += 1;
     if (dirMods.bountyKillInterval > 0 && state.kills % dirMods.bountyKillInterval === 0) {
       state.gold += dirMods.bountyKillGold;
@@ -3010,7 +3044,7 @@ export function bootGame(): void {
         enemy.kind === 'drake' ||
         enemy.kind === 'drop_carrier'
     );
-    spawnFloatingText(enemy.x, enemy.y - textYOffset, `+${enemy.reward}${tr('unit.gold')}`, '#fbbf24');
+    spawnFloatingText(enemy.x, enemy.y - textYOffset, `+${earnedGold}${tr('unit.gold')}`, '#fbbf24');
 
     if (enemy.dropCount > 0) {
       state.effects.push({
@@ -3088,7 +3122,12 @@ export function bootGame(): void {
       return;
     }
     const dirMods = getDirectiveMods();
+    const labBonuses = getLabBonuses();
     let effDmg = dmg * phaseMod.damageMul;
+    const bossMul = getBossDamageMultiplier(enemy.kind, labBonuses);
+    if (bossMul > 1) {
+      effDmg *= bossMul;
+    }
     const aegisMod = getAegisWalkerDamageMod(enemy, sourceTower?.type, opts?.isSplash);
     if (aegisMod.damageMul !== 1) {
       effDmg *= aegisMod.damageMul;
@@ -3101,7 +3140,12 @@ export function bootGame(): void {
     }
     const synergy =
       !opts?.skipSynergy && sourceTower
-        ? evaluateTowerSynergy(sourceTower.type, enemy, opts?.isSplash)
+        ? evaluateTowerSynergy(
+            sourceTower.type,
+            enemy,
+            opts?.isSplash,
+            labBonuses.synergyDamageBonus
+          )
         : null;
     let armorIgnorePct = 0;
     if (synergy) {
@@ -3574,6 +3618,10 @@ export function bootGame(): void {
 
       if (e.burnTimer > 0) {
         let burnDmg = e.burnDps * simDt;
+        const bossMul = getBossDamageMultiplier(e.kind, getLabBonuses());
+        if (bossMul > 1) {
+          burnDmg *= bossMul;
+        }
         if ((e.slowTimer > 0 || e.freezeTimer > 0) && dirMods.cryoShatterMul > 1) {
           burnDmg *= dirMods.cryoShatterMul;
         }
@@ -3923,6 +3971,7 @@ export function bootGame(): void {
       }
 
       const stats = getTowerStats(t.type, t.level);
+      const labBonuses = getLabBonuses();
       const tx = t.c + 0.5;
       const ty = t.r + 0.5;
       const classicPadBonuses =
@@ -3932,7 +3981,8 @@ export function bootGame(): void {
               t.c,
               t.r,
               state.grid,
-              t.type
+              t.type,
+              labBonuses.terrainMasteryBonus
             )
           : null;
       const padRangeMul = classicPadBonuses?.rangeMul ?? 1;
@@ -3984,7 +4034,7 @@ export function bootGame(): void {
             state.mode === 'classic'
               ? (classicPadBonuses?.fireRateMul ?? 1)
               : isPowerNode(effectiveId, t.c, t.r, state.dailyDate, state.mode)
-                ? POWER_NODE_RATE_MUL
+                ? getEffectivePowerNodeRateMul(labBonuses)
                 : 1;
           fireTower(t, inRange, buffs.dmgMul * wallMul, padSplashMul);
           t.cooldown =
@@ -4135,7 +4185,15 @@ export function bootGame(): void {
   // ------------------------------------------------------------------
   const handleResize = (): void => {
     resizeCanvas(dom.canvasWrap, dom.canvas, dom.ctx, layout);
-    renderCanvas(dom.ctx, layout, state, particlePool, floatPool, dom.fontSans);
+    renderCanvas(
+      dom.ctx,
+      layout,
+      state,
+      particlePool,
+      floatPool,
+      dom.fontSans,
+      getLabBonuses().terrainMasteryBonus
+    );
   };
   if (typeof ResizeObserver !== 'undefined') {
     const ro = new ResizeObserver(handleResize);
@@ -4191,6 +4249,7 @@ export function bootGame(): void {
     if (!perkId) return;
     const updated = progress.upgradeLabPerk(perkId);
     if (!updated) return;
+    invalidateLabBonuses();
     const saved = progress.loadMission();
     renderLabModal(dom, updated);
     refreshMenu();
@@ -4201,6 +4260,7 @@ export function bootGame(): void {
   });
   dom.btnLabRespec.addEventListener('click', () => {
     const updated = progress.respecLab();
+    invalidateLabBonuses();
     const saved = progress.loadMission();
     renderLabModal(dom, updated);
     refreshMenu();
@@ -4296,7 +4356,7 @@ export function bootGame(): void {
     const type = btn?.getAttribute('data-classic-buy') as BaseElement | null;
     if (type && CLASSIC_BUILD_ORDER.includes(type)) {
       state.classicPreviewTower = type;
-      updateClassicPadPreviewSub(dom, state);
+      updateClassicPadPreviewSub(dom, state, getLabBonuses().terrainMasteryBonus);
     }
   });
   dom.inspectorClassicBuy.addEventListener('focusin', (e) => {
@@ -4304,18 +4364,18 @@ export function bootGame(): void {
     const type = btn?.getAttribute('data-classic-buy') as BaseElement | null;
     if (type && CLASSIC_BUILD_ORDER.includes(type)) {
       state.classicPreviewTower = type;
-      updateClassicPadPreviewSub(dom, state);
+      updateClassicPadPreviewSub(dom, state, getLabBonuses().terrainMasteryBonus);
     }
   });
   dom.inspectorClassicBuy.addEventListener('pointerleave', () => {
     state.classicPreviewTower = null;
-    updateClassicPadPreviewSub(dom, state);
+    updateClassicPadPreviewSub(dom, state, getLabBonuses().terrainMasteryBonus);
   });
   dom.inspectorClassicBuy.addEventListener('focusout', (e) => {
     const next = e.relatedTarget;
     if (!(next instanceof Node) || !dom.inspectorClassicBuy.contains(next)) {
       state.classicPreviewTower = null;
-      updateClassicPadPreviewSub(dom, state);
+      updateClassicPadPreviewSub(dom, state, getLabBonuses().terrainMasteryBonus);
     }
   });
 
@@ -4935,6 +4995,7 @@ export function bootGame(): void {
     tutorialSawStep3 = false;
     unseenContractsCount = 0;
     const cleanCampaign = progress.loadCampaign();
+    invalidateLabBonuses();
     const cleanSaved = progress.loadMission();
     activeSectorModeTab = loadPreferredMode(cleanCampaign, cleanSaved);
     difficultyLockHint = '';
@@ -5365,7 +5426,15 @@ export function bootGame(): void {
       state.animTime += rawDt * 0.5;
     }
 
-    renderCanvas(dom.ctx, layout, state, particlePool, floatPool, dom.fontSans);
+    renderCanvas(
+      dom.ctx,
+      layout,
+      state,
+      particlePool,
+      floatPool,
+      dom.fontSans,
+      getLabBonuses().terrainMasteryBonus
+    );
     requestAnimationFrame(frame);
   }
 

@@ -43,6 +43,7 @@ import {
   MAZE_DRAFT_ELEMENTS,
   type BarricadeTier,
   type ClassicBarricade,
+  type LabAllocations,
 } from './game/types.ts';
 import {
   BARRICADE_DEFS,
@@ -54,6 +55,8 @@ import {
   canEnemyBypassBarricade,
   findBlockingBarricadeForEnemy,
   getBarricadeAt,
+  getBarricadeMaxHp,
+  getBarricadePlaceCooldown,
   getBarricadeRepairCost,
   getBarricadeSalvageValue,
   getEnemyBarricadeDps,
@@ -408,18 +411,30 @@ import {
 } from './game/directives.ts';
 import {
   DIFFICULTY_LAB_MULTIPLIERS,
+  LAB_BRANCHES,
+  LAB_BRANCH_IDS,
+  LAB_LEVEL_COSTS,
+  LAB_MAX_LEVEL,
+  LAB_PERKS,
   LAB_PERK_IDS,
+  computeKillBountyGold,
   computeLabBonuses,
   getAvailableStars,
+  getBossDamageMultiplier,
   getDifficultyLabMultiplier,
+  getLabBranchLevels,
   getLabPointsFromDifficultyStars,
   getMapStars,
   getModeStarsTotalForDifficulty,
   getContractBonusStars,
   MAX_CONTRACT_BONUS_STARS,
   getEarnedStarsTotal,
+  getEffectiveEarlyWaveBonus,
   getEffectiveEmpCooldown,
+  getEffectivePowerNodeRateMul,
   getEffectiveWallRemoveCost,
+  getPerkNextCost,
+  getPerkSpentStars,
   getSpentStars,
   getTotalLabStarBudget,
   respecLab,
@@ -1461,33 +1476,33 @@ test('matchLocale maps BCP-47 codes to supported locales and returns null for un
 
 test('Command Lab tracks star budget, upgrades/respecs perks, computes bonuses, and merges cloud labUpdatedAt safely', async () => {
   const base: CampaignData = {
-    stars: { 1: 3, 2: 3 },
+    stars: { 1: 3, 2: 3, 3: 1 },
     endlessBest: 4,
   };
-  assert.equal(getEarnedStarsTotal(base.stars), 6);
+  assert.equal(getEarnedStarsTotal(base.stars), 7);
   assert.equal(getSpentStars(base.lab), 0);
-  assert.equal(getAvailableStars(base), 6);
+  assert.equal(getAvailableStars(base), 7);
 
-  // Upgrade starting_gold 0 -> 1 (1★) -> 2 (2★) -> 3 (3★) = 6★ spent
+  // Upgrade starting_gold 0 -> 1 (1★) -> 2 (2★) -> 3 (4★) = 7★ spent
   const lv1 = upgradeLabPerk(base, 'starting_gold', 100);
   assert.ok(lv1);
-  assert.equal(getAvailableStars(lv1), 5);
+  assert.equal(getAvailableStars(lv1), 6);
   assert.equal(lv1.labUpdatedAt, 100);
 
   const lv2 = upgradeLabPerk(lv1, 'starting_gold', 200);
   assert.ok(lv2);
-  assert.equal(getAvailableStars(lv2), 3);
+  assert.equal(getAvailableStars(lv2), 4);
 
   const lv3 = upgradeLabPerk(lv2, 'starting_gold', 300);
   assert.ok(lv3);
   assert.equal(getAvailableStars(lv3), 0);
-  assert.equal(getSpentStars(lv3.lab), 6);
+  assert.equal(getSpentStars(lv3.lab), 7);
 
-  // Max level and insufficient stars rejected
+  // Insufficient stars rejected for next tier (7★) or new perk (1★)
   assert.equal(upgradeLabPerk(lv3, 'starting_gold', 400), null);
   assert.equal(upgradeLabPerk(lv3, 'outpost_armor', 400), null);
 
-  // Bonuses check
+  // Bonuses check (Lv.3 preserves original values)
   const maxBonuses = computeLabBonuses({
     starting_gold: 3,
     pod_veteran: 3,
@@ -1521,7 +1536,7 @@ test('Command Lab tracks star budget, upgrades/respecs perks, computes bonuses, 
   // Respec returns all stars and bumps labUpdatedAt
   const reset = respecLab(lv3, 500);
   assert.deepEqual(reset.lab, {});
-  assert.equal(getAvailableStars(reset), 6);
+  assert.equal(getAvailableStars(reset), 7);
   assert.equal(reset.labUpdatedAt, 500);
 
   // Overspend trim sanitizer
@@ -7231,3 +7246,329 @@ test('Sprint 17: 6-locale parity for all weekly.* and share.* keys with zero TOD
   assert.ok(getRawTranslation('uk', 'classic.16.sub')?.includes('2 портали'));
 });
 
+test('Command Lab 2.0: 12 perks x 5 levels in 3 branches, [1,2,4,7,11] curve, and 100% legacy 6-perk save compatibility', () => {
+  assert.equal(LAB_MAX_LEVEL, 5);
+  assert.deepEqual(LAB_LEVEL_COSTS, [1, 2, 4, 7, 11]);
+  assert.equal(LAB_PERK_IDS.length, 12);
+  assert.equal(LAB_BRANCH_IDS.length, 3);
+  assert.equal(getPerkSpentStars(5), 25);
+
+  // Each branch owns 4 unique perks covering all 12 perks
+  const branchPerks = LAB_BRANCH_IDS.flatMap((b) => LAB_BRANCHES[b].perks);
+  assert.equal(branchPerks.length, 12);
+  assert.equal(new Set(branchPerks).size, 12);
+  for (const id of LAB_PERK_IDS) {
+    assert.equal(LAB_PERKS[id].values.length, 5);
+    assert.ok(LAB_BRANCHES[LAB_PERKS[id].branch].perks.includes(id));
+  }
+
+  // Upgrading a single perk 0 -> 5 spends 1+2+4+7+11 = 25★ and rejects Lv.6
+  let camp: CampaignData = {
+    stars: { 1: 3, 2: 3, 3: 3, 4: 3, 5: 3, 6: 3, 7: 3, 8: 3, 9: 3 }, // 27★
+    endlessBest: 1,
+  };
+  const expectedCosts = [1, 2, 4, 7, 11];
+  let expectedSpent = 0;
+  for (let lv = 0; lv < 5; lv++) {
+    assert.equal(getPerkNextCost(lv), expectedCosts[lv]);
+    const next = upgradeLabPerk(camp, 'bounty_protocol', 1000 + lv);
+    assert.ok(next);
+    expectedSpent += expectedCosts[lv];
+    assert.equal(getSpentStars(next.lab), expectedSpent);
+    assert.equal(getAvailableStars(next), 27 - expectedSpent);
+    camp = next;
+  }
+  assert.equal(getPerkNextCost(5), null);
+  assert.equal(upgradeLabPerk(camp, 'bounty_protocol', 2000), null);
+  assert.deepEqual(getLabBranchLevels(camp.lab, 'economy'), { current: 5, max: 20 });
+
+  // Total cost to max all 12 perks to Lv.5 = 300★
+  const maxedLab: LabAllocations = {};
+  for (const id of LAB_PERK_IDS) maxedLab[id] = 5;
+  assert.equal(getSpentStars(maxedLab), 300);
+
+  // Smooth Lv.4-5 extensions on legacy 6 perks
+  const lv5Bonuses = computeLabBonuses(maxedLab);
+  assert.equal(lv5Bonuses.startingGoldBonus, 80);
+  assert.equal(lv5Bonuses.podVeteranChance, 0.55);
+  assert.equal(lv5Bonuses.empCooldownReduction, 0.52);
+  assert.equal(getEffectiveEmpCooldown(lv5Bonuses), 17);
+  assert.equal(getEffectiveWallRemoveCost(lv5Bonuses), 0);
+  assert.equal(lv5Bonuses.sellRefundBonus, 0.25);
+  assert.equal(lv5Bonuses.maxLivesBonus, 12);
+  assert.equal(lv5Bonuses.fusionGoldBonus, 42);
+
+  // Legacy 6-perk save (levels 0..3, no new perk keys) loads intact without data loss
+  const legacyStars: Record<number, number> = {};
+  for (let id = 1; id <= 15; id++) legacyStars[id] = 3; // 45★ budget
+  const legacyRaw = JSON.stringify({
+    stars: legacyStars,
+    endlessBest: 12,
+    lab: {
+      starting_gold: 3, // 7★
+      pod_veteran: 2, // 3★
+      emp_overclock: 3, // 7★
+      salvage_ops: 1, // 1★
+      outpost_armor: 3, // 7★
+      fusion_yield: 2, // 3★ -> total 28★ <= 45★
+    },
+    labUpdatedAt: 1700000000000,
+    updatedAt: 1700000000000,
+  });
+  const mem = createMemStorage();
+  mem.setItem(CAMPAIGN_KEY, legacyRaw);
+  const loaded = loadCampaignData(mem);
+  assert.deepEqual(loaded.lab, {
+    starting_gold: 3,
+    pod_veteran: 2,
+    emp_overclock: 3,
+    salvage_ops: 1,
+    outpost_armor: 3,
+    fusion_yield: 2,
+  });
+  assert.equal(getSpentStars(loaded.lab), 28);
+  assert.equal(getAvailableStars(loaded), 17);
+
+  // Free respec returns all stars cleanly
+  const respecced = respecLab(loaded, 1700000005000);
+  assert.deepEqual(respecced.lab, {});
+  assert.equal(getAvailableStars(respecced), 45);
+});
+
+test('Command Lab 2.0: all 6 new perks apply accurately at Lv.>0 and are exact no-ops at Lv.0', () => {
+  const zero = computeLabBonuses({});
+
+  // 1) bounty_protocol (+3%..+15% kill gold, exact no-op at Lv.0)
+  assert.deepEqual(computeKillBountyGold(10, zero, 0), { gold: 10, nextCarry: 0 });
+  const bountyLv1 = computeLabBonuses({ bounty_protocol: 1 });
+  const bountyLv5 = computeLabBonuses({ bounty_protocol: 5 });
+  assert.equal(bountyLv1.killBountyBonus, 0.03);
+  assert.equal(bountyLv5.killBountyBonus, 0.15);
+  let carry1 = 0;
+  let total1 = 0;
+  let carry5 = 0;
+  let total5 = 0;
+  for (let i = 0; i < 100; i++) {
+    const r1 = computeKillBountyGold(3, bountyLv1, carry1);
+    total1 += r1.gold;
+    carry1 = r1.nextCarry;
+    const r5 = computeKillBountyGold(3, bountyLv5, carry5);
+    total5 += r5.gold;
+    carry5 = r5.nextCarry;
+  }
+  assert.equal(total1, 309); // exact +3% over 300 base gold
+  assert.equal(total5, 345); // exact +15% over 300 base gold
+
+  // 2) synergy_amp (+5%..+30% bonus damage across all 6 elemental synergies, no-op at Lv.0)
+  const synLv5 = computeLabBonuses({ synergy_amp: 5 });
+  assert.equal(synLv5.synergyDamageBonus, 0.3);
+  const frostedEnemy = { slowTimer: 2, freezeTimer: 0, burnTimer: 0, armor: 5, armorPct: 0, armorHp: 0 };
+  const baseCond = evaluateTowerSynergy('tesla_coil', frostedEnemy, false, zero.synergyDamageBonus);
+  const ampCond = evaluateTowerSynergy('tesla_coil', frostedEnemy, false, synLv5.synergyDamageBonus);
+  assert.ok(baseCond && ampCond);
+  assert.equal(baseCond.damageMul, 1.15);
+  assert.equal(ampCond.damageMul, 1.195); // 1 + 0.15 * 1.30
+
+  const baseBrittle = evaluateTowerSynergy('railgun', frostedEnemy, false, zero.synergyDamageBonus);
+  const ampBrittle = evaluateTowerSynergy('railgun', frostedEnemy, false, synLv5.synergyDamageBonus);
+  assert.ok(baseBrittle && ampBrittle);
+  assert.equal(baseBrittle.damageMul, 1.2);
+  assert.equal(ampBrittle.damageMul, 1.26); // 1 + 0.20 * 1.30
+
+  const burningEnemy = { slowTimer: 0, freezeTimer: 0, burnTimer: 3, armor: 0, armorPct: 0, armorHp: 0 };
+  const baseThermal = evaluateTowerSynergy('acid_mist', burningEnemy, false, zero.synergyDamageBonus);
+  const ampThermal = evaluateTowerSynergy('acid_mist', burningEnemy, false, synLv5.synergyDamageBonus);
+  assert.ok(baseThermal && ampThermal);
+  assert.equal(baseThermal.aoeDamageMul, 0.35);
+  assert.equal(ampThermal.aoeDamageMul, 0.455); // 0.35 * 1.30
+
+  const baseOverheat = evaluateTowerSynergy('laser', burningEnemy, false, zero.synergyDamageBonus);
+  const ampOverheat = evaluateTowerSynergy('laser', burningEnemy, false, synLv5.synergyDamageBonus);
+  assert.ok(baseOverheat && ampOverheat);
+  assert.equal(baseOverheat.damageMul, 1.15);
+  assert.equal(ampOverheat.damageMul, 1.195);
+
+  const acidEnemy = { slowTimer: 0, freezeTimer: 0, burnTimer: 0, acidTimer: 3, armor: 0, armorPct: 0, armorHp: 0 };
+  const baseCorr = evaluateTowerSynergy('gatling', acidEnemy, false, zero.synergyDamageBonus);
+  const ampCorr = evaluateTowerSynergy('gatling', acidEnemy, false, synLv5.synergyDamageBonus);
+  assert.ok(baseCorr && ampCorr);
+  assert.equal(baseCorr.damageMul, 1.15);
+  assert.equal(ampCorr.damageMul, 1.195);
+
+  const gravEnemy = { slowTimer: 0, freezeTimer: 0, burnTimer: 0, gravityTimer: 2, armor: 0, armorPct: 0, armorHp: 0 };
+  const baseSing = evaluateTowerSynergy('mortar', gravEnemy, true, zero.synergyDamageBonus);
+  const ampSing = evaluateTowerSynergy('mortar', gravEnemy, true, synLv5.synergyDamageBonus);
+  assert.ok(baseSing && ampSing);
+  assert.equal(baseSing.damageMul, 1.15);
+  assert.equal(ampSing.damageMul, 1.195);
+
+  // 3) terrain_mastery (+2%..+12% Classic high/low ground, +2%..+10% Maze power_node, no-op at Lv.0)
+  const terLv5 = computeLabBonuses({ terrain_mastery: 5 });
+  assert.equal(terLv5.terrainMasteryBonus, 0.12);
+  assert.equal(terLv5.powerNodeBonus, 0.1);
+  const c2 = getClassicMapConfig(2);
+  const c2Grid = createGridForClassicMap(2);
+  const hgPad = c2.buildPads.find((p) => p.type === 'high_ground')!;
+  const lgPad = c2.buildPads.find((p) => p.type === 'low_ground')!;
+  const baseHg = getClassicPadBonuses(c2, hgPad.c, hgPad.r, c2Grid, 'laser', zero.terrainMasteryBonus);
+  const boostHg = getClassicPadBonuses(c2, hgPad.c, hgPad.r, c2Grid, 'laser', terLv5.terrainMasteryBonus);
+  assert.equal(baseHg.rangeMul, 1.2);
+  assert.equal(boostHg.rangeMul, 1.32);
+  const baseLg = getClassicPadBonuses(c2, lgPad.c, lgPad.r, c2Grid, 'mortar', zero.terrainMasteryBonus);
+  const boostLg = getClassicPadBonuses(c2, lgPad.c, lgPad.r, c2Grid, 'mortar', terLv5.terrainMasteryBonus);
+  assert.equal(baseLg.splashMul, 1.2);
+  assert.equal(boostLg.splashMul, 1.32);
+  assert.equal(getEffectivePowerNodeRateMul(zero), 1.2);
+  assert.equal(getEffectivePowerNodeRateMul(terLv5), 1.3);
+
+  // 4) boss_breaker (+3%..+18% vs mini-bosses & final bosses only, no-op at Lv.0)
+  const bossLv5 = computeLabBonuses({ boss_breaker: 5 });
+  assert.equal(bossLv5.bossDamageBonus, 0.18);
+  assert.equal(getBossDamageMultiplier('boss_titan', zero), 1);
+  assert.equal(getBossDamageMultiplier('phase_stalker', zero), 1);
+  assert.equal(getBossDamageMultiplier('normal', bossLv5), 1);
+  assert.equal(getBossDamageMultiplier('tank', bossLv5), 1);
+  assert.equal(getBossDamageMultiplier('phase_stalker', bossLv5), 1.18);
+  assert.equal(getBossDamageMultiplier('bile_carrier', bossLv5), 1.18);
+  assert.equal(getBossDamageMultiplier('aegis_walker', bossLv5), 1.18);
+  assert.equal(getBossDamageMultiplier('boss_titan', bossLv5), 1.18);
+  assert.equal(getBossDamageMultiplier('boss_chrono_weaver', bossLv5), 1.18);
+
+  // 5) barricade_engineering (+8%..+45% HP & -5%..-25% cooldown, no-op at Lv.0)
+  const barLv5 = computeLabBonuses({ barricade_engineering: 5 });
+  assert.equal(barLv5.barricadeHpBonus, 0.45);
+  assert.equal(barLv5.barricadeCooldownReduction, 0.25);
+  assert.equal(getBarricadeMaxHp('steel', 1 + zero.barricadeHpBonus), BARRICADE_DEFS.steel.maxHp);
+  assert.equal(getBarricadePlaceCooldown(1 - zero.barricadeCooldownReduction), BARRICADE_PLACE_COOLDOWN_SEC);
+  assert.equal(getBarricadeMaxHp('steel', 1 + barLv5.barricadeHpBonus), Math.round(220 * 1.45));
+  assert.equal(getBarricadeMaxHp('energy', 1 + barLv5.barricadeHpBonus), Math.round(900 * 1.45));
+  assert.equal(getBarricadePlaceCooldown(1 - barLv5.barricadeCooldownReduction), 9);
+
+  const c1 = getClassicMapConfig(1);
+  const roadTile = c1.paths[0][2];
+  const bars: ClassicBarricade[] = [];
+  const placed = placeBarricade(c1, bars, roadTile.c, roadTile.r, 'steel', 500, 0, {
+    hpMul: 1 + barLv5.barricadeHpBonus,
+    cooldownMul: 1 - barLv5.barricadeCooldownReduction,
+  });
+  assert.ok(placed);
+  assert.equal(placed.barricade.maxHp, 319);
+  assert.equal(placed.barricade.hp, 319);
+  assert.equal(placed.nextCooldown, 9);
+  const upgraded = upgradeBarricade(placed.barricade, 500, 1, 1 + barLv5.barricadeHpBonus);
+  assert.ok(upgraded);
+  assert.equal(placed.barricade.maxHp, Math.round(520 * 1.45));
+
+  // 6) early_wave_bonus (+10%..+60% early wave call bonus gold, no-op at Lv.0)
+  const earlyLv5 = computeLabBonuses({ early_wave_bonus: 5 });
+  assert.equal(earlyLv5.earlyWaveGoldBonus, 0.6);
+  assert.equal(getEffectiveEarlyWaveBonus(4, zero), computeEarlyWaveBonus(4));
+  assert.equal(getEffectiveEarlyWaveBonus(4, earlyLv5), Math.round(computeEarlyWaveBonus(4) * 1.6));
+  assert.equal(getEffectiveEarlyWaveBonus(10, earlyLv5), Math.round(24 * 1.6));
+});
+
+test('Command Lab 2.0: maxed 35 maps x 3 difficulties + 32 contracts + 12 perks Lv.5 + Weekly fits CLOUD_VALUE_LIMIT (4096 B)', () => {
+  const fullMaze: Record<number, number> = {};
+  const fullDiffClears: Record<number, 'insane'> = {};
+  for (let id = 1; id <= 15; id++) {
+    fullMaze[id] = 3;
+    fullDiffClears[id] = 'insane';
+  }
+  const fullClassic: Record<number, number> = {};
+  const fullClassicClears: Record<number, 'insane'> = {};
+  for (let id = 1; id <= 20; id++) {
+    fullClassic[id] = 3;
+    fullClassicClears[id] = 'insane';
+  }
+  const fullLab: LabAllocations = {};
+  for (const id of LAB_PERK_IDS) fullLab[id] = 5;
+
+  const maxedProfile: CampaignData = {
+    stars: fullMaze,
+    classicStars: fullClassic,
+    starsByDifficulty: {
+      normal: { ...fullMaze },
+      hard: { ...fullMaze },
+      insane: { ...fullMaze },
+    },
+    classicStarsByDifficulty: {
+      normal: { ...fullClassic },
+      hard: { ...fullClassic },
+      insane: { ...fullClassic },
+    },
+    difficultyClears: fullDiffClears,
+    classicHardClears: fullClassicClears,
+    endlessBest: 85,
+    lab: fullLab,
+    labUpdatedAt: 1798720000000,
+    updatedAt: 1798720000000,
+    contracts: [...CONTRACT_IDS],
+    dailyBest: { date: '2026-12-31', wave: 16, stars: 3, pathLen: 48 },
+    weeklyProgress: { weekKey: '2026-W53', clearedStages: 3, rewardClaimed: true },
+    weeklyBonusStars: 12,
+    adBonusStars: 6,
+  };
+
+  const json = JSON.stringify(maxedProfile);
+  const byteLen = Buffer.byteLength(json, 'utf8');
+  assert.ok(
+    byteLen <= CLOUD_VALUE_LIMIT,
+    `Maxed Lab 2.0 profile exceeded CLOUD_VALUE_LIMIT (${CLOUD_VALUE_LIMIT} B): ${byteLen} B`
+  );
+
+  // Round-trip through storage parser preserves all 12 perks at Lv.5
+  const mem = createMemStorage();
+  mem.setItem(CAMPAIGN_KEY, json);
+  const parsed = loadCampaignData(mem);
+  assert.equal(getSpentStars(parsed.lab), 300);
+  for (const id of LAB_PERK_IDS) {
+    assert.equal(parsed.lab?.[id], 5, `Perk ${id} did not round-trip at Lv.5`);
+  }
+});
+
+test('Command Lab 2.0: 100% 6-locale parity for 3 branches, 12 perks, Lv./5, and Codex mechanics', () => {
+  const lab2Keys = [
+    'lab.lv',
+    'codex.mech.lab.body',
+    'lab.branch.economy.name',
+    'lab.branch.economy.sub',
+    'lab.branch.firepower.name',
+    'lab.branch.firepower.sub',
+    'lab.branch.defense.name',
+    'lab.branch.defense.sub',
+    'lab.perk.bounty_protocol.name',
+    'lab.perk.bounty_protocol.desc',
+    'lab.perk.synergy_amp.name',
+    'lab.perk.synergy_amp.desc',
+    'lab.perk.terrain_mastery.name',
+    'lab.perk.terrain_mastery.desc',
+    'lab.perk.boss_breaker.name',
+    'lab.perk.boss_breaker.desc',
+    'lab.perk.barricade_engineering.name',
+    'lab.perk.barricade_engineering.desc',
+    'lab.perk.early_wave_bonus.name',
+    'lab.perk.early_wave_bonus.desc',
+  ] as const;
+
+  const enCount = getTranslationKeys('en').length;
+  for (const lang of LANGS) {
+    assert.equal(
+      getTranslationKeys(lang).length,
+      enCount,
+      `Locale ${lang} key count mismatch vs EN (${enCount})`
+    );
+    for (const k of lab2Keys) {
+      const val = getRawTranslation(lang, k);
+      assert.ok(typeof val === 'string' && val.trim().length > 0, `Locale ${lang} missing/empty ${k}`);
+      assert.ok(!val.includes('TODO-L10N-'), `Locale ${lang} has stub on ${k}`);
+    }
+    assert.ok(
+      getRawTranslation(lang, 'lab.lv')?.includes('/5'),
+      `Locale ${lang} lab.lv should reference /5`
+    );
+  }
+  const mech = getCodexMechanicsData();
+  assert.equal(mech.labPerkCount, 12);
+  assert.equal(mech.labMaxLevel, 5);
+  assert.deepEqual(mech.labLevelCosts, [1, 2, 4, 7, 11]);
+});

@@ -342,7 +342,7 @@ export interface CodexMechanicsData {
   earlyPerEnemyGold: number;
   labPerkCount: number;
   labMaxLevel: number;
-  labLevelCosts: readonly [number, number, number];
+  labLevelCosts: readonly number[];
   contractsPerBonusStar: number;
   maxContractBonusStars: number;
   dailyTotalWaves: number;

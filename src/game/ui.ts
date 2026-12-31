@@ -10,6 +10,7 @@ import {
   BARRICADE_TIERS,
   getBarricadeAt,
   getBarricadeBuildCost,
+  getBarricadeMaxHp,
   getBarricadeRepairCost,
   getBarricadeSalvageValue,
   getBarricadeUpgradeCost,
@@ -20,7 +21,6 @@ import {
   FUSION_RECIPES,
   TOWER_DEFS,
   canCallWaveEarly,
-  computeEarlyWaveBonus,
   findFusionPair,
   getAdjacencyBuffs,
   getAvailableFusions,
@@ -97,23 +97,29 @@ import {
 import { SECTORS, getSectorConfig } from './levels.ts';
 import {
   CONTRACTS_PER_BONUS_STAR,
+  LAB_BRANCHES,
+  LAB_BRANCH_IDS,
   LAB_MAX_LEVEL,
   LAB_PERKS,
-  LAB_PERK_IDS,
   MAX_CONTRACT_BONUS_STARS,
+  SELL_REFUND_BONUSES,
   canUpgradeLabPerk,
   computeLabBonuses,
   getAdBonusStars,
   getAvailableStars,
   getClassicStarsTotal,
   getContractBonusStars,
+  getEffectiveEarlyWaveBonus,
+  getEffectivePowerNodeRateMul,
   getEffectiveWallRemoveCost,
+  getLabBranchLevels,
   getMapStars,
   getMazeStarsTotal,
   getModeStarsTotalForDifficulty,
   getPerkLevel,
   getPerkNextCost,
   getSpentStars,
+  getWeeklyBonusStars,
   type LabBonuses,
 } from './meta.ts';
 import {
@@ -153,6 +159,7 @@ import {
   CLASSIC_BUILD_ORDER,
   DAILY_SECTOR_ID,
   PODS_PER_DRAFT,
+  WALL_REMOVE_COST,
   WEEKLY_SECTOR_ID,
   type AbilityLoadout,
   type BarricadeTier,
@@ -2090,9 +2097,21 @@ function formatLabPerkValue(perkId: LabPerkId, level: number): string {
   if (perkId === 'salvage_ops') {
     if (lv === 0) return `0${goldUnit} / +0%`;
     const disc = LAB_PERKS.salvage_ops.values[lv - 1];
-    const sellPct = lv * 5;
-    const wallTxt = lv >= LAB_MAX_LEVEL ? t('lab.freeCost') : `-${disc}${goldUnit}`;
+    const sellPct = Math.round(SELL_REFUND_BONUSES[lv - 1] * 100);
+    const wallTxt = disc >= WALL_REMOVE_COST ? t('lab.freeCost') : `-${disc}${goldUnit}`;
     return `${wallTxt} / +${sellPct}%`;
+  }
+  if (perkId === 'terrain_mastery') {
+    const classicPct = lv > 0 ? Math.round(LAB_PERKS.terrain_mastery.values[lv - 1] * 100) : 0;
+    const nodePct =
+      lv > 0 ? Math.round((LAB_PERKS.terrain_mastery.secondaryValues?.[lv - 1] ?? 0) * 100) : 0;
+    return `+${classicPct}% / +${nodePct}%`;
+  }
+  if (perkId === 'barricade_engineering') {
+    const hpPct = lv > 0 ? Math.round(LAB_PERKS.barricade_engineering.values[lv - 1] * 100) : 0;
+    const cdPct =
+      lv > 0 ? Math.round((LAB_PERKS.barricade_engineering.secondaryValues?.[lv - 1] ?? 0) * 100) : 0;
+    return `+${hpPct}% HP / -${cdPct}%`;
   }
   const val = lv > 0 ? LAB_PERKS[perkId].values[lv - 1] : 0;
   if (perkId === 'starting_gold' || perkId === 'fusion_yield') {
@@ -2104,13 +2123,24 @@ function formatLabPerkValue(perkId: LabPerkId, level: number): string {
   if (perkId === 'emp_overclock') {
     return `-${Math.round(val * 100)}%`;
   }
+  if (
+    perkId === 'bounty_protocol' ||
+    perkId === 'synergy_amp' ||
+    perkId === 'boss_breaker' ||
+    perkId === 'early_wave_bonus'
+  ) {
+    return `+${Math.round(val * 100)}%`;
+  }
   return `${Math.round(val * 100)}%`;
 }
 
 export function renderLabModal(dom: GameDOM, campaign: CampaignData): void {
   const free = getAvailableStars(campaign);
   const spent = getSpentStars(campaign.lab);
-  const bonusTotal = getContractBonusStars(campaign.contracts) + getAdBonusStars(campaign.adBonusStars);
+  const bonusTotal =
+    getContractBonusStars(campaign.contracts) +
+    getAdBonusStars(campaign.adBonusStars) +
+    getWeeklyBonusStars(campaign.weeklyBonusStars);
   dom.labStarsFree.textContent = t('lab.free', { n: free });
   dom.labStarsSpent.textContent = t('lab.spent', { n: spent });
   if (bonusTotal > 0) {
@@ -2120,44 +2150,72 @@ export function renderLabModal(dom: GameDOM, campaign: CampaignData): void {
     dom.labStarsBonus.style.display = 'none';
   }
   dom.btnLabRespec.disabled = spent <= 0;
+  updateLabBadges(dom, campaign);
 
   let html = '';
-  for (const id of LAB_PERK_IDS) {
-    const def = LAB_PERKS[id];
-    const lv = getPerkLevel(campaign.lab, id);
-    const nextCost = getPerkNextCost(lv);
-    const canBuy = canUpgradeLabPerk(campaign, id);
-    let pips = '';
-    for (let i = 1; i <= LAB_MAX_LEVEL; i++) {
-      pips += `<span class="lab-pip${i <= lv ? ' filled' : ''}"></span>`;
-    }
-    const currVal = formatLabPerkValue(id, lv);
-    const bonusText =
-      lv < LAB_MAX_LEVEL
+  for (const branchId of LAB_BRANCH_IDS) {
+    const branch = LAB_BRANCHES[branchId];
+    const branchLv = getLabBranchLevels(campaign.lab, branchId);
+    let cardsHtml = '';
+    for (const id of branch.perks) {
+      const def = LAB_PERKS[id];
+      const lv = getPerkLevel(campaign.lab, id);
+      const nextCost = getPerkNextCost(lv);
+      const canBuy = canUpgradeLabPerk(campaign, id);
+      const isMax = nextCost === null;
+      let pips = '';
+      for (let i = 1; i <= LAB_MAX_LEVEL; i++) {
+        pips += `<span class="lab-pip${i <= lv ? ' filled' : ''}"></span>`;
+      }
+      const currVal = formatLabPerkValue(id, lv);
+      const bonusText = !isMax
         ? `${t('lab.bonusCurr', { v: currVal })} → ${t('lab.bonusNext', { v: formatLabPerkValue(id, lv + 1) })}`
         : `${t('lab.bonusCurr', { v: currVal })} · ${t('lab.max')}`;
-    const btnLabel = nextCost === null ? t('lab.max') : `${nextCost}★`;
-    const btnCls = nextCost === null ? 'lab-upgrade-btn is-max' : 'lab-upgrade-btn';
-    html += `
-      <div class="lab-perk-card">
-        <div class="lab-perk-icon" style="color: ${def.accent}; border-color: ${def.accent}66;" aria-hidden="true">${def.icon}</div>
-        <div class="lab-perk-meta">
-          <div class="lab-perk-head">
-            <span class="lab-perk-name">${t(`lab.perk.${id}.name` as TKey)}</span>
-            <span class="lab-pips" aria-label="${t('lab.lv', { n: lv })}">${pips}</span>
+      const btnLabel = isMax ? t('lab.max') : `★ ${nextCost}`;
+      const btnCls = isMax ? 'lab-upgrade-btn is-max' : 'lab-upgrade-btn';
+      const cardCls = isMax
+        ? 'lab-perk-card is-max'
+        : canBuy
+          ? 'lab-perk-card can-buy'
+          : 'lab-perk-card';
+      cardsHtml += `
+        <div class="${cardCls}" data-lab-perk="${id}" style="--perk-accent: ${def.accent};">
+          <div class="lab-perk-icon" style="color: ${def.accent}; border-color: ${def.accent}66;" aria-hidden="true">${def.icon}</div>
+          <div class="lab-perk-meta">
+            <div class="lab-perk-head">
+              <span class="lab-perk-name">${t(`lab.perk.${id}.name` as TKey)}</span>
+              <span class="lab-pips" role="progressbar" aria-valuemin="0" aria-valuemax="${LAB_MAX_LEVEL}" aria-valuenow="${lv}" aria-label="${t('lab.lv', { n: lv })}">${pips}</span>
+            </div>
+            <div class="lab-perk-desc">${t(`lab.perk.${id}.desc` as TKey)}</div>
+            <div class="lab-perk-bonus tabular-nums">${bonusText}</div>
           </div>
-          <div class="lab-perk-desc">${t(`lab.perk.${id}.desc` as TKey)}</div>
-          <div class="lab-perk-bonus tabular-nums">${bonusText}</div>
+          <button
+            type="button"
+            class="${btnCls} tabular-nums"
+            data-lab-upgrade="${id}"
+            ${canBuy ? '' : 'disabled'}
+          >
+            ${btnLabel}
+          </button>
         </div>
-        <button
-          type="button"
-          class="${btnCls} tabular-nums"
-          data-lab-upgrade="${id}"
-          ${canBuy ? '' : 'disabled'}
-        >
-          ${btnLabel}
-        </button>
-      </div>
+      `;
+    }
+    html += `
+      <section class="lab-branch" data-lab-branch="${branchId}" style="--branch-accent: ${branch.accent};">
+        <header class="lab-branch-head">
+          <div class="lab-branch-title-wrap">
+            <span class="lab-branch-icon" style="color: ${branch.accent}; border-color: ${branch.accent}55;" aria-hidden="true">${branch.icon}</span>
+            <div class="lab-branch-titles">
+              <h3 class="lab-branch-title">${t(`lab.branch.${branchId}.name` as TKey)}</h3>
+              <p class="lab-branch-sub">${t(`lab.branch.${branchId}.sub` as TKey)}</p>
+            </div>
+          </div>
+          <span class="lab-branch-progress tabular-nums">${branchLv.current}/${branchLv.max}</span>
+        </header>
+        <div class="lab-branch-grid">
+          ${cardsHtml}
+        </div>
+      </section>
     `;
   }
   dom.labPerksList.innerHTML = html;
@@ -2560,7 +2618,9 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
   });
   if (earlyAvailable) {
     dom.btnEarlyWave.style.display = 'inline-flex';
-    dom.btnEarlyWave.textContent = t('btn.earlyWave', { n: computeEarlyWaveBonus(aliveEnemies) });
+    dom.btnEarlyWave.textContent = t('btn.earlyWave', {
+      n: getEffectiveEarlyWaveBonus(aliveEnemies, bonuses),
+    });
   } else {
     dom.btnEarlyWave.style.display = 'none';
   }
@@ -2862,10 +2922,18 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
         buffPills.push(`<span class="buff-pill">+${Math.round((adj.rateMul - 1) * 100)}% ${t('unit.spd')}</span>`);
       }
       if (isClassic && classicMap) {
-        const padBonus = getClassicPadBonuses(classicMap, selTower.c, selTower.r, state.grid, selTower.type);
+        const padBonus = getClassicPadBonuses(
+          classicMap,
+          selTower.c,
+          selTower.r,
+          state.grid,
+          selTower.type,
+          bonuses.terrainMasteryBonus
+        );
         buffPills.push(...buildTerrainModPills(padBonus));
       } else if (isPowerNode(effectiveId, selTower.c, selTower.r, state.dailyDate, state.mode)) {
-        buffPills.push(`<span class="buff-pill power-node">⚡ +20% ${t('unit.spd')}</span>`);
+        const nodePct = Math.round((getEffectivePowerNodeRateMul(bonuses) - 1) * 100);
+        buffPills.push(`<span class="buff-pill power-node">⚡ +${nodePct}% ${t('unit.spd')}</span>`);
       }
       if (buffPills.length > 0) {
         dom.inspectorSub.classList.add('has-buffs');
@@ -2947,11 +3015,11 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
             : effPadType === 'overcharge'
               ? t('classic.pad.overchargeTitle')
               : t('classic.pad.title');
-      updateClassicPadPreviewSub(dom, state);
+      updateClassicPadPreviewSub(dom, state, bonuses.terrainMasteryBonus);
       const affordMask = CLASSIC_BUILD_ORDER.map((id) =>
         state.gold >= getClassicTowerCost(id) ? '1' : '0'
       ).join('');
-      const buyKey = `${getLang()}:${selClassicPad.c},${selClassicPad.r}:${effPadType}:${affordMask}:${state.weeklyWeek ?? ''}`;
+      const buyKey = `${getLang()}:${selClassicPad.c},${selClassicPad.r}:${effPadType}:${affordMask}:${bonuses.terrainMasteryBonus}:${state.weeklyWeek ?? ''}`;
       dom.inspectorClassicBuy.style.display = 'flex';
       if (dom.inspectorClassicBuy.dataset.renderKey !== buyKey) {
         dom.inspectorClassicBuy.dataset.renderKey = buyKey;
@@ -2962,7 +3030,14 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
           const weeklyAllowed = !isClassicWeekly || isTowerAllowedInWeekly(id, state.weeklyWeek);
           const canBuy = weeklyAllowed && state.gold >= cost;
           const mods = classicMap
-            ? getClassicPadBonuses(classicMap, selClassicPad.c, selClassicPad.r, state.grid, id)
+            ? getClassicPadBonuses(
+                classicMap,
+                selClassicPad.c,
+                selClassicPad.r,
+                state.grid,
+                id,
+                bonuses.terrainMasteryBonus
+              )
             : { rangeMul: 1, fireRateMul: 1, splashMul: 1 };
           let terrainTag = '';
           if (mods.splashMul > 1) {
@@ -3061,13 +3136,14 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
       const affordMask = BARRICADE_TIERS.map((trId) =>
         state.gold >= getBarricadeBuildCost(trId, weeklyBarMods.costMul) ? '1' : '0'
       ).join('');
-      const barKey = `${getLang()}:bar-b:${selClassicRoad.c},${selClassicRoad.r}:${activeBars}/${maxBars}:${cdSec}:${affordMask}:${state.weeklyWeek ?? ''}`;
+      const barKey = `${getLang()}:bar-b:${selClassicRoad.c},${selClassicRoad.r}:${activeBars}/${maxBars}:${cdSec}:${affordMask}:${bonuses.barricadeHpBonus}:${state.weeklyWeek ?? ''}`;
       if (dom.inspectorClassicBarricade.dataset.renderKey !== barKey) {
         dom.inspectorClassicBarricade.dataset.renderKey = barKey;
         const cdBadge =
           cdSec > 0
             ? `<span class="barricade-status is-cd">${t('barricade.cooldown', { s: cdSec })}</span>`
             : `<span class="barricade-status is-ready">${t('barricade.ready')}</span>`;
+        const barHpMul = 1 + bonuses.barricadeHpBonus;
         const tierBtns = BARRICADE_TIERS.map((tier: BarricadeTier) => {
           const def = BARRICADE_DEFS[tier];
           const buildCost = getBarricadeBuildCost(tier, weeklyBarMods.costMul);
@@ -3076,6 +3152,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
             def.thornsPct > 0
               ? `<span class="barricade-tier-thorns">${t('barricade.thorns', { pct: Math.round(def.thornsPct * 100) })}</span>`
               : '';
+          const effMaxHp = getBarricadeMaxHp(tier, barHpMul);
           return `
             <button
               type="button"
@@ -3085,7 +3162,7 @@ export function updateHUD(dom: GameDOM, state: GameState, labBonuses?: LabBonuse
             >
               ${renderBarricadeIconHtml(tier, 30)}
               <span class="classic-buy-name">${t(`barricade.${tier}.short` as TKey)}</span>
-              <span class="barricade-tier-hp">${def.maxHp} HP</span>
+              <span class="barricade-tier-hp">${effMaxHp} HP</span>
               ${thornsLine}
               <span class="classic-buy-meta">${buildCost}${g}</span>
             </button>
@@ -3178,19 +3255,27 @@ function buildTerrainModPills(mods: {
     pills.push(`<span class="buff-pill power-node">⚡ ${t('classic.pad.bonus.overcharge')}</span>`);
   }
   if (mods.rangeMul > 1) {
-    pills.push(`<span class="buff-pill fortified">🎯 ${t('classic.pad.bonus.highGround')}</span>`);
+    const pct = Math.round((mods.rangeMul - 1) * 100);
+    const label = t('classic.pad.bonus.highGround').replace('+20%', `+${pct}%`);
+    pills.push(`<span class="buff-pill fortified">🎯 ${label}</span>`);
   } else if (mods.rangeMul < 1) {
     pills.push(`<span class="buff-pill debuff">↘ ${t('classic.pad.bonus.lowGroundPenalty')}</span>`);
   }
   if (mods.splashMul > 1) {
-    pills.push(`<span class="buff-pill low-ground">◉ ${t('classic.pad.bonus.lowGroundSplash')}</span>`);
+    const pct = Math.round((mods.splashMul - 1) * 100);
+    const label = t('classic.pad.bonus.lowGroundSplash').replace('+20%', `+${pct}%`);
+    pills.push(`<span class="buff-pill low-ground">◉ ${label}</span>`);
   } else if (mods.splashMul < 1) {
     pills.push(`<span class="buff-pill debuff">↘ ${t('classic.pad.bonus.highGroundPenalty')}</span>`);
   }
   return pills;
 }
 
-export function updateClassicPadPreviewSub(dom: GameDOM, state: GameState): void {
+export function updateClassicPadPreviewSub(
+  dom: GameDOM,
+  state: GameState,
+  terrainMasteryBonus = 0
+): void {
   if (state.mode !== 'classic' || !state.selectedCell) return;
   const map = getClassicMapConfig(state.classicSectorId);
   const pad = getClassicBuildPad(map, state.selectedCell.c, state.selectedCell.r);
@@ -3202,7 +3287,8 @@ export function updateClassicPadPreviewSub(dom: GameDOM, state: GameState): void
     pad.c,
     pad.r,
     state.grid,
-    state.classicPreviewTower ?? undefined
+    state.classicPreviewTower ?? undefined,
+    terrainMasteryBonus
   );
   const pills = buildTerrainModPills(mods);
   const roleNote = state.classicPreviewTower

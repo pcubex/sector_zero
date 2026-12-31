@@ -187,8 +187,10 @@ function hasArmor(enemy: SynergyTargetSnapshot): boolean {
 export function evaluateTowerSynergy(
   towerType: TowerId,
   enemy: SynergyTargetSnapshot,
-  isSplash = false
+  isSplash = false,
+  synergyAmpBonus = 0
 ): SynergyEvalResult | null {
+  const amp = Number.isFinite(synergyAmpBonus) && synergyAmpBonus > 0 ? synergyAmpBonus : 0;
   for (let i = 0; i < SYNERGY_LIST.length; i++) {
     const def = SYNERGY_LIST[i];
     if (!def.detonators.includes(towerType)) continue;
@@ -198,19 +200,27 @@ export function evaluateTowerSynergy(
 
     const extraChains =
       def.id === 'conductive' && towerType === 'tesla_coil' ? def.extraChains : 0;
+    const damageMul =
+      amp > 0 && def.damageMul > 1
+        ? +(1 + (def.damageMul - 1) * (1 + amp)).toFixed(4)
+        : def.damageMul;
+    const aoeDamageMul =
+      amp > 0 && def.aoeDamageMul > 0
+        ? +(def.aoeDamageMul * (1 + amp)).toFixed(4)
+        : def.aoeDamageMul;
 
     return {
       id: def.id,
       def,
       color: def.color,
       floatKey: def.floatKey,
-      damageMul: def.damageMul,
+      damageMul,
       extraChains,
       armorIgnorePct: def.armorIgnorePct,
       burnExtendSec: def.burnExtendSec,
       maxBurnTimer: def.maxBurnTimer,
       aoeRadius: def.aoeRadius,
-      aoeDamageMul: def.aoeDamageMul,
+      aoeDamageMul,
       aoeColor: def.aoeColor,
     };
   }

@@ -2509,7 +2509,8 @@ export function renderCanvas(
   state: GameState,
   particlePool: Particle[],
   floatPool: FloatingText[],
-  fontSans: string
+  fontSans: string,
+  terrainMasteryBonus = 0
 ): void {
   const cell = layout.cell;
   const w = layout.width;
@@ -2851,7 +2852,7 @@ export function renderCanvas(
       const stats = getTowerStats(tw.type, tw.level);
       const padBonus =
         isClassic && classicMap
-          ? getClassicPadBonuses(classicMap, c, r, state.grid, tw.type)
+          ? getClassicPadBonuses(classicMap, c, r, state.grid, tw.type, terrainMasteryBonus)
           : null;
       const effMul =
         tw.type === 'seismic_thumper'
@@ -2874,7 +2875,14 @@ export function renderCanvas(
       if (pad && !isClassicDebrisBlocked(state.grid, pad)) {
         const previewEl = state.classicPreviewTower ?? 'gatling';
         const def = TOWER_DEFS[previewEl];
-        const padBonus = getClassicPadBonuses(classicMap, c, r, state.grid, previewEl);
+        const padBonus = getClassicPadBonuses(
+          classicMap,
+          c,
+          r,
+          state.grid,
+          previewEl,
+          terrainMasteryBonus
+        );
         const effMul = previewEl === 'seismic_thumper' ? padBonus.splashMul : padBonus.rangeMul;
         const effRange =
           getEffectiveTowerRange(def.range, def.targets, directiveMods) * effMul;

@@ -1683,7 +1683,8 @@ export function clearClassicDebris(
 
 export function getClassicTerrainTowerMods(
   padType: ClassicPadType | null,
-  towerType?: TowerId
+  towerType?: TowerId,
+  terrainBonus = 0
 ): { rangeMul: number; fireRateMul: number; splashMul: number } {
   if (!padType || padType === 'normal' || padType === 'debris') {
     return { rangeMul: 1, fireRateMul: 1, splashMul: 1 };
@@ -1691,32 +1692,35 @@ export function getClassicTerrainTowerMods(
   if (padType === 'overcharge') {
     return { rangeMul: 1, fireRateMul: CLASSIC_OVERCHARGE_RATE_MUL, splashMul: 1 };
   }
+  const extra = Number.isFinite(terrainBonus) && terrainBonus > 0 ? terrainBonus : 0;
   if (padType === 'high_ground') {
+    const highRangeMul = extra > 0 ? +(CLASSIC_HIGH_GROUND_RANGE_MUL + extra).toFixed(4) : CLASSIC_HIGH_GROUND_RANGE_MUL;
     if (towerType === undefined) {
       return {
-        rangeMul: CLASSIC_HIGH_GROUND_RANGE_MUL,
+        rangeMul: highRangeMul,
         fireRateMul: 1,
         splashMul: CLASSIC_HIGH_GROUND_SPLASH_MUL,
       };
     }
     return {
-      rangeMul: HIGH_GROUND_RANGE_TOWERS.has(towerType) ? CLASSIC_HIGH_GROUND_RANGE_MUL : 1,
+      rangeMul: HIGH_GROUND_RANGE_TOWERS.has(towerType) ? highRangeMul : 1,
       fireRateMul: 1,
       splashMul: TERRAIN_SPLASH_TOWERS.has(towerType) ? CLASSIC_HIGH_GROUND_SPLASH_MUL : 1,
     };
   }
   // low_ground
+  const lowSplashMul = extra > 0 ? +(CLASSIC_LOW_GROUND_SPLASH_MUL + extra).toFixed(4) : CLASSIC_LOW_GROUND_SPLASH_MUL;
   if (towerType === undefined) {
     return {
       rangeMul: CLASSIC_LOW_GROUND_RANGE_MUL,
       fireRateMul: 1,
-      splashMul: CLASSIC_LOW_GROUND_SPLASH_MUL,
+      splashMul: lowSplashMul,
     };
   }
   return {
     rangeMul: LOW_GROUND_RANGE_PENALTY_TOWERS.has(towerType) ? CLASSIC_LOW_GROUND_RANGE_MUL : 1,
     fireRateMul: 1,
-    splashMul: TERRAIN_SPLASH_TOWERS.has(towerType) ? CLASSIC_LOW_GROUND_SPLASH_MUL : 1,
+    splashMul: TERRAIN_SPLASH_TOWERS.has(towerType) ? lowSplashMul : 1,
   };
 }
 
@@ -1725,7 +1729,8 @@ export function getClassicPadBonuses(
   c: number,
   r: number,
   grid?: readonly (readonly CellValue[])[] | null,
-  towerType?: TowerId
+  towerType?: TowerId,
+  terrainBonus = 0
 ): {
   rangeMul: number;
   fireRateMul: number;
@@ -1735,7 +1740,7 @@ export function getClassicPadBonuses(
   const pad = getClassicBuildPad(map, c, r);
   if (!pad) return { rangeMul: 1, fireRateMul: 1, splashMul: 1, effectiveType: null };
   const effectiveType = getClassicPadEffectiveType(pad, grid);
-  const mods = getClassicTerrainTowerMods(effectiveType, towerType);
+  const mods = getClassicTerrainTowerMods(effectiveType, towerType, terrainBonus);
   return {
     ...mods,
     effectiveType,

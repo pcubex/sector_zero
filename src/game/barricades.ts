@@ -86,10 +86,22 @@ export const ENEMY_BARRICADE_DPS: Readonly<Record<EnemyKind, number>> = {
 export interface BarricadeCostOptions {
   maxBonus?: number;
   costMul?: number;
+  hpMul?: number;
+  cooldownMul?: number;
 }
 
 export function isBarricadeTier(val: unknown): val is BarricadeTier {
   return val === 'steel' || val === 'titanium' || val === 'energy';
+}
+
+export function getBarricadeMaxHp(tier: BarricadeTier, hpMul = 1): number {
+  const safeMul = Number.isFinite(hpMul) && hpMul > 0 ? hpMul : 1;
+  return Math.max(1, Math.round(BARRICADE_DEFS[tier].maxHp * safeMul));
+}
+
+export function getBarricadePlaceCooldown(cooldownMul = 1): number {
+  const safeMul = Number.isFinite(cooldownMul) && cooldownMul > 0 ? cooldownMul : 1;
+  return Math.max(1, +(BARRICADE_PLACE_COOLDOWN_SEC * safeMul).toFixed(2));
 }
 
 export function getBarricadeBuildCost(tier: BarricadeTier, costMul = 1): number {
@@ -178,16 +190,16 @@ export function placeBarricade(
   const activeCount = barricades.filter((b) => b.hp > 0).length;
   if (activeCount >= maxActive) return null;
   if (cooldown > 0) return null;
-  const def = BARRICADE_DEFS[tier];
   const buildCost = getBarricadeBuildCost(tier, opts?.costMul ?? 1);
   if (gold < buildCost) return null;
+  const maxHp = getBarricadeMaxHp(tier, opts?.hpMul ?? 1);
 
   const barricade: ClassicBarricade = {
     c,
     r,
     tier,
-    hp: def.maxHp,
-    maxHp: def.maxHp,
+    hp: maxHp,
+    maxHp,
     hitFlash: 0,
   };
   barricades.push(barricade);
@@ -195,23 +207,25 @@ export function placeBarricade(
     barricade,
     nextGold: gold - buildCost,
     cost: buildCost,
-    nextCooldown: BARRICADE_PLACE_COOLDOWN_SEC,
+    nextCooldown: getBarricadePlaceCooldown(opts?.cooldownMul ?? 1),
   };
 }
 
 export function upgradeBarricade(
   barricade: ClassicBarricade,
   gold: number,
-  costMul = 1
+  costMul = 1,
+  hpMul = 1
 ): { nextTier: BarricadeTier; nextGold: number; cost: number } | null {
   const curDef = BARRICADE_DEFS[barricade.tier];
   const upgradeCost = getBarricadeUpgradeCost(barricade.tier, costMul);
   if (!curDef || !curDef.upgradeTo || upgradeCost === null) return null;
   if (gold < upgradeCost) return null;
   const nextDef = BARRICADE_DEFS[curDef.upgradeTo];
+  const nextMaxHp = getBarricadeMaxHp(nextDef.tier, hpMul);
   barricade.tier = nextDef.tier;
-  barricade.maxHp = nextDef.maxHp;
-  barricade.hp = nextDef.maxHp;
+  barricade.maxHp = nextMaxHp;
+  barricade.hp = nextMaxHp;
   return {
     nextTier: nextDef.tier,
     nextGold: gold - upgradeCost,

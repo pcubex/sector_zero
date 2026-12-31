@@ -54,13 +54,21 @@ export interface ScreenShake {
   maxTimer: number;
 }
 
+export type LabBranchId = 'economy' | 'firepower' | 'defense';
+
 export type LabPerkId =
   | 'starting_gold'
   | 'pod_veteran'
   | 'emp_overclock'
   | 'salvage_ops'
   | 'outpost_armor'
-  | 'fusion_yield';
+  | 'fusion_yield'
+  | 'bounty_protocol'
+  | 'synergy_amp'
+  | 'terrain_mastery'
+  | 'boss_breaker'
+  | 'barricade_engineering'
+  | 'early_wave_bonus';
 
 export type LabAllocations = Partial<Record<LabPerkId, number>>;
 

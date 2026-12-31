@@ -9623,3 +9623,240 @@ button:focus-visible {
   }
 }
 
+/* ==================================================================
+   Command Lab 2.0 — 3-Branch Tactical Sci-Fi Armored HUD (12 × 5)
+   ================================================================== */
+
+#lab-content {
+  container: lab-grid / inline-size;
+  min-inline-size: 0;
+}
+
+.lab-perks-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  width: 100%;
+  min-inline-size: 0;
+  padding-bottom: 10px;
+}
+
+.lab-branch {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-inline-size: 0;
+  padding: 10px;
+  background: linear-gradient(180deg, rgba(16, 24, 36, 0.88) 0%, rgba(9, 14, 22, 0.94) 100%);
+  border: 1px solid rgba(71, 95, 126, 0.38);
+  border-top: 2px solid var(--branch-accent, #38bdf8);
+  clip-path: var(--hud-poly-sm);
+}
+
+.lab-branch-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  min-inline-size: 0;
+}
+
+.lab-branch-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+  flex: 1 1 auto;
+}
+
+.lab-branch-icon {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 800;
+  background: rgba(9, 14, 22, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  clip-path: var(--hud-poly-xs);
+}
+
+.lab-branch-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-inline-size: 0;
+}
+
+.lab-branch-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-primary);
+  line-height: 1.2;
+}
+
+.lab-branch-sub {
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.25;
+  color: var(--text-muted);
+}
+
+.lab-branch-progress {
+  flex-shrink: 0;
+  padding: 3px 7px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--branch-accent, #38bdf8);
+  background: rgba(8, 13, 21, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  clip-path: var(--hud-poly-xs);
+}
+
+.lab-branch-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.lab-perk-card {
+  min-inline-size: 0;
+  padding: 9px 10px;
+  gap: 9px;
+}
+
+.lab-perk-card::before {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--perk-accent, #38bdf8) 55%, #2c3e55) 0%,
+    #2b3d53 38%,
+    #1c2a3c 76%,
+    #4b6787 100%
+  );
+}
+
+.lab-perk-card.can-buy::before {
+  background: linear-gradient(135deg, #f59e0b 0%, #64748b 42%, #243448 76%, #fbbf24 100%);
+}
+
+.lab-perk-card.is-max::before {
+  background: var(--hud-frame-emerald);
+}
+
+.lab-perk-card.is-max::after {
+  background: linear-gradient(180deg, rgba(16, 44, 30, 0.92) 0%, #091410 100%);
+}
+
+.lab-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  flex-shrink: 0;
+}
+
+.lab-pip {
+  width: 10px;
+  height: 5px;
+  border-radius: 1px;
+  background: rgba(8, 13, 20, 0.95);
+  border: 1px solid rgba(100, 116, 139, 0.72);
+  transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.lab-pip.filled {
+  background: var(--perk-accent, #f59e0b);
+  border-color: #fef3c7;
+  box-shadow: 0 0 5px color-mix(in srgb, var(--perk-accent, #f59e0b) 65%, transparent);
+}
+
+.lab-perk-card.is-max .lab-pip.filled {
+  background: #4ade80;
+  border-color: #dcfce7;
+  box-shadow: 0 0 6px rgba(74, 222, 128, 0.55);
+}
+
+.lab-upgrade-btn {
+  min-width: 56px;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: 0;
+  clip-path: var(--hud-poly-xs);
+  letter-spacing: 0.02em;
+}
+
+@media (min-width: 720px) {
+  .hub-viewport > #hub-panel-lab {
+    max-width: 780px;
+  }
+
+  #lab-modal .modal-card-wide {
+    max-width: 740px;
+  }
+}
+
+@media (min-width: 1060px) {
+  .hub-viewport > #hub-panel-lab {
+    max-width: 1180px;
+  }
+
+  #lab-modal .modal-card-wide {
+    max-width: 1080px;
+  }
+}
+
+@container lab-grid (inline-size >= 620px) and (inline-size < 960px) {
+  .lab-branch-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container lab-grid (inline-size >= 960px) {
+  .lab-perks-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+    gap: 12px;
+  }
+
+  .lab-branch {
+    height: 100%;
+  }
+}
+
+@media (max-width: 420px) {
+  .lab-branch {
+    padding: 8px;
+    gap: 7px;
+  }
+
+  .lab-perk-card {
+    padding: 8px;
+    gap: 7px;
+  }
+
+  .lab-perk-icon {
+    width: 30px;
+    height: 30px;
+    font-size: 14px;
+  }
+
+  .lab-pip {
+    width: 8.5px;
+    height: 5px;
+  }
+
+  .lab-upgrade-btn {
+    min-width: 50px;
+    height: 34px;
+    padding: 0 6px;
+    font-size: 10.5px;
+  }
+}
